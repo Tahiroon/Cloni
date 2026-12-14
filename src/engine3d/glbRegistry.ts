@@ -40,12 +40,13 @@ interface GlbRegistry {
   onAssetLoaded: (cb: (key: string) => void) => () => void;
 }
 
-const ASSET_CACHE_NAME = 'therason-clinic-assets-v5';
+const ASSET_CACHE_NAME = 'therason-clinic-assets-v6';
 const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v1',
   'therason-clinic-assets-v2',
   'therason-clinic-assets-v3',
   'therason-clinic-assets-v4',
+  'therason-clinic-assets-v5',
 ];
 
 // Tier 1 (Priority Core): Small clinic furniture, world nature, textures & primary avatars
@@ -72,12 +73,17 @@ const CORE_MODEL_PATHS: Record<string, string> = {
   char_suit: '/models/chars/man_suit.glb',
 };
 
-// Tier 2 (Deferred High-Detail): FPP clinician hands & heavy scanned patients streamed right after Tier 1
+// Tier 2 (Deferred): FPP clinician hands & clean lightweight patients (Rocketbox, MIT;
+// see public/models/chars/clean/README.md) streamed right after Tier 1
 const EXTENDED_MODEL_PATHS: Record<string, string> = {
   hand_left: '/models/chars/hand_left.glb',
   hand_right: '/models/chars/hand_right.glb',
-  char_sudanese_man_1: '/models/chars/patient_sudanese_1.glb',
-  char_patient_realistic_1: '/models/chars/patient_scanned_1.glb',
+  char_sudanese_man_1: '/models/chars/clean/CHR_YoungMan.glb',
+  char_patient_realistic_1: '/models/chars/clean/CHR_BlueShirtMan.glb',
+  char_clean_woman_abaya: '/models/chars/clean/CHR_WomanAbaya.glb',
+  char_clean_older_man: '/models/chars/clean/CHR_OlderMan.glb',
+  char_clean_boy: '/models/chars/clean/CHR_Boy.glb',
+  char_clean_doctor: '/models/chars/clean/CHR_Doctor.glb',
 };
 
 const EXTRA_TEXTURE_ASSETS: Array<{ key: string; url: string; contentType: string }> = [

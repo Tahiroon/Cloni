@@ -1684,6 +1684,31 @@ export function createHumanoid3D(appearance: HumanoidAppearance): HumanoidRig {
           mesh.frustumCulled = false;
         }
 
+        // Clean lightweight characters (MAT_* materials): keep authored textures,
+        // tint clothing layers from the appearance colors.
+        const cleanMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        if (cleanMats.some((m) => (m as THREE.Material)?.name?.startsWith('MAT_'))) {
+          const sk = mesh as THREE.SkinnedMesh;
+          if (sk.isSkinnedMesh && sk.morphTargetDictionary && sk.morphTargetInfluences) {
+            morphMeshes.push({ mesh: sk, dict: sk.morphTargetDictionary });
+          }
+          mesh.material = cleanMats.map((m) => {
+            const orig = m as THREE.MeshStandardMaterial;
+            if (!orig?.name?.startsWith('MAT_')) return orig;
+            const mat = orig.clone();
+            if (orig.name === 'MAT_Top') mat.color.set(shirtCol);
+            else if (orig.name === 'MAT_Bottom') mat.color.set(pantsCol);
+            else if (orig.name === 'MAT_Head' || orig.name === 'MAT_Body') {
+              mat.color.setScalar(skinMul);
+            }
+            return mat;
+          });
+          if ((mesh.material as THREE.Material[]).length === 1) {
+            mesh.material = (mesh.material as THREE.Material[])[0];
+          }
+          return;
+        }
+
         if (isRocketboxScan) {
           if (mesh.name === 'Sudanese_Emama' && hideRocketboxEmama) {
             mesh.visible = false;
