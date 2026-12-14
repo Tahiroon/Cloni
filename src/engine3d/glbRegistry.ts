@@ -78,12 +78,12 @@ const CORE_MODEL_PATHS: Record<string, string> = {
 const EXTENDED_MODEL_PATHS: Record<string, string> = {
   hand_left: '/models/chars/hand_left.glb',
   hand_right: '/models/chars/hand_right.glb',
-  char_sudanese_man_1: '/models/chars/clean/CHR_YoungMan.glb',
-  char_patient_realistic_1: '/models/chars/clean/CHR_BlueShirtMan.glb',
-  char_clean_woman_abaya: '/models/chars/clean/CHR_WomanAbaya.glb',
-  char_clean_older_man: '/models/chars/clean/CHR_OlderMan.glb',
-  char_clean_boy: '/models/chars/clean/CHR_Boy.glb',
-  char_clean_doctor: '/models/chars/clean/CHR_Doctor.glb',
+  char_sudanese_man_1: '/models/chars/clean/CHR_YoungMan.glb.b64',
+  char_patient_realistic_1: '/models/chars/clean/CHR_BlueShirtMan.glb.b64',
+  char_clean_woman_abaya: '/models/chars/clean/CHR_WomanAbaya.glb.b64',
+  char_clean_older_man: '/models/chars/clean/CHR_OlderMan.glb.b64',
+  char_clean_boy: '/models/chars/clean/CHR_Boy.glb.b64',
+  char_clean_doctor: '/models/chars/clean/CHR_Doctor.glb.b64',
 };
 
 const EXTRA_TEXTURE_ASSETS: Array<{ key: string; url: string; contentType: string }> = [
@@ -446,6 +446,16 @@ async function fetchAndCacheBinary(
     fileBytesTotal.set(key, buffer.byteLength);
     fileProgressRatio.set(key, 0.85);
     emitProgress();
+  }
+
+  // Clean characters ship as base64 text (.glb.b64) so they can be committed
+  // through text-only tooling; decode back to the GLB binary here.
+  if (url.endsWith('.b64')) {
+    const text = new TextDecoder().decode(buffer).replace(/\s+/g, '');
+    const bin = atob(text);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    buffer = bytes.buffer;
   }
 
   if (!isValidBinaryForContentType(buffer, contentType, url)) {
