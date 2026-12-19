@@ -20,6 +20,7 @@ export interface SudaneseExteriorOptions {
   pillarLanternMat: THREE.MeshStandardMaterial;
   villaWinMat: THREE.MeshStandardMaterial;
   facadeSignMat: THREE.MeshStandardMaterial;
+  anisotropy?: number;
 }
 
 export interface SudaneseExteriorHandle {
@@ -36,6 +37,8 @@ function makeTexCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderin
   return [c, c.getContext('2d')!];
 }
 
+let activeExteriorAniso = 8;
+
 function configureTex(
   canvas: HTMLCanvasElement,
   repeatX = 1,
@@ -48,48 +51,97 @@ function configureTex(
   t.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   t.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   t.repeat.set(repeatX, repeatY);
-  t.anisotropy = 8;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = activeExteriorAniso;
   t.needsUpdate = true;
   return t;
 }
 
-/** Sun-baked Khartoum ochre-terracotta-sand earth (never flat pale beige or green meadow) */
+/** Lived-in compacted Sudanese neighborhood earth (`أرض مستخدمة + حصى ناعم` — never flat plain sand!) */
 function createKhartoumEarthTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeTexCanvas(512, 512);
-  ctx.fillStyle = '#cfab7f';
-  ctx.fillRect(0, 0, 512, 512);
+  const S = 512;
+  const [c, ctx] = makeTexCanvas(S, S);
+  const img = ctx.createImageData(S, S);
+  const d = img.data;
 
-  // Subtle reddish-silt & compacted clay variations typical of Khartoum neighborhoods
-  for (let i = 0; i < 820; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const rx = 14 + Math.random() * 56;
-    const ry = 6 + Math.random() * 20;
-    const pick = i % 4;
+  for (let y = 0; y < S; y++) {
+    const v = y / S;
+    for (let x = 0; x < S; x++) {
+      const u = x / S;
+      const idx = (y * S + x) * 4;
+
+      const macro = periodicFbm(u, v, 3);
+      const med = periodicFbm(u * 2.0 + 0.17, v * 2.0 + 0.43, 6);
+      const fine = periodicFbm(u * 4.0, v * 4.0, 14);
+      const streak = periodicNoise(u, v * 2.2, 5);
+      const grit = hash2(x, y, 1024);
+
+      // Deeper, richer sun-baked Khartoum compacted earth-brown with subtle cool grey mineral tone (less "pure yellow dust")
+      let R = 152 + (macro - 0.5) * 28 + (med - 0.5) * 20 + (fine - 0.5) * 14 + (grit - 0.5) * 22;
+      let G = 126 + (macro - 0.5) * 24 + (med - 0.5) * 17 + (fine - 0.5) * 12 + (grit - 0.5) * 19;
+      let B = 96 + (macro - 0.5) * 19 + (med - 0.5) * 13 + (fine - 0.5) * 10 + (grit - 0.5) * 15;
+
+      // Subtle worn compacted darker earth patches (foot & tire usage!)
+      if (macro < 0.44) {
+        const wAmt = (0.44 - macro) * 58;
+        R -= wAmt;
+        G -= wAmt * 0.92;
+        B -= wAmt * 0.82;
+      }
+      // Subtle swept dry silt streaks
+      if (streak > 0.64) {
+        const lAmt = (streak - 0.64) * 32;
+        R += lAmt;
+        G += lAmt * 0.88;
+        B += lAmt * 0.72;
+      }
+      // Crisp micro-pebble mineral grit speckling directly inside texture (zero 3D geometry cost!)
+      if (grit > 0.968) {
+        const dark = (x + y * 3) % 3 !== 0;
+        if (dark) {
+          R = 92 + (grit - 0.968) * 900;
+          G = 84 + (grit - 0.968) * 800;
+          B = 76 + (grit - 0.968) * 700;
+        } else {
+          // Tiny sun-bleached quartz pebble or crushed brick chip
+          if ((x * 7 + y) % 4 === 0) {
+            R = 148; G = 98; B = 74;
+          } else {
+            R = 196; G = 178; B = 152;
+          }
+        }
+      }
+
+      d[idx] = Math.max(0, Math.min(255, R));
+      d[idx + 1] = Math.max(0, Math.min(255, G));
+      d[idx + 2] = Math.max(0, Math.min(255, B));
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Scattered small multi-tone gravel stones (`حصى`) & dry compacted dirt clods for tactile realism
+  for (let i = 0; i < 620; i++) {
+    const gx = hash2(i, 13, 512) * S;
+    const gy = hash2(i, 29, 512) * S;
+    const rx = 1.0 + hash2(i, 53, 128) * 2.1;
+    const ry = 0.7 + hash2(i, 71, 128) * 1.4;
+    const pick = i % 5;
     ctx.fillStyle =
       pick === 0
-        ? 'rgba(182, 134, 88, 0.25)'
+        ? 'rgba(92, 82, 72, 0.58)'
         : pick === 1
-          ? 'rgba(222, 191, 148, 0.28)'
+          ? 'rgba(138, 126, 112, 0.52)'
           : pick === 2
-            ? 'rgba(156, 114, 74, 0.20)'
-            : 'rgba(202, 162, 116, 0.22)';
+            ? 'rgba(142, 92, 66, 0.42)'
+            : pick === 3
+              ? 'rgba(196, 174, 144, 0.44)'
+              : 'rgba(110, 90, 68, 0.48)';
     ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, (Math.random() - 0.5) * 0.45, 0, Math.PI * 2);
+    ctx.ellipse(gx, gy, rx, ry, hash2(i, 97, 64) * Math.PI, 0, Math.PI * 2);
     ctx.fill();
-  }
-  // Fine gravel, red brick dust & grit
-  for (let i = 0; i < 3400; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const s = 1 + Math.random() * 2.2;
-    ctx.fillStyle =
-      i % 5 === 0
-        ? 'rgba(148, 86, 54, 0.24)'
-        : i % 2 === 0
-          ? 'rgba(116, 86, 54, 0.25)'
-          : 'rgba(244, 224, 192, 0.26)';
-    ctx.fillRect(x, y, s, s);
   }
   return configureTex(c, 22, 22, true, false);
 }
@@ -375,7 +427,7 @@ function createSudaneseAsphaltBundle(): {
   };
 }
 
-/** Photographic fBm noise-eroded blown Khartoum sand & grit edge shoulder laid flush over asphalt curbs */
+/** Photographic fBm noise-eroded wind-blown Khartoum fine sand edge shoulder laid flush over asphalt curbs */
 function createRoadSandEdgeTexture(): THREE.CanvasTexture {
   const W = 256;
   const H = 512;
@@ -389,39 +441,432 @@ function createRoadSandEdgeTexture(): THREE.CanvasTexture {
       const u = x / W; // 0 = curb edge -> 1 = road center
       const idx = (y * W + x) * 4;
 
-      const drift = periodicFbm(u * 0.6, v, 5);
-      const breakUp = periodicFbm(u * 1.4, v * 1.4 + 0.3, 12);
+      const driftLarge = periodicFbm(u * 0.45, v, 3);
+      const driftMed = periodicFbm(u * 1.1, v * 1.2 + 0.17, 7);
+      const driftFine = periodicFbm(u * 2.4, v * 2.6 + 0.43, 17);
+      const ripple = Math.sin((u * 18 + v * 9 + driftMed * 3.2) * Math.PI) * 0.5 + 0.5;
       const grain = hash2(x, y, 512);
+      const micro = hash2(x * 3 + 7, y * 3 + 13, 1024);
 
-      // Irregular wind-blown reach penetrating naturally onto asphalt
-      const reach = 0.24 + drift * 0.58 + (breakUp - 0.5) * 0.22;
-      const rawA = (reach - u) / (0.28 + breakUp * 0.22);
+      // Continuous gentle feathered Khartoum dust film (smoothly distributed along tarmac edges, zero blobs/piles!)
+      const reach = 0.28 + driftLarge * 0.44 + (driftMed - 0.5) * 0.16;
+      const edgeWidth = 0.42 + driftMed * 0.22;
+      const rawA = (reach - u) / edgeWidth;
       const clamped = Math.max(0, Math.min(1, rawA));
-      // Subtle scattered sand grit lingering slightly past the dense drift tongue
-      const gritTrail = clamped <= 0.01 && u < reach + 0.14 && grain > 0.87 ? (grain - 0.87) * 5.2 : 0;
-      const alpha = Math.max(0, Math.min(1, clamped * clamped * (3 - 2 * clamped) * 0.92 + gritTrail * 0.45));
+      const baseAlpha = clamped * clamped * (3 - 2 * clamped);
+      const dustyTrail =
+        u < reach + 0.34 && u >= reach - 0.14
+          ? Math.max(0, 1 - (u - (reach - 0.14)) / 0.48) * (grain * 0.42 + driftFine * 0.58) * 0.28
+          : 0;
+      const alpha = Math.max(0, Math.min(0.62, baseAlpha * (0.56 + driftFine * 0.12) + dustyTrail));
 
-      // Coarse wind-blown dusty sand & scattered pale curb gravel/pebbles (real Khartoum gutter edge!)
-      const isPebble = grain > 0.94 && u < reach + 0.18;
-      const colorVar = (breakUp - 0.5) * 28 + (grain - 0.5) * 38;
-      d[idx] = Math.max(0, Math.min(255, isPebble ? 168 : 192 + colorVar));
-      d[idx + 1] = Math.max(0, Math.min(255, isPebble ? 148 : 158 + colorVar * 0.85));
-      d[idx + 2] = Math.max(0, Math.min(255, isPebble ? 122 : 114 + colorVar * 0.72));
-      d[idx + 3] = Math.round((isPebble ? Math.max(alpha, 0.72) : alpha) * 255);
+      // Muted grey-ochre road dust hue matching asphalt + Khartoum soil seamlessly
+      const colorVar = (driftMed - 0.5) * 18 + (ripple - 0.5) * 8 + (grain - 0.5) * 20;
+      const darkSpec = grain > 0.955 && micro > 0.6;
+      d[idx] = Math.max(0, Math.min(255, darkSpec ? 104 : 156 + colorVar));
+      d[idx + 1] = Math.max(0, Math.min(255, darkSpec ? 88 : 134 + colorVar * 0.85));
+      d[idx + 2] = Math.max(0, Math.min(255, darkSpec ? 72 : 106 + colorVar * 0.72));
+      d[idx + 3] = Math.round(alpha * 255);
     }
   }
   ctx.putImageData(img, 0, 0);
-  // Scatter tiny crisp loose gravel specks along the curb gutter
-  for (let pi = 0; pi < 110; pi++) {
-    const px = hash2(pi, 3, 256) * W * 0.68;
+  // Subtle ultra-fine mineral sand grains only (1px, never mounds or stones!)
+  for (let pi = 0; pi < 160; pi++) {
+    const px = Math.pow(hash2(pi, 3, 256), 1.35) * W * 0.82;
     const py = hash2(pi, 17, 512) * H;
-    const pr = 1.0 + hash2(pi, 29, 64) * 2.2;
-    ctx.fillStyle = pi % 3 === 0 ? 'rgba(132, 118, 98, 0.72)' : 'rgba(202, 182, 148, 0.65)';
-    ctx.beginPath();
-    ctx.ellipse(px, py, pr, pr * 0.72, pi * 0.6, 0, Math.PI * 2);
-    ctx.fill();
+    const pr = 0.6 + hash2(pi, 29, 64) * 0.9;
+    ctx.fillStyle = pi % 2 === 0 ? 'rgba(116, 98, 76, 0.28)' : 'rgba(178, 156, 126, 0.24)';
+    ctx.fillRect(px, py, pr, pr * 0.85);
   }
   return configureTex(c, 1, 6, true, false);
+}
+
+/** Authentic unpaved Sudanese neighborhood dirt road (`شارع ترابي / ردمية`) blended seamlessly with compacted gravel earth */
+function createSudaneseDirtRoadTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 512;
+  const [c, ctx] = makeTexCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+
+  // Noise-distorted shallow depressions (replaces stamped oval potholes!)
+  const depressions: Array<[number, number, number, number]> = [
+    [0.19, 0.30, 0.068, 0.036],
+    [0.52, 0.67, 0.088, 0.042],
+    [0.79, 0.36, 0.056, 0.032],
+    [0.33, 0.77, 0.052, 0.028],
+    [0.68, 0.19, 0.062, 0.028],
+    [0.11, 0.72, 0.048, 0.026],
+  ];
+
+  for (let y = 0; y < H; y++) {
+    const v = y / H; // 0 = north shoulder -> 1 = south shoulder
+    for (let x = 0; x < W; x++) {
+      const u = x / W; // seamless along road X
+      const idx = (y * W + x) * 4;
+
+      const macro = periodicFbm(u, v, 3);
+      const med = periodicFbm(u * 2.0 + 0.31, v * 2.0, 7);
+      const fine = periodicFbm(u * 4.0, v * 4.0 + 0.22, 16);
+      const grit = hash2(x, y, 1024);
+
+      // Slightly wandering compacted tire tracks matching real Raksha/Hilux lanes
+      const wobbleA = Math.sin(u * Math.PI * 2) * 0.019 + (macro - 0.5) * 0.028;
+      const wobbleB = Math.cos(u * Math.PI * 2 + 1.1) * 0.018 + (med - 0.5) * 0.024;
+      const ruts = [0.22 + wobbleA, 0.38 + wobbleA, 0.62 + wobbleB, 0.78 + wobbleB];
+      let rutDepth = 0;
+      let rutRidge = 0;
+      for (let ri = 0; ri < ruts.length; ri++) {
+        const dist = Math.abs(v - ruts[ri]);
+        if (dist < 0.088) rutDepth = Math.max(rutDepth, 1 - dist / 0.088);
+        else if (dist < 0.14) rutRidge = Math.max(rutRidge, 1 - Math.abs(dist - 0.11) / 0.032);
+      }
+
+      // Subtle transverse washboard ripples (`مطبات ردمية`) along worn ruts
+      const washboard =
+        rutDepth > 0.25
+          ? (Math.sin((u * 14 + med * 1.4) * Math.PI * 2) * 0.5 + 0.5 - 0.5) * rutDepth * 10
+          : 0;
+
+      // Noise-sculpted irregular shallow potholes (organic jagged rims, never painted ovals!)
+      let potShade = 0;
+      let potRim = 0;
+      for (let pi = 0; pi < depressions.length; pi++) {
+        const [pu, pv, ru, rv] = depressions[pi];
+        let du = Math.abs(u - pu);
+        if (du > 0.5) du = 1 - du;
+        const dv = v - pv;
+        const nDist = Math.hypot(du / ru, dv / rv) + (med - 0.5) * 0.44 + (fine - 0.5) * 0.24;
+        if (nDist < 0.85) potShade = Math.max(potShade, (0.85 - nDist) * 1.08);
+        else if (nDist < 1.15) potRim = Math.max(potRim, 1 - Math.abs(nDist - 0.99) / 0.16);
+      }
+
+      // Faint red-brick dust & dried clay patches drifting in from neighboring walls
+      const edgeDist = Math.min(v, 1 - v);
+      const shoulderFactor = Math.max(0, 1 - edgeDist / 0.26);
+      const brickDust =
+        shoulderFactor > 0.25 && med > 0.56 ? (med - 0.56) * shoulderFactor * 2.1 : 0;
+      const dampClay = macro < 0.36 ? (0.36 - macro) * 2.2 : 0;
+
+      // Richer sun-baked Khartoum compacted earth-brown matching ground seamlessly (never washed-out pale!)
+      let R = 132 + (macro - 0.5) * 26 + (med - 0.5) * 20 + (grit - 0.5) * 24 + washboard;
+      let G = 109 + (macro - 0.5) * 22 + (med - 0.5) * 16 + (grit - 0.5) * 20 + washboard * 0.86;
+      let B = 82 + (macro - 0.5) * 17 + (med - 0.5) * 13 + (grit - 0.5) * 16 + washboard * 0.7;
+
+      // Darken packed tire tracks & subtle clay patches, lift soft loose gravel crown
+      const rD = rutDepth * rutDepth;
+      R = R - rD * 26 + rutRidge * 10 - potShade * 34 + potRim * 10 + brickDust * 18 - dampClay * 16;
+      G = G - rD * 23 + rutRidge * 8 - potShade * 30 + potRim * 8 - brickDust * 4 - dampClay * 15;
+      B = B - rD * 18 + rutRidge * 6 - potShade * 24 + potRim * 6 - brickDust * 8 - dampClay * 12;
+
+      // Subtle embedded fine gravel/stone flecks along road shoulders & pothole bottoms
+      if (grit > 0.955 - shoulderFactor * 0.03 || (potShade > 0.18 && grit > 0.86)) {
+        const dark = (x * 3 + y) % 3 !== 0;
+        R = dark ? 86 : 182;
+        G = dark ? 76 : 162;
+        B = dark ? 68 : 136;
+      }
+
+      // Soft scalloped alpha feather along outer 16% borders so the dirt road melts seamlessly into earth!
+      const featherLimit = 0.09 + macro * 0.09 + med * 0.04;
+      const alphaF = edgeDist < featherLimit ? edgeDist / featherLimit : 1.0;
+      const smoothA = alphaF * alphaF * (3 - 2 * alphaF);
+
+      d[idx] = Math.max(0, Math.min(255, R));
+      d[idx + 1] = Math.max(0, Math.min(255, G));
+      d[idx + 2] = Math.max(0, Math.min(255, B));
+      d[idx + 3] = Math.round(smoothA * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Fine compacted crushed basalt, limestone & red-brick aggregate chips scattered along shoulders & center crown
+  for (let i = 0; i < 620; i++) {
+    const lx = hash2(i, 41, 512) * W;
+    const ly = hash2(i, 67, 512) * H;
+    const edgeBias = ly < 128 || ly > 384;
+    const centerBias = ly > 224 && ly < 288;
+    if (!edgeBias && !centerBias && hash2(i, 89, 128) > 0.28) continue;
+    const r = 0.85 + hash2(i, 101, 64) * 2.2;
+    const pick = i % 5;
+    ctx.fillStyle =
+      pick === 0
+        ? 'rgba(84, 74, 66, 0.56)'
+        : pick === 1
+          ? 'rgba(126, 112, 96, 0.52)'
+          : pick === 2
+            ? 'rgba(154, 92, 62, 0.44)'
+            : pick === 3
+              ? 'rgba(186, 166, 138, 0.42)'
+              : 'rgba(64, 58, 52, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, r * 1.18, r * 0.82, hash2(i, 113, 64) * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return configureTex(c, 1, 1, true, false);
+}
+
+/** Dedicated 1x1 NON-TILED feathered transition where dirt road (`شارع فرعي`) erodes naturally across asphalt (`زلط`) */
+function createDirtJunctionTransitionTexture(): THREE.CanvasTexture {
+  const W = 256;
+  const H = 256;
+  const [c, ctx] = makeTexCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+
+  for (let y = 0; y < H; y++) {
+    const v = y / H; // 0..1 across road width (north -> south)
+    const edgeDistV = Math.min(v, 1 - v);
+    for (let x = 0; x < W; x++) {
+      const u = x / W; // 0 = dirt road side -> 1 = deep asphalt side
+      const idx = (y * W + x) * 4;
+
+      const fLarge = periodicFbm(u * 0.9, v * 1.3 + 0.14, 4);
+      const fMed = periodicFbm(u * 2.1 + 0.37, v * 2.5, 9);
+      const fFine = periodicFbm(u * 4.5, v * 4.7 + 0.29, 19);
+      const grit = hash2(x, y, 2048);
+
+      // Dual tire-track dust tongues dragging ochre silt further onto black tarmac!
+      const rutBoost =
+        Math.max(
+          Math.exp(-Math.pow((v - 0.25) / 0.105, 2)),
+          Math.exp(-Math.pow((v - 0.41) / 0.095, 2)),
+          Math.exp(-Math.pow((v - 0.61) / 0.105, 2)),
+          Math.exp(-Math.pow((v - 0.76) / 0.095, 2))
+        ) * 0.28;
+
+      // Flared irregular crumbled asphalt boundary fading smoothly through dusty grey tarmac!
+      const edgeBreak = 0.24 + fLarge * 0.34 + (fMed - 0.5) * 0.22 + (fFine - 0.5) * 0.1 + rutBoost * 0.7;
+      const softSpan = 0.34 + fMed * 0.2;
+      const rawA = (edgeBreak - u) / softSpan;
+      const clamped = Math.max(0, Math.min(1, rawA));
+      let alpha = clamped * clamped * (3 - 2 * clamped);
+
+      // Soft dusty veil trailing out along tire paths past the main eroded silt edge
+      const trailWindow = Math.max(0, 1 - Math.max(0, u - (edgeBreak - 0.1)) / (0.42 + rutBoost * 0.65));
+      const dustyTrail = u >= edgeBreak - 0.1 ? trailWindow * (fFine * 0.5 + grit * 0.5) * (0.24 + rutBoost * 0.48) : 0;
+
+      // Scattered dark crumbled bitumen & gravel chips along the eroded edge band
+      const isEdgeBand = Math.abs(u - edgeBreak) < 0.16;
+      const chipMask = isEdgeBand && grit > 0.915;
+
+      // Smooth fade at north/south flared borders (`v = 0` & `v = 1`) so rectangle edges are completely invisible!
+      const vFeatherLimit = 0.2 + fLarge * 0.1;
+      const vMask = edgeDistV < vFeatherLimit ? edgeDistV / vFeatherLimit : 1.0;
+      const vSmooth = vMask * vMask * (3 - 2 * vMask);
+
+      // Softly tuck dirt-side outer border (`u < 0.12`)
+      const uBackFade = u < 0.12 ? Math.max(0, u / 0.12) : 1.0;
+      const uBackSmooth = uBackFade * uBackFade * (3 - 2 * uBackFade);
+
+      alpha = Math.min(0.92, (alpha * (0.8 + fFine * 0.14) + dustyTrail + (chipMask ? 0.68 : 0)) * vSmooth * uBackSmooth);
+
+      // Darken gradually toward dusty asphalt grey as `u` moves onto black tarmac (eliminates harsh tan cutoff!)
+      const tarmacMix = Math.max(0, Math.min(1, (u - 0.22) / 0.58));
+      let R = (144 - tarmacMix * 46) + (fLarge - 0.5) * 20 + (fMed - 0.5) * 16 + (grit - 0.5) * 18 - rutBoost * 18;
+      let G = (120 - tarmacMix * 36) + (fLarge - 0.5) * 18 + (fMed - 0.5) * 13 + (grit - 0.5) * 16 - rutBoost * 16;
+      let B = (92 - tarmacMix * 24) + (fLarge - 0.5) * 14 + (fMed - 0.5) * 10 + (grit - 0.5) * 14 - rutBoost * 12;
+
+      if (chipMask) {
+        const darkBitumen = (x + y) % 3 !== 0;
+        R = darkBitumen ? 42 : 148;
+        G = darkBitumen ? 41 : 128;
+        B = darkBitumen ? 42 : 102;
+      }
+
+      d[idx] = Math.max(0, Math.min(255, R));
+      d[idx + 1] = Math.max(0, Math.min(255, G));
+      d[idx + 2] = Math.max(0, Math.min(255, B));
+      d[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Subtle fine crumbled tarmac grit & ochre pebbles scattered across the seam
+  for (let i = 0; i < 180; i++) {
+    const px = (0.16 + Math.pow(hash2(i, 5, 256), 1.05) * 0.68) * W;
+    const py = (0.16 + hash2(i, 19, 256) * 0.68) * H;
+    const pr = 0.7 + hash2(i, 31, 64) * 1.5;
+    ctx.fillStyle =
+      i % 3 === 0 ? 'rgba(38, 37, 38, 0.5)' : i % 3 === 1 ? 'rgba(116, 98, 76, 0.36)' : 'rgba(154, 134, 108, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, pr * 1.2, pr * 0.8, hash2(i, 43, 64) * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = configureTex(c, 1, 1, true, false);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/** Faint curved wheel-dust arc sweeping from South dirt street onto East black asphalt */
+function createCurvedDustTurnTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const [c, ctx] = makeTexCanvas(S, S);
+  const img = ctx.createImageData(S, S);
+  const d = img.data;
+  for (let y = 0; y < S; y++) {
+    const v = y / S;
+    for (let x = 0; x < S; x++) {
+      const u = x / S;
+      const idx = (y * S + x) * 4;
+      const r = Math.hypot(u, v);
+      const tA = Math.exp(-Math.pow((r - 0.52) / 0.085, 2));
+      const tB = Math.exp(-Math.pow((r - 0.76) / 0.095, 2));
+      const noise = periodicFbm(u * 2.2, v * 2.2, 7);
+      const grit = hash2(x, y, 512);
+      const endFade = Math.sin(Math.min(1, Math.atan2(v, u) / (Math.PI * 0.5)) * Math.PI);
+      const alpha = Math.max(0, Math.min(1, (tA + tB * 0.92) * endFade * (0.58 + noise * 0.42) * (0.75 + grit * 0.25) * 0.46));
+      d[idx] = 148 + (noise - 0.5) * 20;
+      d[idx + 1] = 124 + (noise - 0.5) * 18;
+      d[idx + 2] = 96 + (noise - 0.5) * 14;
+      d[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = configureTex(c, 1, 1, true, false);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/** Natural wind-blown Khartoum sand drifting across the interlock sidewalk, swept lighter right in front of the clinic gate */
+function createInterlockSandCoverTexture(hasGateClearance: boolean): THREE.CanvasTexture {
+  const W = 256;
+  const H = 512;
+  const [c, ctx] = makeTexCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+
+  for (let y = 0; y < H; y++) {
+    const v = y / H; // 0 = z=0.4 (north) -> 1 = z=23.6 (south)
+    // Smooth foot-traffic / swept clearance right in front of clinic gate (z ≈ 13.4..16.6 -> v ≈ 0.56..0.70)
+    let gateMask = 1.0;
+    if (hasGateClearance) {
+      const distGate = Math.abs(v - 0.629);
+      const tG = Math.max(0, Math.min(1, (distGate - 0.058) / 0.105));
+      gateMask = 0.12 + 0.88 * (tG * tG * (3 - 2 * tG));
+    }
+    for (let x = 0; x < W; x++) {
+      const u = x / W; // 0 = clinic wall side -> 1 = street curb side
+      const idx = (y * W + x) * 4;
+
+      const fLarge = periodicFbm(u * 0.9, v * 1.4 + 0.11, 4);
+      const fMed = periodicFbm(u * 2.2 + 0.31, v * 2.8, 9);
+      const fFine = periodicFbm(u * 5.0, v * 5.5 + 0.43, 18);
+      const grit = hash2(x, y, 1024);
+      const ripple = Math.sin((u * 20 + v * 12 + fMed * 2.8) * Math.PI) * 0.5 + 0.5;
+
+      // Distinct natural sandy tongues spilling from street curb (`u -> 1`) inward onto interlock
+      const curbReach = 0.48 + fLarge * 0.4 + (fMed - 0.5) * 0.22;
+      const curbRaw = Math.max(0, Math.min(1, (u - (1 - curbReach)) / (0.3 + fMed * 0.15)));
+      const curbSand = curbRaw * curbRaw * (3 - 2 * curbRaw) * 0.94;
+
+      // Lighter wind-trapped sand ribbon tucked against compound wall (`u -> 0`)
+      const wallReach = 0.28 + fLarge * 0.24 + (fMed - 0.5) * 0.14;
+      const wallRaw = Math.max(0, Math.min(1, (wallReach - u) / 0.26));
+      const wallSand = wallRaw * wallRaw * (3 - 2 * wallRaw) * 0.66;
+
+      // Patchy wind-blown dust film scattered between bricks across walking zone
+      const midDust = Math.max(0, (fLarge * 0.58 + fMed * 0.42 - 0.32) * 0.64);
+
+      // Gentle fade at far N/S sidewalk ends
+      const endFade = Math.min(1, Math.min(v, 1 - v) / 0.045);
+
+      let alpha = Math.max(curbSand, wallSand) + midDust * (0.48 + fFine * 0.36);
+      alpha = Math.min(0.94, alpha * (0.86 + grit * 0.18) * gateMask * endFade);
+      // Slight persistent sandy specks even inside the swept gate area
+      if (hasGateClearance && gateMask < 0.45) {
+        const edgeBoost = u > 0.85 ? (u - 0.85) / 0.15 : 0;
+        alpha = Math.max(alpha, edgeBoost * 0.32 * (0.6 + fFine * 0.4));
+      }
+
+      // Authentic warm Khartoum windblown sand tint contrasting clearly against weathered interlock
+      const cv = (fMed - 0.5) * 22 + (ripple - 0.5) * 14 + (grit - 0.5) * 24;
+      const speck = grit > 0.96 ? -30 : grit < 0.045 ? 16 : 0;
+      d[idx] = Math.max(0, Math.min(255, 174 + cv + speck));
+      d[idx + 1] = Math.max(0, Math.min(255, 145 + cv * 0.86 + speck * 0.85));
+      d[idx + 2] = Math.max(0, Math.min(255, 104 + cv * 0.72 + speck * 0.7));
+      d[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Subtle fine scattered sand grains & tiny pebbles across the drifted edges
+  for (let i = 0; i < 420; i++) {
+    const px = hash2(i, 7, 256) * W;
+    const py = hash2(i, 19, 512) * H;
+    if (hasGateClearance && py / H > 0.57 && py / H < 0.69 && px < W * 0.82) continue;
+    const pr = 0.7 + hash2(i, 31, 64) * 1.15;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(116, 94, 68, 0.38)' : 'rgba(186, 160, 124, 0.32)';
+    ctx.fillRect(px, py, pr, pr * 0.82);
+  }
+
+  const tex = configureTex(c, 1, 1, true, false);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/** Tiny soft irregular radial dust-puff texture for dynamic vehicle wakes (zero GPU overhead!) */
+function createDustPuffTexture(): THREE.CanvasTexture {
+  const S = 64;
+  const [c, ctx] = makeTexCanvas(S, S);
+  const img = ctx.createImageData(S, S);
+  const d = img.data;
+  for (let y = 0; y < S; y++) {
+    const v = y / S - 0.5;
+    for (let x = 0; x < S; x++) {
+      const u = x / S - 0.5;
+      const idx = (y * S + x) * 4;
+      const r = Math.hypot(u, v) * 2.0;
+      const n = periodicFbm((x / S) * 2.0 + 0.17, (y / S) * 2.0 + 0.41, 5);
+      const falloff = Math.max(0, 1 - (r + (n - 0.5) * 0.32));
+      const a = falloff * falloff * (3 - 2 * falloff);
+      d[idx] = 186 + (n - 0.5) * 18;
+      d[idx + 1] = 160 + (n - 0.5) * 16;
+      d[idx + 2] = 124 + (n - 0.5) * 14;
+      d[idx + 3] = Math.round(Math.min(1, a) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = configureTex(c, 1, 1, true, false);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/** Seamless dusty earth-and-gravel verge strip blending sidewalks & compound wall bases into the dirt road */
+function createDirtVergeTexture(): THREE.CanvasTexture {
+  const W = 256;
+  const H = 128;
+  const [c, ctx] = makeTexCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    const v = y / H;
+    const edge = Math.min(v, 1 - v);
+    for (let x = 0; x < W; x++) {
+      const u = x / W;
+      const idx = (y * W + x) * 4;
+      const n1 = periodicFbm(u * 2.0, v * 1.4, 4);
+      const n2 = periodicFbm(u * 4.0 + 0.25, v * 3.0, 11);
+      const grit = hash2(x, y, 1024);
+      const lim = 0.24 + n1 * 0.22;
+      const m = edge < lim ? Math.max(0, edge / lim) : 1.0;
+      const alpha = m * m * (3 - 2 * m) * (0.68 + n2 * 0.32);
+      const speck = grit > 0.92 ? -22 : grit < 0.08 ? 18 : 0;
+      d[idx] = Math.max(0, Math.min(255, 146 + (n1 - 0.5) * 26 + (grit - 0.5) * 20 + speck));
+      d[idx + 1] = Math.max(0, Math.min(255, 122 + (n1 - 0.5) * 22 + (grit - 0.5) * 18 + speck * 0.85));
+      d[idx + 2] = Math.max(0, Math.min(255, 94 + (n1 - 0.5) * 18 + (grit - 0.5) * 14 + speck * 0.72));
+      d[idx + 3] = Math.round(Math.min(1, alpha) * 238);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = configureTex(c, 1, 1, true, false);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
 }
 
 /** Organic 512px billowing drooping Sudanese Neem (`صفق النيم`) bough cluster — zero starburst hub! */
@@ -831,10 +1276,239 @@ function createRakshaDashTexture(): THREE.CanvasTexture {
   return configureTex(c, 1, 1, true, true);
 }
 
-/** Authentic interlocking Khartoum cement brick pavers (إنترلوك) */
+/** Iconic patterned Raksha seat upholstery textures (including exact B&W speckled leopard faux-fur from reference photo!) */
+function createRakshaSeatTexture(
+  style: 'leopard' | 'black_quilt' | 'camel' | 'maroon'
+): THREE.CanvasTexture {
+  const S = 256;
+  const [c, ctx] = makeTexCanvas(S, S);
+  if (style === 'leopard') {
+    // Photo-exact dense black-and-white / silver-grey speckled faux-fur / granite seat cover
+    ctx.fillStyle = '#c8c8c5';
+    ctx.fillRect(0, 0, S, S);
+    let seed = 7713;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    // Soft mottled fur base
+    for (let i = 0; i < 420; i++) {
+      const x = rand() * S;
+      const y = rand() * S;
+      const r = 4 + rand() * 14;
+      const tone = 110 + Math.floor(rand() * 115);
+      ctx.fillStyle = `rgba(${tone},${tone},${tone - 3},0.45)`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * (0.6 + rand() * 0.6), rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // High-contrast organic black leopard/speckled rosettes & dark mottles
+    for (let i = 0; i < 520; i++) {
+      const x = rand() * S;
+      const y = rand() * S;
+      const rx = 2.5 + rand() * 6.5;
+      const ry = 2 + rand() * 5.2;
+      ctx.fillStyle = rand() > 0.25 ? '#151517' : '#2d2d30';
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Crisp silvery fur fiber highlights catching sunlight
+    for (let i = 0; i < 650; i++) {
+      const x = rand() * S;
+      const y = rand() * S;
+      ctx.fillStyle = rand() > 0.35 ? 'rgba(245,245,242,0.58)' : 'rgba(195,192,186,0.45)';
+      ctx.fillRect(x, y, 1.5 + rand() * 2.5, 1 + rand() * 1.5);
+    }
+  } else if (style === 'camel') {
+    ctx.fillStyle = '#8b5e34';
+    ctx.fillRect(0, 0, S, S);
+    ctx.strokeStyle = 'rgba(54, 33, 15, 0.55)';
+    ctx.lineWidth = 3;
+    for (let x = 0; x <= S; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, S);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(224, 185, 134, 0.28)';
+    ctx.lineWidth = 1.5;
+    for (let y = 0; y <= S; y += 32) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(S, y);
+      ctx.stroke();
+    }
+  } else if (style === 'maroon') {
+    ctx.fillStyle = '#5b1e26';
+    ctx.fillRect(0, 0, S, S);
+    ctx.strokeStyle = 'rgba(32, 9, 12, 0.5)';
+    ctx.lineWidth = 3;
+    for (let i = -S; i < S * 2; i += 36) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + S, S);
+      ctx.moveTo(i + S, 0);
+      ctx.lineTo(i, S);
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = '#202429';
+    ctx.fillRect(0, 0, S, S);
+    ctx.strokeStyle = 'rgba(65, 72, 82, 0.55)';
+    ctx.lineWidth = 2;
+    for (let y = 0; y <= S; y += 24) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(S, y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    for (let y = 4; y < S; y += 24) ctx.fillRect(0, y, S, 5);
+  }
+  // Subtle wear/dust sheen
+  ctx.fillStyle = 'rgba(182, 152, 114, 0.06)';
+  ctx.fillRect(0, 0, S, S);
+  return configureTex(c, 2, 1, true, false);
+}
+
+/** Authentic hand-painted white/yellow Arabic fleet stencil number on Raksha rear canvas (`١٤٠٢`) */
+function createRakshaSideNumberTexture(arabicNum: string, ink = '#f8f8f5'): THREE.CanvasTexture {
+  const [c, ctx] = makeTexCanvas(256, 96);
+  ctx.clearRect(0, 0, 256, 96);
+  ctx.font = '800 66px "Cairo", "Arial", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillText(arabicNum, 130, 52);
+  ctx.fillStyle = ink;
+  ctx.fillText(arabicNum, 128, 48);
+  return configureTex(c, 1, 1, true, true);
+}
+
+/** Small authentic Sudanese street shop service A-frame placard */
+function createShopPlacardTexture(line1: string, line2: string, bgHex: string, borderHex: string): THREE.CanvasTexture {
+  const [c, ctx] = makeTexCanvas(256, 320);
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 256, 320);
+  ctx.strokeStyle = borderHex;
+  ctx.lineWidth = 14;
+  ctx.strokeRect(10, 10, 236, 300);
+  ctx.fillStyle = borderHex;
+  ctx.fillRect(10, 10, 236, 56);
+  ctx.fillStyle = bgHex;
+  ctx.font = '800 28px "Cairo", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('متوفر الآن', 128, 39);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 42px "Cairo", sans-serif';
+  ctx.fillText(line1, 128, 134);
+  ctx.fillStyle = borderHex;
+  ctx.fillRect(36, 180, 184, 5);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '700 34px "Cairo", sans-serif';
+  ctx.fillText(line2, 128, 244);
+  return configureTex(c, 1, 1, true, true);
+}
+
+/** Sun-faded painted rear/front Raksha nose horn-cover texture (classic Bajaj RE black vertical vent grille) */
+function createRakshaNoseGrilleTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeTexCanvas(192, 256);
+  ctx.fillStyle = '#181a1e';
+  ctx.fillRect(0, 0, 192, 256);
+  // Subtle rounded inner bevel recess
+  ctx.strokeStyle = '#333840';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.roundRect(12, 12, 168, 232, 24);
+  ctx.stroke();
+  // Iconic silver hexagonal badge at top center
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.roundRect(66, 28, 60, 48, 10);
+  ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.roundRect(74, 36, 44, 32, 6);
+  ctx.fill();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '900 22px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('RE', 96, 53);
+  // Horizontal horn louver slots
+  for (let y = 98; y <= 214; y += 22) {
+    ctx.fillStyle = '#0b0d0f';
+    ctx.beginPath();
+    ctx.roundRect(30, y, 132, 11, 5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(34, y + 11, 124, 2);
+  }
+  return configureTex(c, 1, 1, true, true);
+}
+
+/** Realistic Sudanese pickup side stripe decal (`HILUX 4WD`) */
+function createHiluxSideStripeTexture(baseHex: string, accentHex = '#b91c1c'): THREE.CanvasTexture {
+  const [c, ctx] = makeTexCanvas(512, 64);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 512, 64);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 14, 512, 12);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(0, 32, 512, 7);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(360, 4, 130, 5);
+  return configureTex(c, 1, 1, true, true);
+}
+
+/** Second Sudanese corner grocery signboard (`دكان البركة • مياه • خبز • رصيد`) */
+function createShopSignAltTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeTexCanvas(512, 160);
+  const g = ctx.createLinearGradient(0, 0, 0, 160);
+  g.addColorStop(0, '#9f2a2b');
+  g.addColorStop(1, '#6f1a1b');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.fillStyle = '#0c4a6e';
+  ctx.fillRect(0, 0, 512, 15);
+  ctx.strokeStyle = '#fde68a';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 18, 496, 134);
+  for (let i = 0; i < 150; i++) {
+    ctx.fillStyle = 'rgba(228, 202, 152, 0.08)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 160, 10 + Math.random() * 24, 4 + Math.random() * 8);
+  }
+  ctx.fillStyle = '#fffbeb';
+  ctx.font = '800 58px "Cairo", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('دكان البركة', 256, 66);
+  const badges: Array<[string, number, string]> = [
+    ['تموينات', 90, '#78350f'],
+    ['مياه باردة', 216, '#0c4a6e'],
+    ['شاي • سكر', 346, '#14532d'],
+    ['رصيد', 440, '#451a03'],
+  ];
+  ctx.font = '700 19px "Cairo", sans-serif';
+  for (const [label, bx, bg] of badges) {
+    const bw = Math.max(66, label.length * 10 + 22);
+    ctx.fillStyle = bg;
+    ctx.fillRect(bx - bw / 2, 106, bw, 32);
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx - bw / 2, 106, bw, 32);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillText(label, bx, 123);
+  }
+  return configureTex(c, 1, 1, true, true);
+}
+
+/** Authentic interlocking Khartoum cement brick pavers (إنترلوك) with dusty weathered mortar seams */
 function createInterlockSidewalkTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeTexCanvas(512, 512);
-  ctx.fillStyle = '#c8b496';
+  ctx.fillStyle = '#9f8c70';
   ctx.fillRect(0, 0, 512, 512);
 
   const brickW = 64;
@@ -846,21 +1520,24 @@ function createInterlockSidewalkTexture(): THREE.CanvasTexture {
       const by = row * brickH;
       const isWarm = (row * 7 + col * 3) % 5 === 0;
       const isLight = (row + col * 2) % 4 === 0;
-      ctx.fillStyle = isWarm ? '#cfa987' : isLight ? '#e2d2b8' : '#d8c5a7';
+      const isDusty = (row * 3 + col * 5) % 6 === 0;
+      ctx.fillStyle = isDusty ? '#b6a184' : isWarm ? '#c29e7d' : isLight ? '#d1c0a5' : '#c6b396';
       ctx.fillRect(bx + 2, by + 2, brickW - 4, brickH - 4);
-      // Subtle top bevel & grit
-      ctx.fillStyle = 'rgba(255,248,232,0.22)';
+      // Subtle top bevel & worn grit
+      ctx.fillStyle = 'rgba(255,246,226,0.16)';
       ctx.fillRect(bx + 2, by + 2, brickW - 4, 3);
-      ctx.fillStyle = 'rgba(110,88,62,0.25)';
+      ctx.fillStyle = 'rgba(92,74,52,0.3)';
       ctx.fillRect(bx + 2, by + brickH - 4, brickW - 4, 2);
     }
   }
-  // Dust speckles settling into seams
-  for (let i = 0; i < 1600; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(138,108,74,0.18)' : 'rgba(246,232,208,0.18)';
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  // Fine desert sand & dust speckles settled into pavers and seams
+  for (let i = 0; i < 2400; i++) {
+    const rx = hash2(i, 11, 512) * 512;
+    const ry = hash2(i, 29, 512) * 512;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(130,104,72,0.24)' : i % 3 === 1 ? 'rgba(176,150,114,0.22)' : 'rgba(96,80,60,0.16)';
+    ctx.fillRect(rx, ry, 2, 2);
   }
-  return configureTex(c, 3, 12, true, false);
+  return configureTex(c, 1, 1, true, false);
 }
 
 /** Accessible / Ambulance blue parking bay decal */
@@ -968,20 +1645,57 @@ function createShopSignTexture(): THREE.CanvasTexture {
   return configureTex(c, 1, 1, true, true);
 }
 
-/** Warm stocked corner shop shelves backdrop */
+/** Richly detailed stocked Sudanese corner shop shelves backdrop (tins, cartons, oils, spice jars, shelf shadows) */
 function createShopGoodsTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeTexCanvas(256, 192);
-  ctx.fillStyle = '#342318';
+  const bgG = ctx.createLinearGradient(0, 0, 0, 192);
+  bgG.addColorStop(0, '#44301f');
+  bgG.addColorStop(0.5, '#2b1c12');
+  bgG.addColorStop(1, '#1a110b');
+  ctx.fillStyle = bgG;
   ctx.fillRect(0, 0, 256, 192);
-  const colors = ['#f59e0b', '#ef4444', '#22c55e', '#3b82f6', '#f8fafc', '#eab308', '#fb923c', '#10b981'];
+  // Subtle warm fluorescent wall wash near top center
+  const wash = ctx.createRadialGradient(128, 18, 6, 128, 42, 120);
+  wash.addColorStop(0, 'rgba(255, 226, 168, 0.34)');
+  wash.addColorStop(1, 'rgba(255, 226, 168, 0)');
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, 256, 120);
+  const colors = ['#d97706', '#b91c1c', '#15803d', '#1d4ed8', '#e5e0d5', '#ca8a04', '#c2410c', '#0f766e', '#7c2d12'];
+  const labelCols = ['#fef08a', '#f8fafc', '#fde68a', '#bae6fd'];
   for (let row = 0; row < 4; row++) {
-    const sy = 16 + row * 44;
-    ctx.fillStyle = '#785032';
-    ctx.fillRect(8, sy + 28, 240, 8);
-    for (let x = 14; x < 236; x += 22) {
-      const h = 16 + ((x + row * 7) % 12);
-      ctx.fillStyle = colors[(x + row * 3) % colors.length];
-      ctx.fillRect(x, sy + 28 - h, 16, h);
+    const sy = 14 + row * 44;
+    // Deep under-shelf shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.fillRect(6, sy + 33, 244, 6);
+    // Wooden plank shelf with highlight lip
+    ctx.fillStyle = '#6f482b';
+    ctx.fillRect(6, sy + 27, 244, 7);
+    ctx.fillStyle = '#8b603b';
+    ctx.fillRect(6, sy + 27, 244, 2);
+    let x = 12;
+    let idx = row * 7;
+    while (x < 236) {
+      const w = 11 + ((idx * 5) % 9);
+      const h = 15 + ((idx * 3 + row * 4) % 11);
+      const isBottle = row === 2 && idx % 2 === 0;
+      const col = colors[idx % colors.length];
+      if (isBottle) {
+        ctx.fillStyle = col;
+        ctx.fillRect(x + 2, sy + 27 - h, w - 4, h);
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(x + 3, sy + 25 - h, w - 6, 3);
+      } else {
+        ctx.fillStyle = col;
+        ctx.fillRect(x, sy + 27 - h, w, h);
+        // Printed label stripe across cartons/tins
+        ctx.fillStyle = labelCols[idx % labelCols.length];
+        ctx.fillRect(x + 1, sy + 27 - Math.floor(h * 0.65), w - 2, Math.max(3, Math.floor(h * 0.28)));
+        // Crisp side shading
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(x + w - 2, sy + 27 - h, 2, h);
+      }
+      x += w + 2 + (idx % 3);
+      idx++;
     }
   }
   return configureTex(c, 1, 1, true, true);
@@ -1255,6 +1969,57 @@ function createLicensePlateTexture(
   return configureTex(c, 1, 1, true, true);
 }
 
+/** Authentic Sudanese GREEN Raksha license plate (`خ ر | 1402`) matching reference photo */
+function createRakshaGreenPlateTexture(digits: string): THREE.CanvasTexture {
+  const [c, ctx] = makeTexCanvas(512, 192);
+  // Rich authentic Sudan green enamel base
+  ctx.fillStyle = '#0d6f3b';
+  ctx.fillRect(0, 0, 512, 192);
+  const sheen = ctx.createLinearGradient(0, 0, 0, 192);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.18)');
+  sheen.addColorStop(0.55, 'rgba(255,255,255,0.0)');
+  sheen.addColorStop(1, 'rgba(0,0,0,0.16)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 512, 192);
+  // Crisp white stamped outer border
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(8, 8, 496, 176);
+  ctx.strokeStyle = '#064e3b';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(18, 18, 476, 156);
+  // Vertical divider separating `خ ر` code from registration number
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+  ctx.fillRect(166, 20, 6, 152);
+  // Bold white Arabic `خ ر` badge (Khartoum Raksha)
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 3;
+  ctx.font = '900 72px "Cairo", "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('خ ر', 92, 99);
+  // Crisp extra-bold white embossed number digits
+  ctx.font = '900 104px "Plus Jakarta Sans", monospace';
+  ctx.fillText(digits, 336, 102);
+  ctx.shadowBlur = 0;
+  // Subtle Khartoum dust & mounting bolts
+  ctx.fillStyle = '#d1d5db';
+  for (const [rx, ry] of [
+    [32, 34],
+    [480, 34],
+    [32, 158],
+    [480, 158],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(182, 152, 108, 0.06)';
+  ctx.fillRect(0, 0, 512, 192);
+  return configureTex(c, 1, 1, true, true);
+}
+
 /** Subtle sun-weathered Khartoum automotive paint texture with lower-sill dust & panel hints */
 function createVehiclePaintTexture(baseHex: string, dustAmount = 0.24): THREE.CanvasTexture {
   const [c, ctx] = makeTexCanvas(256, 256);
@@ -1358,87 +2123,133 @@ function createCarGrilleTexture(isPickup = false): THREE.CanvasTexture {
   return configureTex(c, 1, 1, true, true);
 }
 
-/** Realistic automotive wheel face texture (spokes, lug nuts, recessed brake drum) */
-function createWheelFaceTexture(style: 'hilux' | 'corolla' | 'raksha'): THREE.CanvasTexture {
+/** Realistic automotive wheel face texture (spokes, lug nuts, recessed brake drum, and iconic Raksha whitewall dish!) */
+function createWheelFaceTexture(
+  style: 'hilux' | 'corolla' | 'raksha' | 'raksha_plain'
+): THREE.CanvasTexture {
   const S = 256;
   const [c, ctx] = makeTexCanvas(S, S);
   const cx = S / 2;
   const cy = S / 2;
-  ctx.fillStyle = '#181b1f';
+  ctx.fillStyle = '#181a1d';
   ctx.fillRect(0, 0, S, S);
-  // Rubber sidewall outer ring
+  // Rubber sidewall outer ring with subtle tread dust tint
   ctx.beginPath();
-  ctx.arc(cx, cy, 124, 0, Math.PI * 2);
-  ctx.fillStyle = '#1f2328';
+  ctx.arc(cx, cy, 125, 0, Math.PI * 2);
+  ctx.fillStyle = '#1f2226';
   ctx.fill();
-  ctx.strokeStyle = '#2d333b';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#33363b';
+  ctx.lineWidth = 7;
   ctx.stroke();
-  // Alloy/steel rim barrel
+
+  if (style === 'raksha' || style === 'raksha_plain') {
+    if (style === 'raksha') {
+      // Iconic bright whitewall tire ring matching the reference Sudanese Raksha photo!
+      ctx.beginPath();
+      ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+      ctx.strokeStyle = '#edece6';
+      ctx.lineWidth = 14;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 91, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(40,40,42,0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    // Deep-dish brushed chrome / silver convex hubcap dome
+    const rg = ctx.createRadialGradient(cx - 12, cy - 16, 10, cx, cy, 82);
+    if (style === 'raksha') {
+      rg.addColorStop(0, '#f8fafc');
+      rg.addColorStop(0.28, '#cbd5e1');
+      rg.addColorStop(0.62, '#64748b');
+      rg.addColorStop(0.86, '#94a3b8');
+      rg.addColorStop(1, '#334155');
+    } else {
+      rg.addColorStop(0, '#9aa3ad');
+      rg.addColorStop(0.55, '#6c757d');
+      rg.addColorStop(1, '#343a40');
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, 82, 0, Math.PI * 2);
+    ctx.fillStyle = rg;
+    ctx.fill();
+    // Crisp specular crescent ring on convex metal dish
+    ctx.beginPath();
+    ctx.arc(cx, cy, 62, -Math.PI * 0.85, -Math.PI * 0.15);
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    // Center grease cap boss
+    ctx.beginPath();
+    ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+    ctx.fillStyle = style === 'raksha' ? '#e2e8f0' : '#555d66';
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    // Subtle road dust rim patina on plain older variant
+    if (style === 'raksha_plain') {
+      ctx.fillStyle = 'rgba(164,132,92,0.18)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return configureTex(c, 1, 1, true, true);
+  }
+
+  // Alloy/steel rim barrel for Hilux & Corolla
   ctx.beginPath();
-  ctx.arc(cx, cy, 86, 0, Math.PI * 2);
-  const rg = ctx.createRadialGradient(cx, cy, 18, cx, cy, 86);
-  rg.addColorStop(0, '#475569');
-  rg.addColorStop(0.55, style === 'raksha' ? '#cbd5e1' : '#d8dee6');
-  rg.addColorStop(0.92, '#94a3b8');
+  ctx.arc(cx, cy, 88, 0, Math.PI * 2);
+  const rg = ctx.createRadialGradient(cx, cy, 16, cx, cy, 88);
+  rg.addColorStop(0, '#5b6675');
+  rg.addColorStop(0.45, '#e2e8f0');
+  rg.addColorStop(0.86, '#94a3b8');
   rg.addColorStop(1, '#334155');
   ctx.fillStyle = rg;
   ctx.fill();
-  // Dark ventilated cutouts / spokes
-  ctx.fillStyle = '#13171d';
+  // Dark ventilated cutouts / spokes exposing brake rotor shadow
+  ctx.fillStyle = '#11151b';
   if (style === 'hilux') {
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       ctx.save();
-      ctx.translate(cx + Math.cos(a) * 52, cy + Math.sin(a) * 52);
+      ctx.translate(cx + Math.cos(a) * 54, cy + Math.sin(a) * 54);
       ctx.rotate(a);
       ctx.beginPath();
-      ctx.ellipse(0, 0, 18, 12, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  } else if (style === 'corolla') {
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      ctx.save();
-      ctx.translate(cx + Math.cos(a) * 52, cy + Math.sin(a) * 52);
-      ctx.rotate(a);
-      ctx.beginPath();
-      ctx.moveTo(-16, -20);
-      ctx.lineTo(18, -11);
-      ctx.lineTo(18, 11);
-      ctx.lineTo(-16, 20);
-      ctx.closePath();
+      ctx.ellipse(0, 0, 19, 13, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   } else {
-    // Classic Bajaj steel dish wheel with 4 small oval cooling vents
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
       ctx.save();
-      ctx.translate(cx + Math.cos(a) * 52, cy + Math.sin(a) * 52);
+      ctx.translate(cx + Math.cos(a) * 54, cy + Math.sin(a) * 54);
       ctx.rotate(a);
       ctx.beginPath();
-      ctx.ellipse(0, 0, 13, 20, 0, 0, Math.PI * 2);
+      ctx.moveTo(-14, -22);
+      ctx.lineTo(18, -11);
+      ctx.lineTo(18, 11);
+      ctx.lineTo(-14, 22);
+      ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
   }
   // Center hubcap + chrome lug nuts
   ctx.beginPath();
-  ctx.arc(cx, cy, 26, 0, Math.PI * 2);
-  ctx.fillStyle = style === 'raksha' ? '#334155' : '#94a3b8';
+  ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+  ctx.fillStyle = '#94a3b8';
   ctx.fill();
-  ctx.strokeStyle = '#e2e8f0';
+  ctx.strokeStyle = '#f1f5f9';
   ctx.lineWidth = 3;
   ctx.stroke();
-  const lugs = style === 'hilux' ? 6 : style === 'corolla' ? 5 : 4;
-  ctx.fillStyle = '#e2e8f0';
+  const lugs = style === 'hilux' ? 6 : 5;
+  ctx.fillStyle = '#f8fafc';
   for (let i = 0; i < lugs; i++) {
     const a = (i / lugs) * Math.PI * 2 + 0.3;
     ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * 19, cy + Math.sin(a) * 19, 3.6, 0, Math.PI * 2);
+    ctx.arc(cx + Math.cos(a) * 18, cy + Math.sin(a) * 18, 3.6, 0, Math.PI * 2);
     ctx.fill();
   }
   return configureTex(c, 1, 1, true, true);
@@ -1537,7 +2348,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     woodSlatMat,
     entranceSconceMat,
     pillarLanternMat,
+    anisotropy,
   } = opts;
+  activeExteriorAniso = Math.max(1, Math.min(16, anisotropy ?? 8));
 
   const createdTextures: THREE.Texture[] = [];
   const trackedTex = <T extends THREE.CanvasTexture>(t: T) => {
@@ -1578,6 +2391,13 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     );
   };
   const roadSandEdgeTex = trackedTex(createRoadSandEdgeTexture());
+  const southDirtRoadTex = trackedTex(createSudaneseDirtRoadTexture());
+  const dirtJunctionTex = trackedTex(createDirtJunctionTransitionTexture());
+  const curvedDustTurnTex = trackedTex(createCurvedDustTurnTexture());
+  const interlockSandEastTex = trackedTex(createInterlockSandCoverTexture(true));
+  const interlockSandEdgeTex = trackedTex(createInterlockSandCoverTexture(false));
+  const dustPuffTex = trackedTex(createDustPuffTexture());
+  const dirtVergeTex = trackedTex(createDirtVergeTexture());
   const neemFoliageTex = trackedTex(createNeemFoliageTexture());
   const usharLeafTex = trackedTex(createUsharLeafTexture());
   const breezeBlockTex = trackedTex(createSudaneseBreezeBlockTexture());
@@ -1591,43 +2411,82 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const bayTex = trackedTex(createAccessibleBayTexture());
   const totemTex = trackedTex(createClinicTotemTexture());
   const shopSignTex = trackedTex(createShopSignTexture());
+  const shopSignAltTex = trackedTex(createShopSignAltTexture());
+  const shopPlacardTex = trackedTex(createShopPlacardTexture('ثلج • بارد', 'رصيد • غاز', '#0f4c5c', '#fde047'));
+  const shopPlacardAltTex = trackedTex(createShopPlacardTexture('مياه • خبز', 'شاي • سكر', '#7f1d1d', '#fde68a'));
   const shopGoodsTex = trackedTex(createShopGoodsTexture());
   const ambulanceSideTex = trackedTex(createAmbulanceBadgeTexture());
-  // Authentic real-world Khartoum building palette (sun-bleached lime, dusty cement grey, weathered ochre, muted clay)
-  const plasterCreamTex = trackedTex(createWeatheredPlasterTexture('#e2dcd1', 0.18, '#745c44'));
-  const plasterSandTex = trackedTex(createWeatheredPlasterTexture('#c9b592', 0.23, '#6b5138'));
-  const plasterWarmTex = trackedTex(createWeatheredPlasterTexture('#b5aea3', 0.21, '#585147')); // Authentic raw Khartoum concrete grey!
-  const plasterAlabasterTex = trackedTex(createWeatheredPlasterTexture('#d6cfc2', 0.17, '#6f5c48'));
-  const plasterRoseTex = trackedTex(createWeatheredPlasterTexture('#c4a087', 0.2, '#694436')); // Sun-faded dusty terracotta clay
+  const rakshaNoseGrilleTex = trackedTex(createRakshaNoseGrilleTexture());
+  const rakshaSeatLeopardTex = trackedTex(createRakshaSeatTexture('leopard'));
+  const rakshaSeatBlackTex = trackedTex(createRakshaSeatTexture('black_quilt'));
+  const rakshaSeatCamelTex = trackedTex(createRakshaSeatTexture('camel'));
+  const rakshaSeatMaroonTex = trackedTex(createRakshaSeatTexture('maroon'));
+  const rakshaNumTexes = [
+    trackedTex(createRakshaSideNumberTexture('١٤٠٢', '#f8fafc')),
+    trackedTex(createRakshaSideNumberTexture('٥١٨', '#fef08a')),
+    trackedTex(createRakshaSideNumberTexture('٣٧٤', '#f8fafc')),
+    trackedTex(createRakshaSideNumberTexture('٨٢٩', '#fde68a')),
+    trackedTex(createRakshaSideNumberTexture('٢٠٦', '#f1f5f9')),
+    trackedTex(createRakshaSideNumberTexture('٦٤١', '#fef08a')),
+    trackedTex(createRakshaSideNumberTexture('٩١٥', '#f8fafc')),
+  ];
+  const hiluxStripeWhiteTex = trackedTex(createHiluxSideStripeTexture('#e5dfd2', '#b91c1c'));
+  const hiluxStripeSilverTex = trackedTex(createHiluxSideStripeTexture('#b5bcc3', '#1e3a5f'));
+  // Authentic real-world Khartoum building palette (sun-baked lime, dusty cement grey, weathered ochre, muted clay)
+  const plasterCreamTex = trackedTex(createWeatheredPlasterTexture('#d1c6b2', 0.22, '#6b553f'));
+  const plasterSandTex = trackedTex(createWeatheredPlasterTexture('#c2ad8a', 0.25, '#644b33'));
+  const plasterWarmTex = trackedTex(createWeatheredPlasterTexture('#aca498', 0.23, '#524b41')); // Authentic raw Khartoum concrete grey!
+  const plasterAlabasterTex = trackedTex(createWeatheredPlasterTexture('#c4b7a2', 0.22, '#64523e'));
+  const plasterRoseTex = trackedTex(createWeatheredPlasterTexture('#bd987f', 0.22, '#634032')); // Sun-faded dusty terracotta clay
   const detailedWinTex = trackedTex(createDetailedWindowTexture('#24435e', false));
   const detailedWinWarmTex = trackedTex(createDetailedWindowTexture('#2e4254', true));
   const corrugatedTex = trackedTex(createCorrugatedSheetTexture());
   const rollShutterTex = trackedTex(createRollShutterTexture());
-  const plateRakshaTex = trackedTex(createLicensePlateTexture('48219', 'خ 3', '#f8d846', '#9a3412'));
-  const plateRakshaTex2 = trackedTex(createLicensePlateTexture('61504', 'خ 3', '#f8d846', '#9a3412'));
-  const plateRakshaTex3 = trackedTex(createLicensePlateTexture('33972', 'خ 3', '#f8d846', '#9a3412'));
-  const plateRakshaTex4 = trackedTex(createLicensePlateTexture('80415', 'خ 3', '#f8d846', '#9a3412'));
+  // Authentic green Sudanese Raksha plates (`خ ر` + number) matching reference photo!
+  const plateRakshaTex = trackedTex(createRakshaGreenPlateTexture('1402'));
+  const plateRakshaTex2 = trackedTex(createRakshaGreenPlateTexture('5183'));
+  const plateRakshaTex3 = trackedTex(createRakshaGreenPlateTexture('3749'));
+  const plateRakshaTex4 = trackedTex(createRakshaGreenPlateTexture('8294'));
+  const plateRakshaGreenTex = plateRakshaTex;
+  // Authentic Sudanese Khartoum car plates (`خ 4` private, `خ 3` commercial/taxi, `خ 2` utility/work)
   const plateCarTex = trackedTex(createLicensePlateTexture('28419', 'خ 4', '#fbf8f1', '#0c4a6e'));
-  const plateCarTex2 = trackedTex(createLicensePlateTexture('54107', 'خ 4', '#fbf8f1', '#0c4a6e'));
+  const plateCarTex2 = trackedTex(createLicensePlateTexture('54107', 'خ 3', '#fbf8f1', '#9a3412'));
   const plateCarTex3 = trackedTex(createLicensePlateTexture('90362', 'خ 4', '#fbf8f1', '#0c4a6e'));
   const plateAmbTex = trackedTex(createLicensePlateTexture('71408', 'خ 2', '#fbf8f1', '#14532d'));
-  const carWhitePaintTex = trackedTex(createVehiclePaintTexture('#e5dfd2', 0.28));
-  const carSilverPaintTex = trackedTex(createVehiclePaintTexture('#b5bcc3', 0.24));
-  const carBeigePaintTex = trackedTex(createVehiclePaintTexture('#c9b899', 0.26));
-  const carMaroonPaintTex = trackedTex(createVehiclePaintTexture('#6c2d32', 0.24));
-  const hiluxTailWhiteTex = trackedTex(createHiluxTailgateTexture('#e5dfd2'));
-  const hiluxTailSilverTex = trackedTex(createHiluxTailgateTexture('#b5bcc3'));
+  const carWhitePaintTex = trackedTex(createVehiclePaintTexture('#e8e4db', 0.22));
+  const carSilverPaintTex = trackedTex(createVehiclePaintTexture('#b9c1c9', 0.2));
+  const carBeigePaintTex = trackedTex(createVehiclePaintTexture('#cbb99a', 0.26));
+  const carMaroonPaintTex = trackedTex(createVehiclePaintTexture('#6c242b', 0.22));
+  const carNavyPaintTex = trackedTex(createVehiclePaintTexture('#1e3148', 0.24));
+  const carGreyPaintTex = trackedTex(createVehiclePaintTexture('#5b626a', 0.28));
+  const hiluxTailWhiteTex = trackedTex(createHiluxTailgateTexture('#e8e4db'));
+  const hiluxTailSilverTex = trackedTex(createHiluxTailgateTexture('#b9c1c9'));
+  const hiluxTailGreyTex = trackedTex(createHiluxTailgateTexture('#5b626a'));
   const pickupGrilleTex = trackedTex(createCarGrilleTexture(true));
   const sedanGrilleTex = trackedTex(createCarGrilleTexture(false));
   const wheelHiluxTex = trackedTex(createWheelFaceTexture('hilux'));
   const wheelCorollaTex = trackedTex(createWheelFaceTexture('corolla'));
   const wheelRakshaTex = trackedTex(createWheelFaceTexture('raksha'));
+  const wheelRakshaPlainTex = trackedTex(createWheelFaceTexture('raksha_plain'));
   const autoGlassTex = trackedTex(createAutoGlassTexture());
   const chevronTapeTex = trackedTex(createChevronTapeTexture());
   const stonePlinthTex = trackedTex(createStonePlinthTexture());
 
   const desertGroundMat = trackMat(makeMat({ map: earthTex, roughness: 0.96, metalness: 0.0 }));
   const unifiedRoadMat = makeRoadMat(1, 1);
+  const southDirtRoadMat = trackMat(
+    makeMat({
+      map: southDirtRoadTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.99,
+      metalness: 0.0,
+      envMapIntensity: 0.1,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
   const roadSandEdgeMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: roadSandEdgeTex,
@@ -1638,6 +2497,71 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
+    })
+  );
+  const dirtJunctionMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: dirtJunctionTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.97,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
+  );
+  const curvedDustTurnMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: curvedDustTurnTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.98,
+      metalness: 0.0,
+      envMapIntensity: 0.25,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
+  );
+  const interlockSandEastMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: interlockSandEastTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.99,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
+  );
+  const interlockSandEdgeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: interlockSandEdgeTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.99,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
+  );
+  const dirtVergeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: dirtVergeTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.98,
+      metalness: 0.0,
+      envMapIntensity: 0.16,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
   const speedBumpMat = trackMat(
@@ -1652,15 +2576,18 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   );
   const rakshaDashMat = trackMat(makeMat({ map: rakshaDashTex, roughness: 0.45, metalness: 0.1 }));
 
-  const sidewalkMat = trackMat(makeMat({ map: sidewalkTex, roughness: 0.9, metalness: 0.01 }));
-  const curbConcreteMat = trackMat(makeMat({ color: 0xb7a78e, roughness: 0.92, metalness: 0.01 }));
+  const sidewalkMat = trackMat(makeMat({ map: sidewalkTex, color: 0xbcb09e, roughness: 0.94, metalness: 0.01, envMapIntensity: 0.18 }));
+  const southSidewalkMat = trackMat(
+    makeMat({ map: sidewalkTex, color: 0xa18e74, roughness: 0.98, metalness: 0.0, envMapIntensity: 0.08 })
+  );
+  const curbConcreteMat = trackMat(makeMat({ color: 0xa6967d, roughness: 0.95, metalness: 0.0 }));
   const stonePlinthMat = trackMat(
-    makeMat({ map: stonePlinthTex, bumpMap: textures.stuccoBump, bumpScale: 0.032, roughness: 0.93 })
+    makeMat({ map: stonePlinthTex, bumpMap: textures.stuccoBump, bumpScale: 0.032, roughness: 0.94 })
   );
   // Authentic dusty Sudanese Black & White painted curbstones for clinic sidewalk
-  const curbBlackMat = trackMat(makeMat({ color: 0x222427, roughness: 0.9, metalness: 0.02 }));
-  const curbWhiteMat = trackMat(makeMat({ color: 0xe6e2da, roughness: 0.9, metalness: 0.01 }));
-  const curbCreamMat = trackMat(makeMat({ color: 0xd9cfc0, roughness: 0.9, metalness: 0.01 }));
+  const curbBlackMat = trackMat(makeMat({ color: 0x262626, roughness: 0.92, metalness: 0.01 }));
+  const curbWhiteMat = trackMat(makeMat({ color: 0xcfc6b6, roughness: 0.94, metalness: 0.0 }));
+  const curbCreamMat = trackMat(makeMat({ color: 0xc6baa6, roughness: 0.94, metalness: 0.0 }));
   const stripeWhiteMat = trackMat(
     makeMat({
       map: wornPaintTex,
@@ -1774,6 +2701,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const shopSignMat = trackMat(
     makeMat({ map: shopSignTex, emissive: 0x0b4024, emissiveIntensity: 0.12, roughness: 0.48 })
   );
+  const shopSignAltMat = trackMat(
+    makeMat({ map: shopSignAltTex, emissive: 0x451212, emissiveIntensity: 0.1, roughness: 0.5 })
+  );
+  const shopPlacardMat = trackMat(makeMat({ map: shopPlacardTex, roughness: 0.65 }));
+  const shopPlacardAltMat = trackMat(makeMat({ map: shopPlacardAltTex, roughness: 0.65 }));
   const shopGoodsMat = trackMat(
     makeMat({ map: shopGoodsTex, emissive: 0xffe4b5, emissiveIntensity: 0.14, roughness: 0.72 })
   );
@@ -1782,31 +2714,83 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   );
   const ambulanceSideMat = trackMat(makeMat({ map: ambulanceSideTex, roughness: 0.32, metalness: 0.12 }));
 
-  // Vehicle & flora materials (authentic matte rubber vs glossy painted sheet metal vs matte canvas!)
-  const rakshaYellowMat = trackMat(makeMat({ color: 0xf2b018, roughness: 0.28, metalness: 0.22 }));
-  const rakshaGreenMat = trackMat(makeMat({ color: 0x096643, roughness: 0.32, metalness: 0.2 }));
-  const rakshaNavyMat = trackMat(makeMat({ color: 0x16385c, roughness: 0.32, metalness: 0.22 }));
-  const rakshaMaroonMat = trackMat(makeMat({ color: 0x6b2024, roughness: 0.34, metalness: 0.2 }));
-  const rakshaDarkSlateMat = trackMat(makeMat({ color: 0x1f2830, roughness: 0.34, metalness: 0.22 }));
-  const rakshaTealMat = trackMat(makeMat({ color: 0x0f766e, roughness: 0.33, metalness: 0.2 }));
-  const rakshaRustMat = trackMat(makeMat({ color: 0xa84a12, roughness: 0.35, metalness: 0.18 }));
-  const rakshaCanopyMat = trackMat(makeMat({ color: 0x114f38, bumpMap: textures.fabricWeaveBump, bumpScale: 0.015, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide }));
-  const rakshaCanopyNavyMat = trackMat(makeMat({ color: 0x1d3145, bumpMap: textures.fabricWeaveBump, bumpScale: 0.015, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide }));
-  const rakshaCanopySlateMat = trackMat(makeMat({ color: 0x262d33, bumpMap: textures.fabricWeaveBump, bumpScale: 0.015, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide }));
-  const rakshaCanopyTealMat = trackMat(makeMat({ color: 0x134e4a, bumpMap: textures.fabricWeaveBump, bumpScale: 0.015, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide }));
-  const rakshaCanopyBrownMat = trackMat(makeMat({ color: 0x3b2a20, bumpMap: textures.fabricWeaveBump, bumpScale: 0.015, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide }));
-  const rakshaLiveries = [
-    { body: rakshaGreenMat, canopy: rakshaCanopyMat },
-    { body: rakshaNavyMat, canopy: rakshaCanopyNavyMat },
-    { body: rakshaMaroonMat, canopy: rakshaCanopySlateMat },
-    { body: rakshaDarkSlateMat, canopy: rakshaCanopySlateMat },
-    { body: rakshaTealMat, canopy: rakshaCanopyTealMat },
-    { body: rakshaRustMat, canopy: rakshaCanopyBrownMat },
+  // Photo-accurate Raksha paint materials (weathered paint maps so every Raksha differs in color AND condition!)
+  const rakshaYellowPaintTex = trackedTex(createVehiclePaintTexture('#f0a818', 0.14));
+  const rakshaYellowDustyTex = trackedTex(createVehiclePaintTexture('#dea028', 0.36));
+  const rakshaBlackPaintTex = trackedTex(createVehiclePaintTexture('#1e2126', 0.2));
+  const rakshaGreenPaintTex = trackedTex(createVehiclePaintTexture('#0e6b42', 0.22));
+  const rakshaNavyPaintTex = trackedTex(createVehiclePaintTexture('#1a3958', 0.28));
+  const rakshaMaroonPaintTex = trackedTex(createVehiclePaintTexture('#6c1d24', 0.34));
+  const rakshaTealPaintTex = trackedTex(createVehiclePaintTexture('#136b66', 0.3));
+
+  const rakshaYellowMat = trackMat(makeMat({ map: rakshaYellowPaintTex, roughness: 0.28, metalness: 0.22, envMapIntensity: 1.05 }));
+  const rakshaYellowDustyMat = trackMat(makeMat({ map: rakshaYellowDustyTex, roughness: 0.44, metalness: 0.14, envMapIntensity: 0.78 }));
+  const rakshaBlackMat = trackMat(makeMat({ map: rakshaBlackPaintTex, roughness: 0.26, metalness: 0.34, envMapIntensity: 1.12 }));
+  const rakshaGreenMat = trackMat(makeMat({ map: rakshaGreenPaintTex, roughness: 0.34, metalness: 0.2, envMapIntensity: 0.96 }));
+  const rakshaNavyMat = trackMat(makeMat({ map: rakshaNavyPaintTex, roughness: 0.38, metalness: 0.18, envMapIntensity: 0.88 }));
+  const rakshaMaroonMat = trackMat(makeMat({ map: rakshaMaroonPaintTex, roughness: 0.42, metalness: 0.16, envMapIntensity: 0.82 }));
+  const rakshaTealMat = trackMat(makeMat({ map: rakshaTealPaintTex, roughness: 0.4, metalness: 0.16, envMapIntensity: 0.86 }));
+
+  const rakshaNoseGrilleMat = trackMat(makeMat({ map: rakshaNoseGrilleTex, roughness: 0.56, metalness: 0.12 }));
+  const rakshaPlasticBlackMat = trackMat(makeMat({ color: 0x181a1d, roughness: 0.68, metalness: 0.08 }));
+  const rakshaCanopyBlackMat = trackMat(makeMat({ color: 0x1c1e22, bumpMap: textures.fabricWeaveBump, bumpScale: 0.018, roughness: 0.86, metalness: 0.03, side: THREE.DoubleSide }));
+  const rakshaCanopyDustyMat = trackMat(makeMat({ color: 0x35373b, bumpMap: textures.fabricWeaveBump, bumpScale: 0.022, roughness: 0.93, metalness: 0.01, side: THREE.DoubleSide }));
+  const rakshaCanopyGreenMat = trackMat(makeMat({ color: 0x143e2d, bumpMap: textures.fabricWeaveBump, bumpScale: 0.018, roughness: 0.89, metalness: 0.02, side: THREE.DoubleSide }));
+  const rakshaCanopyNavyMat = trackMat(makeMat({ color: 0x1d2b3b, bumpMap: textures.fabricWeaveBump, bumpScale: 0.018, roughness: 0.9, metalness: 0.02, side: THREE.DoubleSide }));
+  const rakshaCanopyBrownMat = trackMat(makeMat({ color: 0x3a2a20, bumpMap: textures.fabricWeaveBump, bumpScale: 0.02, roughness: 0.92, metalness: 0.01, side: THREE.DoubleSide }));
+
+  const rakshaSeatLeopardMat = trackMat(makeMat({ map: rakshaSeatLeopardTex, roughness: 0.92, metalness: 0.02 }));
+  const rakshaSeatBlackMat = trackMat(makeMat({ map: rakshaSeatBlackTex, roughness: 0.72, metalness: 0.06 }));
+  const rakshaSeatCamelMat = trackMat(makeMat({ map: rakshaSeatCamelTex, roughness: 0.76, metalness: 0.04 }));
+  const rakshaSeatMaroonMat = trackMat(makeMat({ map: rakshaSeatMaroonTex, roughness: 0.82, metalness: 0.03 }));
+  const rakshaNumMats = rakshaNumTexes.map((t) =>
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        map: t,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    )
+  );
+  const wheelRakshaFaceMat = trackMat(makeMat({ map: wheelRakshaTex, roughness: 0.44, metalness: 0.42 }));
+  const wheelRakshaPlainFaceMat = trackMat(makeMat({ map: wheelRakshaPlainTex, roughness: 0.62, metalness: 0.3 }));
+  const rakshaGreenPlateMat = trackMat(
+    makeMat({ map: plateRakshaGreenTex, roughness: 0.36, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  );
+
+  // Diverse fleet: classic Yellow (clean & dusty), Black, Emerald Green, Maroon, Navy, Teal — matching reference photo!
+  const rakshaLiveries: Array<{
+    body: THREE.MeshStandardMaterial;
+    canopy: THREE.MeshStandardMaterial;
+    seat: THREE.MeshStandardMaterial;
+    wheelFace: THREE.MeshStandardMaterial;
+    numMat: THREE.MeshBasicMaterial;
+    hasBumper: boolean;
+    hasRainCurtain: boolean;
+    hasRack: boolean;
+    greenPlate: boolean;
+  }> = [
+    // 0: Hero Yellow Bajaj RE (photo-exact match! leopard seats, black canopy, whitewall, ١٤٠٢, clean nose)
+    { body: rakshaYellowMat, canopy: rakshaCanopyBlackMat, seat: rakshaSeatLeopardMat, wheelFace: wheelRakshaFaceMat, numMat: rakshaNumMats[0], hasBumper: false, hasRainCurtain: false, hasRack: false, greenPlate: true },
+    // 1: Classic Deep Black Raksha (camel seats, dusty charcoal canopy, whitewall, ٥١٨)
+    { body: rakshaBlackMat, canopy: rakshaCanopyDustyMat, seat: rakshaSeatCamelMat, wheelFace: wheelRakshaFaceMat, numMat: rakshaNumMats[1], hasBumper: true, hasRainCurtain: true, hasRack: false, greenPlate: false },
+    // 2: Emerald Green Raksha (dark quilted seats, dark green canopy, whitewall, ٣٧٤)
+    { body: rakshaGreenMat, canopy: rakshaCanopyGreenMat, seat: rakshaSeatBlackMat, wheelFace: wheelRakshaFaceMat, numMat: rakshaNumMats[2], hasBumper: false, hasRainCurtain: false, hasRack: true, greenPlate: false },
+    // 3: Weathered Dusty Yellow Workhorse (leopard seats, sun-faded dusty canopy, plain steel wheels, ٨٢٩)
+    { body: rakshaYellowDustyMat, canopy: rakshaCanopyDustyMat, seat: rakshaSeatLeopardMat, wheelFace: wheelRakshaPlainFaceMat, numMat: rakshaNumMats[3], hasBumper: true, hasRainCurtain: true, hasRack: false, greenPlate: true },
+    // 4: Oxblood Maroon Raksha (maroon plush seats, weathered brown/black canopy, plain wheels, ٢٠٦)
+    { body: rakshaMaroonMat, canopy: rakshaCanopyBrownMat, seat: rakshaSeatMaroonMat, wheelFace: wheelRakshaPlainFaceMat, numMat: rakshaNumMats[4], hasBumper: false, hasRainCurtain: true, hasRack: false, greenPlate: false },
+    // 5: Dusty Navy Raksha (black quilted seats, faded navy canopy, whitewall, ٦٤١)
+    { body: rakshaNavyMat, canopy: rakshaCanopyNavyMat, seat: rakshaSeatBlackMat, wheelFace: wheelRakshaFaceMat, numMat: rakshaNumMats[5], hasBumper: true, hasRainCurtain: false, hasRack: true, greenPlate: false },
+    // 6: Faded Teal Raksha (camel seats, black canopy, plain wheels, ٩١٥)
+    { body: rakshaTealMat, canopy: rakshaCanopyBlackMat, seat: rakshaSeatCamelMat, wheelFace: wheelRakshaPlainFaceMat, numMat: rakshaNumMats[6], hasBumper: false, hasRainCurtain: false, hasRack: false, greenPlate: false },
   ];
-  const rakshaSeatMat = trackMat(makeMat({ color: 0x22262b, roughness: 0.78, metalness: 0.04 }));
-  const tireMat = trackMat(makeMat({ color: 0x1a1e22, roughness: 0.94, metalness: 0.02 }));
-  const rimMat = trackMat(makeMat({ color: 0xcbd5e1, roughness: 0.24, metalness: 0.84 }));
-  const chromeMat = trackMat(makeMat({ color: 0xe6ecf2, roughness: 0.14, metalness: 0.94 }));
+  const tireMat = trackMat(makeMat({ color: 0x181b1f, roughness: 0.94, metalness: 0.02 }));
+  const rimMat = trackMat(makeMat({ color: 0xd0d7e0, roughness: 0.22, metalness: 0.86 }));
+  const chromeMat = trackMat(makeMat({ color: 0xeaf0f6, roughness: 0.14, metalness: 0.95 }));
   // Fast sun-weathered Khartoum automotive paints (shared MeshStandardMaterial shader — instant WebGL compile!)
   const makeCarPaintMat = (tex: THREE.CanvasTexture, rough = 0.28, metal = 0.22, env = 1.0) =>
     trackMat(
@@ -1817,24 +2801,49 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         envMapIntensity: env,
       })
     );
-  const carWhiteMat = makeCarPaintMat(carWhitePaintTex, 0.34, 0.14, 0.95);
-  const carSilverMat = makeCarPaintMat(carSilverPaintTex, 0.26, 0.52, 1.15);
-  const carBeigeMat = makeCarPaintMat(carBeigePaintTex, 0.34, 0.22, 0.95);
-  const carMaroonMat = makeCarPaintMat(carMaroonPaintTex, 0.3, 0.34, 1.05);
-  const hiluxTailWhiteMat = trackMat(makeMat({ map: hiluxTailWhiteTex, roughness: 0.36, metalness: 0.14, envMapIntensity: 0.95 }));
-  const hiluxTailSilverMat = trackMat(makeMat({ map: hiluxTailSilverTex, roughness: 0.28, metalness: 0.48, envMapIntensity: 1.1 }));
-  const pickupGrilleMat = trackMat(makeMat({ map: pickupGrilleTex, roughness: 0.34, metalness: 0.52 }));
-  const sedanGrilleMat = trackMat(makeMat({ map: sedanGrilleTex, roughness: 0.32, metalness: 0.58 }));
-  const wheelHiluxFaceMat = trackMat(makeMat({ map: wheelHiluxTex, roughness: 0.48, metalness: 0.42 }));
-  const wheelCorollaFaceMat = trackMat(makeMat({ map: wheelCorollaTex, roughness: 0.42, metalness: 0.52 }));
-  const wheelRakshaFaceMat = trackMat(makeMat({ map: wheelRakshaTex, roughness: 0.52, metalness: 0.38 }));
-  const bedLinerMat = trackMat(makeMat({ color: 0x202429, roughness: 0.92, metalness: 0.08 }));
+  const carWhiteMat = makeCarPaintMat(carWhitePaintTex, 0.3, 0.16, 1.0);
+  const carSilverMat = makeCarPaintMat(carSilverPaintTex, 0.24, 0.56, 1.18);
+  const carBeigeMat = makeCarPaintMat(carBeigePaintTex, 0.32, 0.24, 0.98);
+  const carMaroonMat = makeCarPaintMat(carMaroonPaintTex, 0.28, 0.36, 1.08);
+  const carNavyMat = makeCarPaintMat(carNavyPaintTex, 0.27, 0.38, 1.12);
+  const carGreyMat = makeCarPaintMat(carGreyPaintTex, 0.32, 0.42, 1.05);
+  const hiluxTailWhiteMat = trackMat(makeMat({ map: hiluxTailWhiteTex, roughness: 0.32, metalness: 0.16, envMapIntensity: 0.98 }));
+  const hiluxTailSilverMat = trackMat(makeMat({ map: hiluxTailSilverTex, roughness: 0.26, metalness: 0.52, envMapIntensity: 1.15 }));
+  const hiluxTailGreyMat = trackMat(makeMat({ map: hiluxTailGreyTex, roughness: 0.32, metalness: 0.42, envMapIntensity: 1.05 }));
+  const hiluxStripeWhiteMat = trackMat(makeMat({ map: hiluxStripeWhiteTex, roughness: 0.34, metalness: 0.14 }));
+  const hiluxStripeSilverMat = trackMat(makeMat({ map: hiluxStripeSilverTex, roughness: 0.28, metalness: 0.46 }));
+  const pickupGrilleMat = trackMat(makeMat({ map: pickupGrilleTex, roughness: 0.32, metalness: 0.56 }));
+  const sedanGrilleMat = trackMat(makeMat({ map: sedanGrilleTex, roughness: 0.3, metalness: 0.6 }));
+  const wheelHiluxFaceMat = trackMat(makeMat({ map: wheelHiluxTex, roughness: 0.46, metalness: 0.46 }));
+  const wheelCorollaFaceMat = trackMat(makeMat({ map: wheelCorollaTex, roughness: 0.4, metalness: 0.56 }));
+  const bedLinerMat = trackMat(makeMat({ color: 0x1c2025, roughness: 0.93, metalness: 0.08 }));
+  const interiorDarkMat = trackMat(makeMat({ color: 0x15181d, roughness: 0.92, metalness: 0.04 }));
+  const interiorSeatMat = trackMat(makeMat({ color: 0x262a31, roughness: 0.86, metalness: 0.02 }));
+  // Translucent glossy automotive glass revealing interior cabin seats & steering silhouette!
   const carGlassMat = trackMat(
-    makeMat({
+    new THREE.MeshStandardMaterial({
+      color: 0x173147,
       map: autoGlassTex,
       roughness: 0.06,
-      metalness: 0.48,
-      envMapIntensity: 1.25,
+      metalness: 0.42,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+      envMapIntensity: 1.35,
+      side: THREE.DoubleSide,
+    })
+  );
+  // Clear slightly sky-tinted Raksha windshield (see handles, dashboard & leopard seat through it like the photo!)
+  const rakshaGlassMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xb9d6ea,
+      roughness: 0.05,
+      metalness: 0.22,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+      envMapIntensity: 1.35,
+      side: THREE.DoubleSide,
     })
   );
   const chevronTapeMat = trackMat(makeMat({ map: chevronTapeTex, roughness: 0.36, metalness: 0.12 }));
@@ -1846,13 +2855,13 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     makeMat({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 0.35, roughness: 0.22 })
   );
   const headlightMat = trackMat(
-    makeMat({ color: 0xfefce8, emissive: 0xfef08a, emissiveIntensity: 0.5, roughness: 0.12, metalness: 0.25 })
+    makeMat({ color: 0xfefce8, emissive: 0xfef08a, emissiveIntensity: 0.55, roughness: 0.1, metalness: 0.3 })
   );
-  const amberMat = trackMat(makeMat({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.32, roughness: 0.22 }));
+  const amberMat = trackMat(makeMat({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.36, roughness: 0.2 }));
   const taillightMat = trackMat(
-    makeMat({ color: 0xc81e1e, emissive: 0xef4444, emissiveIntensity: 0.35, roughness: 0.22 })
+    makeMat({ color: 0xc81e1e, emissive: 0xef4444, emissiveIntensity: 0.38, roughness: 0.2 })
   );
-  const reverseLightMat = trackMat(makeMat({ color: 0xf1f5f9, emissive: 0xe2e8f0, emissiveIntensity: 0.18, roughness: 0.18 }));
+  const reverseLightMat = trackMat(makeMat({ color: 0xf1f5f9, emissive: 0xe2e8f0, emissiveIntensity: 0.2, roughness: 0.16 }));
   const makePlateMat = (tex: THREE.CanvasTexture) =>
     trackMat(
       makeMat({
@@ -1948,40 +2957,149 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   addWorldRoadPatch(-19.3, -1.7, 19.4, 4.2); // west of West lane (-29..-9.6)
   addWorldRoadPatch(11.25, -1.7, 35.5, 4.2); // between West & East (-6.5..29.0)
   addWorldRoadPatch(43.4, -1.7, 19.2, 4.2); // east of East street (33.8..53.0)
-  // Non-overlapping South street segments meeting intersections flush!
-  addWorldRoadPatch(-19.3, 25.7, 19.4, 4.2);
-  addWorldRoadPatch(11.25, 25.7, 35.5, 4.2);
-  addWorldRoadPatch(43.4, 25.7, 19.2, 4.2);
+  // Authentic unpaved Sudanese dirt road (`شارع جنوبي ترابي / ردمية`) along South Street (z = 23.6..27.8)
+  const addDirtRoadPatch = (cx: number, cz: number, w: number, d: number) => {
+    const geom = trackGeom(new THREE.PlaneGeometry(w, d));
+    geom.rotateX(-Math.PI / 2);
+    const pos = geom.attributes.position as THREE.BufferAttribute;
+    const uv = geom.attributes.uv as THREE.BufferAttribute;
+    const TILE_X = 9.0;
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i) + cx;
+      const wz = pos.getZ(i) + cz;
+      // Map full road width cleanly onto V = 0..1 so tire ruts & dusty shoulders align automatically!
+      const v = THREE.MathUtils.clamp((wz - (cz - d * 0.5)) / d, 0, 1);
+      uv.setXY(i, wx / TILE_X, v);
+    }
+    uv.needsUpdate = true;
+    const mesh = new THREE.Mesh(geom, southDirtRoadMat);
+    mesh.position.set(cx, 0.022, cz);
+    mesh.renderOrder = 2;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+  };
+  addDirtRoadPatch(-19.55, 25.7, 18.8, 4.9);
+  addDirtRoadPatch(11.25, 25.7, 34.8, 4.9);
+  addDirtRoadPatch(43.65, 25.7, 18.8, 4.9);
+
+  // Seamless 1x1 NON-TILED organic eroded asphalt-to-dirt transition aprons (`تقاطع الزلط مع الشارع الفرعي`)
+  // U=0 sits buried on dirt side; U=1 feathers naturally into tire-tracked dust & crumbled bitumen over tarmac!
+  const addDirtJunctionApron = (seamX: number, dirTowardAsphalt: 1 | -1, dirtOver: number, tarmacOver: number) => {
+    const totalW = dirtOver + tarmacOver;
+    const totalD = 6.2;
+    const cx = seamX + dirTowardAsphalt * ((tarmacOver - dirtOver) * 0.5);
+    const geom = trackGeom(new THREE.PlaneGeometry(totalW, totalD));
+    geom.rotateX(-Math.PI / 2);
+    const uv = geom.attributes.uv as THREE.BufferAttribute;
+    const pos = geom.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const lx = pos.getX(i) / totalW + 0.5; // 0 = west, 1 = east
+      const lz = pos.getZ(i) / totalD + 0.5; // 0 = north, 1 = south
+      const u = dirTowardAsphalt > 0 ? lx : 1 - lx;
+      uv.setXY(i, u, lz);
+    }
+    uv.needsUpdate = true;
+    const mesh = new THREE.Mesh(geom, dirtJunctionMat);
+    mesh.position.set(cx, 0.028, 25.7);
+    mesh.renderOrder = 3;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+  };
+  addDirtJunctionApron(-9.6, 1, 2.0, 2.15);
+  addDirtJunctionApron(-6.5, -1, 2.0, 2.15);
+  addDirtJunctionApron(29.0, 1, 2.0, 2.95);
+  addDirtJunctionApron(33.8, -1, 2.0, 2.95);
+
+  // Faint curved wheel-dust arcs sweeping onto East black asphalt from South dirt street turns
+  const northTurnDust = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(3.5, 3.5)), curvedDustTurnMat);
+  northTurnDust.rotation.x = -Math.PI / 2;
+  northTurnDust.position.set(30.45, 0.025, 24.05);
+  northTurnDust.renderOrder = 3;
+  root.add(northTurnDust);
+
+  const southTurnDust = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(3.5, 3.5)), curvedDustTurnMat);
+  southTurnDust.rotation.x = -Math.PI / 2;
+  southTurnDust.rotation.z = Math.PI / 2;
+  southTurnDust.position.set(30.45, 0.025, 27.38);
+  southTurnDust.renderOrder = 3;
+  root.add(southTurnDust);
 
   // Keep asphalt intersections wide open, flat, and completely clear for Rakshas & cars to turn naturally!
 
-  // Interlocking brick sidewalks wrapping the clinic compound closely
-  const eastSidewalk = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.2, 0.09, 23.2)), sidewalkMat);
-  eastSidewalk.position.set(27.9, 0.018, 12.0);
-  eastSidewalk.receiveShadow = true;
-  root.add(eastSidewalk);
+  // Helper: create interlock sidewalk box with TRUE world-space UVs so horizontal & vertical walks never stretch!
+  const addInterlockBox = (
+    cx: number,
+    cy: number,
+    cz: number,
+    w: number,
+    h: number,
+    d: number,
+    mat: THREE.Material
+  ) => {
+    const geom = trackGeom(new THREE.BoxGeometry(w, h, d));
+    const uv = geom.attributes.uv as THREE.BufferAttribute;
+    const norm = geom.attributes.normal as THREE.BufferAttribute;
+    const TILE = 1.65;
+    for (let i = 0; i < uv.count; i++) {
+      if (Math.abs(norm.getY(i)) > 0.5) {
+        uv.setXY(i, (uv.getX(i) * w) / TILE, (uv.getY(i) * d) / TILE);
+      } else if (Math.abs(norm.getX(i)) > 0.5) {
+        uv.setXY(i, (uv.getX(i) * d) / TILE, (uv.getY(i) * h) / TILE);
+      } else {
+        uv.setXY(i, (uv.getX(i) * w) / TILE, (uv.getY(i) * h) / TILE);
+      }
+    }
+    uv.needsUpdate = true;
+    const m = new THREE.Mesh(geom, mat);
+    m.position.set(cx, cy, cz);
+    m.receiveShadow = true;
+    root.add(m);
+    return m;
+  };
 
-  const northSidewalk = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(35.4, 0.09, 1.85)), sidewalkMat);
-  northSidewalk.position.set(11.3, 0.016, 1.15);
-  northSidewalk.receiveShadow = true;
-  root.add(northSidewalk);
+  // Interlocking brick sidewalks wrapping the clinic compound closely (world-space UVs + realistic sand cover!)
+  addInterlockBox(27.9, 0.018, 12.0, 2.2, 0.09, 23.2, sidewalkMat);
+  // Natural wind-blown Khartoum sand drifting across East interlock sidewalk (swept lighter right at the clinic gate!)
+  const eastSidewalkSand = new THREE.Mesh(
+    trackGeom(new THREE.PlaneGeometry(2.22, 23.2)),
+    interlockSandEastMat
+  );
+  eastSidewalkSand.rotation.x = -Math.PI / 2;
+  eastSidewalkSand.position.set(27.9, 0.071, 12.0);
+  eastSidewalkSand.renderOrder = 4;
+  eastSidewalkSand.receiveShadow = true;
+  root.add(eastSidewalkSand);
 
-  const southSidewalk = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(35.4, 0.09, 1.7)), sidewalkMat);
-  southSidewalk.position.set(11.3, 0.016, 22.8);
-  southSidewalk.receiveShadow = true;
-  root.add(southSidewalk);
+  addInterlockBox(11.3, 0.016, 1.15, 35.4, 0.09, 1.85, sidewalkMat);
+  const northSidewalkSand = new THREE.Mesh(
+    trackGeom(new THREE.PlaneGeometry(1.86, 35.2)),
+    interlockSandEdgeMat
+  );
+  northSidewalkSand.rotation.x = -Math.PI / 2;
+  northSidewalkSand.rotation.z = Math.PI / 2;
+  northSidewalkSand.position.set(11.3, 0.069, 1.15);
+  northSidewalkSand.renderOrder = 4;
+  northSidewalkSand.receiveShadow = true;
+  root.add(northSidewalkSand);
 
-  const westSidewalk = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.1, 0.09, 23.2)), sidewalkMat);
-  westSidewalk.position.set(-6.1, 0.016, 12.0);
-  westSidewalk.receiveShadow = true;
-  root.add(westSidewalk);
+  // South clinic sidewalk along the unpaved dirt road: weathered dusty interlock + natural dirt spill (never white/stretched!)
+  addInterlockBox(11.3, 0.016, 22.8, 35.4, 0.09, 1.7, southSidewalkMat);
+  const southSidewalkSand = new THREE.Mesh(
+    trackGeom(new THREE.PlaneGeometry(1.74, 35.2)),
+    interlockSandEdgeMat
+  );
+  southSidewalkSand.rotation.x = -Math.PI / 2;
+  southSidewalkSand.rotation.z = -Math.PI / 2;
+  southSidewalkSand.position.set(11.3, 0.069, 22.8);
+  southSidewalkSand.renderOrder = 4;
+  southSidewalkSand.receiveShadow = true;
+  root.add(southSidewalkSand);
+
+  addInterlockBox(-6.1, 0.016, 12.0, 1.1, 0.09, 23.2, southSidewalkMat);
 
   // Segmented opposite sidewalks stopping cleanly BEFORE every intersection so streets stay 100% open!
   const addOppWalk = (cx: number, cz: number, w: number, d: number) => {
-    const m = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(w, 0.09, d)), sidewalkMat);
-    m.position.set(cx, 0.016, cz);
-    m.receiveShadow = true;
-    root.add(m);
+    addInterlockBox(cx, 0.016, cz, w, 0.09, d, sidewalkMat);
   };
   // East side opposite sidewalks (North of z=-3.8, between z=0.4..23.6, South of z=27.8)
   addOppWalk(34.5, -16.4, 1.4, 25.2);
@@ -1995,10 +3113,15 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   addOppWalk(-19.3, -4.45, 19.4, 1.35);
   addOppWalk(11.25, -4.45, 35.5, 1.35);
   addOppWalk(43.4, -4.45, 19.2, 1.35);
-  // South side opposite sidewalks (split cleanly at West & East streets)
-  addOppWalk(-19.3, 28.45, 19.4, 1.3);
-  addOppWalk(11.25, 28.45, 35.5, 1.3);
-  addOppWalk(43.4, 28.45, 19.2, 1.3);
+  // South side street (`الشارع الفرعي`): NO sterile continuous interlock sidewalk!
+  // Instead, authentic weathered concrete/brick car-gate threshold ramps (`عتبات بوابات`) only at house entrances
+  for (const gx of [-4.9, 1.3, 7.5, 13.7, 19.9, 25.6]) {
+    const apron = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.35, 0.055, 0.92)), hoshRawCementMat);
+    apron.position.set(gx, 0.008, 28.52);
+    apron.rotation.x = -0.05;
+    apron.receiveShadow = true;
+    root.add(apron);
+  }
 
   // Painted Sudanese alternating Black & White curbs along the clinic sidewalk, plain concrete elsewhere
   const addSegmentedCurb = (x: number, zStart: number, zEnd: number, segLen = 0.85, painted = true) => {
@@ -2039,9 +3162,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   addHorizontalCurb(0.4, -6.0, 28.4, true, 0.92);
   addHorizontalCurb(-3.8, -6.0, 28.4, false);
   addHorizontalCurb(-3.8, 34.4, 44.0, false);
-  addHorizontalCurb(23.6, -6.0, 28.4, true, 0.92);
-  addHorizontalCurb(27.8, -6.0, 28.4, false);
-  addHorizontalCurb(27.8, 34.4, 44.0, false);
+  // South dirt street has NO rigid painted asphalt curb — natural low dusty earth borders only!
 
   // Plain unmarked worn Sudanese asphalt outside clinic & waiting rank (no painted bays, crosswalks, or dashes)
 
@@ -2091,192 +3212,22 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     g.setIndex(indices);
     g.computeVertexNormals();
     const m = new THREE.Mesh(trackGeom(g), roadSandEdgeMat);
+    m.renderOrder = 2;
     m.receiveShadow = true;
     root.add(m);
   };
-  // Natural Khartoum sand drifts strictly hugging curb gutters (slightly richer right in front of the clinic!)
-  addCleanSandSegment(29.02, 1.2, 29.02, 13.4, 0.62, 1);
-  addCleanSandSegment(29.02, 16.6, 29.02, 22.9, 0.58, 1);
-  addCleanSandSegment(33.78, 1.6, 33.78, 22.6, 0.62, -1);
-  addCleanSandSegment(33.78, -21, 33.78, -4.6, 0.58, -1);
-  addCleanSandSegment(29.02, 28.8, 29.02, 41, 0.56, 1);
-  // North residential street segments (patchy light drifts on gutters)
-  addCleanSandSegment(-5.8, 0.38, 12.2, 0.38, 0.42, -1);
-  addCleanSandSegment(14.0, 0.38, 28.2, 0.38, 0.52, -1);
-  addCleanSandSegment(-5.8, -3.78, 28.2, -3.78, 0.54, 1);
-  // South residential street segments
-  addCleanSandSegment(-5.8, 23.62, 28.2, 23.62, 0.52, 1);
-  addCleanSandSegment(-5.8, 27.78, 28.2, 27.78, 0.56, -1);
-  // West compact lane segments
-  addCleanSandSegment(-6.52, 1.4, -6.52, 22.6, 0.4, -1);
-  addCleanSandSegment(-9.58, 1.4, -9.58, 22.6, 0.44, 1);
-
-  // Physical scattered sand grains, fine gravel & tiny silt drifts (TWO lightweight InstancedMeshes — zero perf hit!)
-  {
-    let grainSeed = 91427;
-    const gRand = () => {
-      grainSeed = (grainSeed * 1664525 + 1013904223) >>> 0;
-      return grainSeed / 4294967296;
-    };
-    const grainGeom = trackGeom(new THREE.DodecahedronGeometry(0.024, 0));
-    const grainMat = trackMat(makeMat({ color: 0xffffff, roughness: 0.96, metalness: 0.0 }));
-    const clumpGeom = trackGeom(new THREE.CylinderGeometry(0.09, 0.14, 0.018, 6));
-    const clumpMat = trackMat(makeMat({ color: 0xffffff, roughness: 0.98, metalness: 0.0 }));
-
-    const grainPalette = [0xd4b282, 0xc39c6b, 0xb18858, 0xe1cda8, 0x9b7a55, 0x7c6954];
-    const clumpPalette = [0xcfaa79, 0xc29967, 0xb58b59, 0xd8bc92];
-
-    const grainEntries: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; col: number }> = [];
-    const clumpEntries: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; col: number }> = [];
-
-    // 1) Front of clinic East curb (`x = 29.02`, interlock edge `28.72..29.00`, asphalt edge `29.11..30.15`)
-    for (let i = 0; i < 165; i++) {
-      const z = 0.85 + gRand() * 22.35;
-      // Keep the pedestrian clinic entrance apron (`13.7..16.3`) much lighter/sparser
-      const inEntrance = z > 13.5 && z < 16.5;
-      if (inEntrance && gRand() < 0.72) continue;
-      // Bias strongly toward the curb gutter seam, tapering out organically onto asphalt
-      const sideRoll = gRand();
-      let x: number;
-      let y = 0.018;
-      if (sideRoll < 0.18) {
-        // Blown just onto the clinic black-and-white interlock edge
-        x = 28.62 + gRand() * 0.36;
-        y = 0.068;
-      } else {
-        const reach = Math.pow(gRand(), 1.65) * 0.98;
-        x = 29.12 + reach;
-        y = 0.017;
-      }
-      const s = 0.55 + gRand() * 1.45;
-      grainEntries.push({
-        x,
-        y,
-        z,
-        sx: s * (0.8 + gRand() * 0.6),
-        sy: s * (0.28 + gRand() * 0.32),
-        sz: s * (0.8 + gRand() * 0.65),
-        ry: gRand() * Math.PI * 2,
-        col: grainPalette[Math.floor(gRand() * grainPalette.length)],
-      });
-    }
-    // Delicate wind-blown fine sand ripples/clumps hugging the clinic East gutter
-    for (let i = 0; i < 58; i++) {
-      const z = 1.0 + gRand() * 22.0;
-      if (z > 13.6 && z < 16.4 && gRand() < 0.8) continue;
-      const x = 29.11 + Math.pow(gRand(), 1.55) * 0.56;
-      const sx = 0.65 + gRand() * 1.35;
-      const sz = 0.9 + gRand() * 2.1;
-      clumpEntries.push({
-        x,
-        y: 0.013,
-        z,
-        sx,
-        sy: 0.45 + gRand() * 0.65,
-        sz,
-        ry: (gRand() - 0.5) * 0.55,
-        col: clumpPalette[Math.floor(gRand() * clumpPalette.length)],
-      });
-    }
-
-    // 2) Opposite East curb edge (`x = 33.15..33.76`)
-    for (let i = 0; i < 52; i++) {
-      const z = 1.1 + gRand() * 21.8;
-      grainEntries.push({
-        x: 33.74 - Math.pow(gRand(), 1.5) * 0.64,
-        y: 0.017,
-        z,
-        sx: 0.7 + gRand() * 1.4,
-        sy: 0.3 + gRand() * 0.32,
-        sz: 0.7 + gRand() * 1.4,
-        ry: gRand() * Math.PI * 2,
-        col: grainPalette[Math.floor(gRand() * grainPalette.length)],
-      });
-    }
-    for (let i = 0; i < 20; i++) {
-      clumpEntries.push({
-        x: 33.66 - Math.pow(gRand(), 1.4) * 0.44,
-        y: 0.013,
-        z: 1.5 + gRand() * 21.0,
-        sx: 0.7 + gRand() * 1.2,
-        sy: 0.5 + gRand() * 0.55,
-        sz: 0.9 + gRand() * 1.8,
-        ry: (gRand() - 0.5) * 0.6,
-        col: clumpPalette[Math.floor(gRand() * clumpPalette.length)],
-      });
-    }
-
-    // 3) North & South clinic curb edges (`z = 0.4`, `z = 23.6`)
-    for (const [cz, dir] of [
-      [0.34, -1],
-      [23.68, 1],
-    ] as const) {
-      for (let i = 0; i < 42; i++) {
-        const x = 4.0 + gRand() * 24.4;
-        grainEntries.push({
-          x,
-          y: 0.017,
-          z: cz + dir * (0.08 + Math.pow(gRand(), 1.55) * 0.68),
-          sx: 0.65 + gRand() * 1.35,
-          sy: 0.28 + gRand() * 0.3,
-          sz: 0.65 + gRand() * 1.35,
-          ry: gRand() * Math.PI * 2,
-          col: grainPalette[Math.floor(gRand() * grainPalette.length)],
-        });
-      }
-      for (let i = 0; i < 14; i++) {
-        clumpEntries.push({
-          x: 6.0 + gRand() * 22.0,
-          y: 0.013,
-          z: cz + dir * (0.12 + Math.pow(gRand(), 1.5) * 0.42),
-          sx: 1.0 + gRand() * 1.9,
-          sy: 0.45 + gRand() * 0.55,
-          sz: 0.65 + gRand() * 1.15,
-          ry: (gRand() - 0.5) * 0.5,
-          col: clumpPalette[Math.floor(gRand() * clumpPalette.length)],
-        });
-      }
-    }
-
-    const dummy = new THREE.Object3D();
-    const tmpCol = new THREE.Color();
-
-    const grainInst = new THREE.InstancedMesh(grainGeom, grainMat, grainEntries.length);
-    for (let i = 0; i < grainEntries.length; i++) {
-      const e = grainEntries[i];
-      dummy.position.set(e.x, e.y, e.z);
-      dummy.rotation.set(0, e.ry, 0);
-      dummy.scale.set(e.sx, e.sy, e.sz);
-      dummy.updateMatrix();
-      grainInst.setMatrixAt(i, dummy.matrix);
-      tmpCol.setHex(e.col);
-      grainInst.setColorAt(i, tmpCol);
-    }
-    grainInst.instanceMatrix.needsUpdate = true;
-    if (grainInst.instanceColor) grainInst.instanceColor.needsUpdate = true;
-    grainInst.receiveShadow = true;
-    grainInst.castShadow = false;
-    grainInst.computeBoundingSphere();
-    root.add(grainInst);
-
-    const clumpInst = new THREE.InstancedMesh(clumpGeom, clumpMat, clumpEntries.length);
-    for (let i = 0; i < clumpEntries.length; i++) {
-      const e = clumpEntries[i];
-      dummy.position.set(e.x, e.y, e.z);
-      dummy.rotation.set(0, e.ry, 0);
-      dummy.scale.set(e.sx, e.sy, e.sz);
-      dummy.updateMatrix();
-      clumpInst.setMatrixAt(i, dummy.matrix);
-      tmpCol.setHex(e.col);
-      clumpInst.setColorAt(i, tmpCol);
-    }
-    clumpInst.instanceMatrix.needsUpdate = true;
-    if (clumpInst.instanceColor) clumpInst.instanceColor.needsUpdate = true;
-    clumpInst.receiveShadow = true;
-    clumpInst.castShadow = false;
-    clumpInst.computeBoundingSphere();
-    root.add(clumpInst);
-  }
+  // Smooth continuous feathered Khartoum sand film strictly along tarmac edges (ZERO piles, interlock stays crisp!)
+  addCleanSandSegment(29.08, 0.9, 29.08, 23.2, 1.02, 1);
+  addCleanSandSegment(33.74, 1.0, 33.74, 23.2, 1.08, -1);
+  addCleanSandSegment(33.74, -21, 33.74, -4.4, 0.84, -1);
+  addCleanSandSegment(29.08, 28.0, 29.08, 41, 0.96, 1);
+  // North asphalt street edges (irregular light sand creeping in smoothly from gutters)
+  addCleanSandSegment(-5.8, 0.36, 12.2, 0.36, 0.68, -1);
+  addCleanSandSegment(13.4, 0.36, 28.2, 0.36, 0.74, -1);
+  addCleanSandSegment(-5.8, -3.76, 28.2, -3.76, 0.78, 1);
+  // West compact lane edges
+  addCleanSandSegment(-6.54, 1.4, -6.54, 22.8, 0.58, -1);
+  addCleanSandSegment(-9.56, 1.4, -9.56, 22.8, 0.62, 1);
 
   // Subtle low weathered asphalt speed humps (`مطبات زلط`) matching the dark street naturally
   const addSpeedBump = (bx: number, bz: number, len: number, alongX = false) => {
@@ -2292,13 +3243,12 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   addSpeedBump(31.4, 9.8, 4.4, false);
   addSpeedBump(12.2, -1.7, 3.8, true);
 
-  // Recessed cast-iron storm/utility manhole covers on asphalt
+  // Recessed cast-iron storm/utility manhole covers on paved asphalt streets only (none on South dirt street!)
   const manholeMat = trackMat(makeMat({ color: 0x353230, roughness: 0.68, metalness: 0.52 }));
   for (const [mx, mz] of [
     [30.9, 12.1],
     [32.2, 4.2],
     [16.2, -1.6],
-    [7.6, 25.4],
   ]) {
     const mh = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.32, 0.34, 0.02, 14)), manholeMat);
     mh.position.set(mx, 0.013, mz);
@@ -2351,16 +3301,18 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   for (const tx of [30.15, 30.85, 32.0, 32.7]) {
     const tr = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(0.28, 22.0)), tireTrackMat);
     tr.rotation.x = -Math.PI / 2;
-    tr.position.set(tx, 0.0122, 11.8);
+    tr.position.set(tx, 0.015, 11.8);
+    tr.renderOrder = 1;
     root.add(tr);
   }
-  for (const tz of [-2.45, -1.75, -0.95, 24.9, 25.6, 26.45]) {
+  for (const tz of [-2.45, -1.75, -0.95]) {
     const tr = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(28.0, 0.24)), tireTrackMat);
     tr.rotation.x = -Math.PI / 2;
-    tr.position.set(11.4, 0.0121, tz);
+    tr.position.set(11.4, 0.015, tz);
+    tr.renderOrder = 1;
     root.add(tr);
   }
-  // Irregular weathered asphalt cold-patch repair slabs (`رقع زفت`) breaking road uniformity
+  // Irregular weathered asphalt cold-patch repair slabs (`رقع زفت`) breaking paved road uniformity
   const patchMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x262628,
@@ -2370,21 +3322,20 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       opacity: 0.62,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
   for (const [px, pz, pw, pd, rot] of [
     [31.1, 7.6, 1.45, 0.92, 0.08],
     [32.3, 18.4, 1.15, 1.65, -0.06],
     [14.8, -1.35, 1.7, 0.85, 0.05],
-    [5.4, 25.9, 1.4, 0.95, -0.12],
-    [22.6, 25.1, 1.25, 0.82, 0.09],
   ]) {
     const patch = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(pw, pd)), patchMat);
     patch.rotation.x = -Math.PI / 2;
     patch.rotation.z = rot;
-    patch.position.set(px, 0.0125, pz);
+    patch.position.set(px, 0.018, pz);
+    patch.renderOrder = 1;
     root.add(patch);
   }
   // Small faint oil drips near parked Rakshas & ambulance bay
@@ -2398,20 +3349,23 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const oil = new THREE.Mesh(trackGeom(new THREE.CircleGeometry(rad, 12)), oilSpotMat);
     oil.rotation.x = -Math.PI / 2;
     oil.scale.set(1.25, 0.82, 1);
-    oil.position.set(ox, 0.0128, oz);
+    oil.position.set(ox, 0.02, oz);
+    oil.renderOrder = 1;
     root.add(oil);
   }
   // Faint damp splash stain outside corner grocery `بقالة النيل`
   const shopWet = new THREE.Mesh(trackGeom(new THREE.CircleGeometry(0.55, 14)), dampPuddleMat);
   shopWet.rotation.x = -Math.PI / 2;
   shopWet.scale.set(1.4, 0.72, 1);
-  shopWet.position.set(8.8, 0.013, -3.5);
+  shopWet.position.set(8.8, 0.02, -3.5);
+  shopWet.renderOrder = 1;
   root.add(shopWet);
 
   // Sparse tiny curb litter: flattened paper/cardboard scraps, dried neem leaves & crushed plastic flecks
   const scrapGeom = trackGeom(new THREE.BoxGeometry(0.14, 0.008, 0.09));
   const leafGeom = trackGeom(new THREE.PlaneGeometry(0.08, 0.045));
   const bottleGeom = trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.11, 6));
+  // Extra light lived-in neighborhood litter along South dirt road shoulders (`شارع جنوبي ترابي`)
   for (const [lx, lz, rot, kind] of [
     [29.38, 5.4, 0.6, 0],
     [33.42, 7.8, 1.3, 1],
@@ -2420,11 +3374,14 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     [14.2, -3.45, 0.9, 0],
     [6.1, -3.52, 1.8, 1],
     [22.4, 0.12, 0.4, 0],
-    [11.8, 23.88, 2.4, 1],
+    [11.8, 24.05, 2.4, 1],
+    [4.2, 27.35, 0.8, 0],
+    [17.6, 27.15, 1.5, 1],
+    [23.4, 24.18, 0.3, 0],
     [-6.78, 11.2, 1.1, 0],
   ] as Array<[number, number, number, number]>) {
     const scrap = new THREE.Mesh(scrapGeom, kind === 0 ? paperScrapMat : cartonScrapMat);
-    scrap.position.set(lx, 0.015, lz);
+    scrap.position.set(lx, 0.032, lz);
     scrap.rotation.y = rot;
     scrap.scale.set(0.85 + (rot % 0.6), 1, 0.8 + ((rot * 2) % 0.5));
     distantDetailsGroup.add(scrap);
@@ -2434,9 +3391,10 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     [9.4, -3.42, 1.9],
     [29.28, 3.8, 0.3],
     [19.2, 27.45, 2.2],
+    [8.5, 24.12, 1.1],
   ]) {
     const bot = new THREE.Mesh(bottleGeom, plasticCanMat);
-    bot.position.set(bx, 0.022, bz);
+    bot.position.set(bx, 0.038, bz);
     bot.rotation.z = Math.PI / 2;
     bot.rotation.y = rot;
     distantDetailsGroup.add(bot);
@@ -2450,8 +3408,226 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const leaf = new THREE.Mesh(leafGeom, dryLeafMat);
     leaf.rotation.x = -Math.PI / 2;
     leaf.rotation.z = i * 1.37;
-    leaf.position.set(lx, 0.014, lz);
+    leaf.position.set(lx, 0.025, lz);
     distantDetailsGroup.add(leaf);
+  }
+
+  // =========================================================================
+  // 2B. AUTHENTIC SUDANESE SOUTH SIDE STREET (`الشارع الفرعي`) DETAILS
+  // Strictly clear of driving lanes (`z = 23.80..27.58`) — lightweight InstancedMesh & shared mats!
+  // =========================================================================
+  const dryGrassMat = trackMat(makeMat({ color: 0x6f6e45, roughness: 0.94, metalness: 0.0, side: THREE.DoubleSide }));
+  const earthHumpMat = trackMat(makeMat({ color: 0x856d51, roughness: 0.97, metalness: 0.0 }));
+  const blueDrumMat = trackMat(makeMat({ color: 0x2f5370, roughness: 0.62, metalness: 0.42 }));
+  const crateWoodMat = trackMat(makeMat({ color: 0x87623d, roughness: 0.9, metalness: 0.0 }));
+  const bitumenChipMat = trackMat(makeMat({ color: 0x2c2b2c, roughness: 0.95, metalness: 0.02 }));
+  const poleWoodMat = trackMat(makeMat({ color: 0x4b4036, roughness: 0.92, metalness: 0.08 }));
+
+  // Low worn earthen speed-hump (`مطب ترابي مدموك`) across South street (height 0.044m, cars roll right over!)
+  const dirtHumpGeom = trackGeom(new THREE.CylinderGeometry(0.16, 0.22, 4.3, 10, 1, false, 0, Math.PI));
+  dirtHumpGeom.scale(1.0, 0.28, 3.0);
+  const dirtHump = new THREE.Mesh(dirtHumpGeom, earthHumpMat);
+  dirtHump.rotation.y = Math.PI / 2;
+  dirtHump.position.set(12.6, 0.006, 25.7);
+  dirtHump.receiveShadow = true;
+  root.add(dirtHump);
+
+  // Soft dusty verges blending clinic South sidewalk edge & South compound walls seamlessly into the dirt road!
+  const makeDirtVerge = (vx: number, vz: number, vw: number, vd: number, repX: number) => {
+    const vg = trackGeom(new THREE.PlaneGeometry(vw, vd));
+    const uvs = vg.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uvs.count; i++) uvs.setX(i, uvs.getX(i) * repX);
+    const vm = new THREE.Mesh(vg, dirtVergeMat);
+    vm.rotation.x = -Math.PI / 2;
+    vm.position.set(vx, 0.031, vz);
+    vm.renderOrder = 4;
+    vm.receiveShadow = true;
+    root.add(vm);
+  };
+  makeDirtVerge(11.3, 23.62, 35.6, 1.25, 6);
+  makeDirtVerge(11.3, 28.36, 35.6, 1.28, 6);
+  // Two faint damp wash-out stains tucked in shallow South street depressions
+  for (const [px, pz, sx, sz] of [
+    [6.4, 24.45, 1.45, 0.7],
+    [20.2, 27.15, 1.65, 0.78],
+  ]) {
+    const wp = new THREE.Mesh(trackGeom(new THREE.CircleGeometry(0.45, 12)), dampPuddleMat);
+    wp.rotation.x = -Math.PI / 2;
+    wp.scale.set(sx, sz, 1);
+    wp.position.set(px, 0.029, pz);
+    wp.renderOrder = 4;
+    root.add(wp);
+  }
+
+  // Subtle grey-water weep-hole drainage streak & damp puddle tucked off-road by South house wall
+  const southDrainStreak = new THREE.Mesh(trackGeom(new THREE.CircleGeometry(0.62, 14)), dampPuddleMat);
+  southDrainStreak.rotation.x = -Math.PI / 2;
+  southDrainStreak.scale.set(1.65, 0.68, 1);
+  southDrainStreak.position.set(10.6, 0.031, 28.25);
+  southDrainStreak.renderOrder = 4;
+  root.add(southDrainStreak);
+
+  // Instanced broken red-brick & limestone rubble hugging South walls & clinic sidewalk base
+  const rubblePts: Array<[number, number, number, number, number]> = [
+    [-5.6, 28.42, 0.14, 0.06, 0.4], [-3.2, 28.58, 0.12, 0.05, 1.1], [-2.85, 28.48, 0.1, 0.05, 2.0],
+    [-0.4, 28.62, 0.16, 0.07, 0.7], [0.05, 28.45, 0.11, 0.05, 1.6], [3.6, 28.54, 0.13, 0.06, 0.3],
+    [4.1, 28.66, 0.15, 0.07, 2.2], [5.8, 28.44, 0.11, 0.05, 1.3], [9.1, 28.55, 0.14, 0.06, 0.9],
+    [9.45, 28.46, 0.1, 0.05, 2.4], [11.4, 28.6, 0.15, 0.07, 0.5], [15.5, 28.48, 0.13, 0.06, 1.8],
+    [15.85, 28.62, 0.12, 0.05, 0.2], [17.8, 28.44, 0.14, 0.06, 2.5], [21.9, 28.56, 0.15, 0.07, 0.8],
+    [22.35, 28.46, 0.1, 0.05, 1.5], [23.8, 28.62, 0.13, 0.06, 2.1], [27.3, 28.42, 0.16, 0.07, 0.4],
+    [27.68, 28.26, 0.11, 0.05, 1.7], [28.1, 28.58, 0.14, 0.06, 0.6],
+    // North shoulder along South edge of clinic sidewalk (z = 23.65..23.74)
+    [-4.8, 23.56, 0.11, 0.05, 0.9], [2.4, 23.58, 0.13, 0.05, 1.9], [6.2, 23.55, 0.1, 0.045, 0.4],
+    [11.4, 23.62, 0.12, 0.05, 2.2], [15.9, 23.58, 0.14, 0.055, 1.1], [19.4, 23.6, 0.11, 0.05, 0.3],
+    [23.2, 23.56, 0.13, 0.055, 1.6], [26.8, 23.54, 0.12, 0.05, 2.6],
+  ];
+  const brickRubbleGeom = trackGeom(new THREE.BoxGeometry(1, 1, 0.72));
+  const rubbleInst = new THREE.InstancedMesh(brickRubbleGeom, redBrickMat, rubblePts.length);
+  const stoneRubbleInst = new THREE.InstancedMesh(
+    trackGeom(new THREE.DodecahedronGeometry(0.085, 0)),
+    curbConcreteMat,
+    24
+  );
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < rubblePts.length; i++) {
+    const [rx, rz, rw, rh, ry] = rubblePts[i];
+    dummy.position.set(rx, rh * 0.35, rz);
+    dummy.rotation.set((i % 3) * 0.14, ry, ((i + 1) % 3) * 0.11);
+    dummy.scale.set(rw, rh, rw * 0.85);
+    dummy.updateMatrix();
+    rubbleInst.setMatrixAt(i, dummy.matrix);
+  }
+  rubbleInst.instanceMatrix.needsUpdate = true;
+  rubbleInst.receiveShadow = true;
+  distantDetailsGroup.add(rubbleInst);
+
+  for (let i = 0; i < 24; i++) {
+    const isNorth = i % 3 === 0;
+    const sx = -5.2 + (i * 1.42) % 33.4;
+    const sz = isNorth ? 23.56 + (i % 2) * 0.12 : 27.95 + (i % 4) * 0.21;
+    dummy.position.set(sx, 0.018, sz);
+    dummy.rotation.set(i * 0.4, i * 1.2, i * 0.3);
+    const sc = 0.65 + (i % 5) * 0.18;
+    dummy.scale.set(sc * 1.2, sc * 0.55, sc);
+    dummy.updateMatrix();
+    stoneRubbleInst.setMatrixAt(i, dummy.matrix);
+  }
+  stoneRubbleInst.instanceMatrix.needsUpdate = true;
+  stoneRubbleInst.receiveShadow = true;
+  distantDetailsGroup.add(stoneRubbleInst);
+
+  // Instanced flat crumbled dark tarmac chips bridging the eroded dirt-to-asphalt seams
+  const chipInst = new THREE.InstancedMesh(trackGeom(new THREE.BoxGeometry(0.11, 0.014, 0.085)), bitumenChipMat, 36);
+  for (let i = 0; i < 36; i++) {
+    const grp = i % 4;
+    const baseX = grp === 0 ? 29.05 : grp === 1 ? 33.65 : grp === 2 ? -6.58 : -9.48;
+    const spread = ((i * 37) % 100) / 100;
+    const cz = 23.45 + ((i * 53) % 100) / 100 * 4.55;
+    dummy.position.set(baseX + (spread - 0.5) * 0.95, 0.016, cz);
+    dummy.rotation.set(0, i * 1.45, 0);
+    const sc = 0.65 + (i % 4) * 0.32;
+    dummy.scale.set(sc, 1, sc * 0.8);
+    dummy.updateMatrix();
+    chipInst.setMatrixAt(i, dummy.matrix);
+  }
+  chipInst.instanceMatrix.needsUpdate = true;
+  chipInst.renderOrder = 2;
+  distantDetailsGroup.add(chipInst);
+
+  // Instanced sparse dry wild street grass tufts (`حشائش يابسة`) hugging South wall bases & damp drain spot
+  const grassBladeGeom = trackGeom(new THREE.PlaneGeometry(0.19, 0.16));
+  const grassSpots: Array<[number, number, number]> = [
+    [-5.4, 28.62, 0.9], [-2.1, 28.66, 1.0], [3.2, 28.64, 0.85], [5.4, 28.68, 1.1],
+    [10.2, 28.54, 1.25], [10.95, 28.56, 1.3], [11.35, 28.62, 1.05], [15.4, 28.66, 0.9],
+    [17.2, 28.64, 1.15], [21.6, 28.62, 0.95], [24.2, 28.66, 0.85], [27.5, 28.58, 1.05],
+    [0.2, 23.58, 0.72], [8.8, 23.56, 0.78], [14.8, 23.6, 0.82], [22.1, 23.58, 0.74],
+  ];
+  const grassInst = new THREE.InstancedMesh(grassBladeGeom, dryGrassMat, grassSpots.length * 3);
+  let gi = 0;
+  for (const [gx, gz, sc] of grassSpots) {
+    for (let k = 0; k < 3; k++) {
+      dummy.position.set(gx + (k - 1) * 0.05, 0.065 * sc, gz + (k % 2) * 0.04);
+      dummy.rotation.set(-0.22 + k * 0.12, k * 1.05 + gx, 0.08 * (k - 1));
+      dummy.scale.set(sc, sc * (0.82 + k * 0.12), 1);
+      dummy.updateMatrix();
+      grassInst.setMatrixAt(gi++, dummy.matrix);
+    }
+  }
+  grassInst.instanceMatrix.needsUpdate = true;
+  distantDetailsGroup.add(grassInst);
+
+  // Crooked concrete/white-painted corner bollards protecting intersection house corners
+  const bollardGeom = trackGeom(new THREE.CylinderGeometry(0.115, 0.145, 0.62, 8));
+  for (const [bx, bz, leanX, leanZ] of [
+    [28.52, 28.18, 0.06, -0.05],
+    [28.58, 23.42, -0.04, 0.05],
+    [-6.05, 28.18, -0.05, -0.04],
+  ]) {
+    const bol = new THREE.Mesh(bollardGeom, curbWhiteMat);
+    bol.position.set(bx, 0.29, bz);
+    bol.rotation.set(leanX, bx, leanZ);
+    bol.castShadow = true;
+    bol.receiveShadow = true;
+    distantDetailsGroup.add(bol);
+    const baseCap = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.16, 0.17, 0.18, 8)), mudSplashMat);
+    baseCap.position.set(bx, 0.08, bz);
+    distantDetailsGroup.add(baseCap);
+  }
+
+  // Authentic residential street-edge props tucked flush against South house compound walls (`z ≈ 28.5..28.65`)
+  // 1) Battered blue steel water drum (`برميل`) resting on two red bricks under a wall drain pipe
+  const drum = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.24, 0.24, 0.68, 12)), blueDrumMat);
+  drum.position.set(10.0, 0.4, 28.58);
+  drum.castShadow = true;
+  drum.receiveShadow = true;
+  distantDetailsGroup.add(drum);
+  for (const rbx of [-0.14, 0.14]) {
+    const db = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.12, 0.08, 0.24)), redBrickMat);
+    db.position.set(10.0 + rbx, 0.03, 28.58);
+    distantDetailsGroup.add(db);
+  }
+  // 2) Small tidy-ish stacks of unused red building bricks (`رصة طوب`) by compound walls
+  const brickStackGeom = trackGeom(new THREE.BoxGeometry(0.76, 0.34, 0.42));
+  const stackA = new THREE.Mesh(brickStackGeom, redBrickMat);
+  stackA.position.set(4.65, 0.16, 28.62);
+  stackA.rotation.y = 0.04;
+  stackA.castShadow = true;
+  stackA.receiveShadow = true;
+  const stackB = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.56, 0.24, 0.38)), redBrickMat);
+  stackB.position.set(16.95, 0.11, 28.62);
+  stackB.rotation.y = -0.06;
+  stackB.castShadow = true;
+  distantDetailsGroup.add(stackA, stackB);
+  // 3) Weathered wooden crate tucked beside stackA
+  const crate = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 0.34, 0.36)), crateWoodMat);
+  crate.position.set(3.85, 0.16, 28.6);
+  crate.rotation.y = 0.18;
+  crate.castShadow = true;
+  distantDetailsGroup.add(crate);
+  // 4) Two sun-bleached stray rubber tires resting flat along the wall base
+  const strayTireGeom = trackGeom(new THREE.TorusGeometry(0.24, 0.085, 8, 16));
+  for (const [tx, tz, rotY] of [
+    [23.95, 28.66, 0.2],
+    [-1.65, 28.64, -0.15],
+  ]) {
+    const tr = new THREE.Mesh(strayTireGeom, tireMat);
+    tr.position.set(tx, 0.075, tz);
+    tr.rotation.x = Math.PI / 2;
+    tr.rotation.z = rotY;
+    tr.receiveShadow = true;
+    distantDetailsGroup.add(tr);
+  }
+  // 5) Slim weathered neighborhood wooden utility poles along the South shoulder edge
+  const poleGeom = trackGeom(new THREE.CylinderGeometry(0.068, 0.088, 5.2, 8));
+  const armGeom = trackGeom(new THREE.BoxGeometry(0.85, 0.07, 0.07));
+  for (const px of [9.55, 22.85]) {
+    const pole = new THREE.Mesh(poleGeom, poleWoodMat);
+    pole.position.set(px, 2.55, 28.34);
+    pole.castShadow = true;
+    distantDetailsGroup.add(pole);
+    const arm = new THREE.Mesh(armGeom, ironGateMat);
+    arm.position.set(px, 4.95, 28.34);
+    distantDetailsGroup.add(arm);
   }
 
   // =========================================================================
@@ -2462,98 +3638,107 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   walkway.receiveShadow = true;
   root.add(walkway);
 
-  // Architectural entrance stairs (exact matching elevation y=0.345 -> 0.065)
-  const stairBodyMat = trackMat(makeMat({ color: 0xd1c6b4, roughness: 0.78 }));
-  const riserRevealMat = trackMat(makeMat({ color: 0x3b495c, roughness: 0.84 }));
-  const nosingMat = trackMat(makeMat({ color: 0x1f2d3e, roughness: 0.36, metalness: 0.65 }));
+  // Authentic layered architectural entrance stairs (`سلم دخول حقيقي طبقة طبقة`)
+  const stairTreadMat = trackMat(makeMat({ color: 0xe6dfd3, roughness: 0.6, metalness: 0.04 }));
+  const stairRiserMat = trackMat(makeMat({ color: 0x565552, roughness: 0.9, metalness: 0.02 }));
+  const stairCheekMat = trackMat(makeMat({ color: 0xd0c9bc, roughness: 0.82, metalness: 0.01 }));
+  const doorMat = trackMat(makeMat({ color: 0x2a2e33, roughness: 0.94, metalness: 0.0 }));
+  const nosingMat = trackMat(makeMat({ color: 0x252c36, roughness: 0.42, metalness: 0.52 }));
   const stairsGroup = new THREE.Group();
-  const clearTreadW = 2.08;
+  const clearTreadW = 2.12;
 
-  const landingBase = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.62, 0.35, clearTreadW + 0.24)),
-    stairBodyMat
+  // Top landing slab matching clinic threshold elevation (topY = 0.345)
+  const landingRiser = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.58, 0.275, clearTreadW)),
+    stairRiserMat
   );
-  landingBase.position.set(22.26, 0.16, 15.0);
-  landingBase.castShadow = true;
-  landingBase.receiveShadow = true;
+  landingRiser.position.set(22.25, 0.17, 15.0);
+  landingRiser.castShadow = true;
+  landingRiser.receiveShadow = true;
   const landingTop = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.62, 0.036, clearTreadW + 0.02)),
-    paverMat
+    trackGeom(new THREE.BoxGeometry(0.62, 0.042, clearTreadW + 0.04)),
+    stairTreadMat
   );
-  landingTop.position.set(22.26, 0.327, 15.0);
+  landingTop.position.set(22.27, 0.324, 15.0);
+  landingTop.castShadow = true;
   landingTop.receiveShadow = true;
   const landingNosing = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.038, 0.012, clearTreadW)),
+    trackGeom(new THREE.BoxGeometry(0.032, 0.014, clearTreadW + 0.04)),
     nosingMat
   );
-  landingNosing.position.set(22.55, 0.342, 15.0);
-  const landingLed = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.018, 0.012, clearTreadW - 0.14)),
-    entranceSconceMat
+  landingNosing.position.set(22.57, 0.342, 15.0);
+  const entryMat = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.36, 0.012, 1.24)),
+    doorMat
   );
-  landingLed.position.set(22.552, 0.322, 15.0);
-  stairsGroup.add(landingBase, landingTop, landingNosing, landingLed);
+  entryMat.position.set(22.18, 0.351, 15.0);
+  stairsGroup.add(landingRiser, landingTop, landingNosing, entryMat);
 
+  // Distinct crisp overhanging stone/granite step layers with recessed dark shadow risers!
   const stepSpecs = [
-    { xMin: 22.56, xMax: 22.88, topY: 0.275 },
-    { xMin: 22.88, xMax: 23.2, topY: 0.205 },
-    { xMin: 23.2, xMax: 23.52, topY: 0.135 },
+    { xMin: 22.56, xMax: 22.9, topY: 0.276 },
+    { xMin: 22.9, xMax: 23.24, topY: 0.207 },
+    { xMin: 23.24, xMax: 23.58, topY: 0.138 },
   ];
   for (const st of stepSpecs) {
     const tLen = st.xMax - st.xMin;
     const cx = (st.xMin + st.xMax) / 2;
-    const riserH = Math.max(0.05, st.topY - 0.036 + 0.01);
+    const riserH = Math.max(0.06, st.topY - 0.04 - 0.05);
     const riser = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(tLen - 0.018, riserH, clearTreadW)),
-      riserRevealMat
+      trackGeom(new THREE.BoxGeometry(tLen - 0.03, riserH, clearTreadW - 0.02)),
+      stairRiserMat
     );
-    riser.position.set(cx - 0.009, st.topY - 0.036 - riserH / 2, 15.0);
+    riser.position.set(cx - 0.015, st.topY - 0.04 - riserH / 2, 15.0);
     riser.castShadow = true;
     riser.receiveShadow = true;
     const tread = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(tLen + 0.028, 0.036, clearTreadW + 0.02)),
-      paverMat
+      trackGeom(new THREE.BoxGeometry(tLen + 0.045, 0.042, clearTreadW + 0.04)),
+      stairTreadMat
     );
-    tread.position.set(cx + 0.008, st.topY - 0.018, 15.0);
+    tread.position.set(cx + 0.012, st.topY - 0.021, 15.0);
+    tread.castShadow = true;
     tread.receiveShadow = true;
     const nosing = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.036, 0.011, clearTreadW)),
+      trackGeom(new THREE.BoxGeometry(0.032, 0.012, clearTreadW + 0.04)),
       nosingMat
     );
-    nosing.position.set(st.xMax + 0.002, st.topY - 0.002, 15.0);
-    const stepLed = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.016, 0.012, clearTreadW - 0.14)),
-      entranceSconceMat
-    );
-    stepLed.position.set(st.xMax - 0.005, st.topY - 0.022, 15.0);
-    stairsGroup.add(riser, tread, nosing, stepLed);
+    nosing.position.set(st.xMax + 0.022, st.topY - 0.004, 15.0);
+    stairsGroup.add(riser, tread, nosing);
   }
 
-  for (const zSide of [13.89, 16.11]) {
-    const cheek = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(1.38, 0.34, 0.12)),
-      stuccoWhiteMat
-    );
-    cheek.position.set(22.72, 0.16, zSide);
-    cheek.castShadow = true;
-    cheek.receiveShadow = true;
+  // True stepped cheek curbs flanking each step layer (revealing the physical step profile!)
+  for (const zSide of [13.86, 16.14]) {
+    const c0 = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.64, 0.34, 0.12)), stairCheekMat);
+    c0.position.set(22.27, 0.17, zSide);
+    c0.castShadow = true;
+    c0.receiveShadow = true;
+    const c1 = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.36, 0.275, 0.12)), stairCheekMat);
+    c1.position.set(22.74, 0.137, zSide);
+    c1.castShadow = true;
+    const c2 = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.36, 0.205, 0.12)), stairCheekMat);
+    c2.position.set(23.08, 0.102, zSide);
+    c2.castShadow = true;
+    const c3 = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.36, 0.138, 0.12)), stairCheekMat);
+    c3.position.set(23.42, 0.069, zSide);
+    c3.castShadow = true;
+
     const postTop = new THREE.Mesh(
       trackGeom(new THREE.CylinderGeometry(0.022, 0.024, 0.56, 8)),
       aluminumTrimMat
     );
-    postTop.position.set(22.24, 0.72, zSide);
+    postTop.position.set(22.24, 0.62, zSide);
     const postBot = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.022, 0.024, 0.53, 8)),
+      trackGeom(new THREE.CylinderGeometry(0.022, 0.024, 0.56, 8)),
       aluminumTrimMat
     );
-    postBot.position.set(23.48, 0.46, zSide);
+    postBot.position.set(23.5, 0.42, zSide);
     const slopeRail = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.024, 0.024, 1.32, 8)),
+      trackGeom(new THREE.CylinderGeometry(0.024, 0.024, 1.38, 8)),
       aluminumTrimMat
     );
-    slopeRail.rotation.z = Math.PI / 2 - 0.25;
-    slopeRail.position.set(22.86, 0.84, zSide);
-    stairsGroup.add(cheek, postTop, postBot, slopeRail);
+    slopeRail.rotation.z = Math.PI / 2 - 0.16;
+    slopeRail.position.set(22.87, 0.79, zSide);
+    stairsGroup.add(c0, c1, c2, c3, postTop, postBot, slopeRail);
   }
   root.add(stairsGroup);
 
@@ -2591,8 +3776,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   }
 
   // Low Cream-Stucco Sudanese Compound Perimeter Wall with Royal-Blue Coping & Pillars
-  const addSudaneseCompoundWall = (x: number, z: number, lx: number, lz: number) => {
-    const wall = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(lx, 0.56, lz)), stuccoWhiteMat);
+  const addSudaneseCompoundWall = (x: number, z: number, lx: number, lz: number, weathered = false) => {
+    const wall = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(lx, 0.56, lz)),
+      weathered ? villaAlabasterMat : stuccoWhiteMat
+    );
     wall.position.set(x, 0.28, z);
     wall.castShadow = true;
     wall.receiveShadow = true;
@@ -2604,9 +3792,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     root.add(wall, cap);
   };
   addSudaneseCompoundWall(27.0, 7.85, 0.24, 11.7);
-  addSudaneseCompoundWall(27.0, 19.15, 0.24, 5.7);
+  addSudaneseCompoundWall(27.0, 19.15, 0.24, 5.7, true);
   addSudaneseCompoundWall(24.5, 2.0, 5.0, 0.24);
-  addSudaneseCompoundWall(24.5, 22.0, 5.0, 0.24);
+  addSudaneseCompoundWall(24.5, 22.0, 5.0, 0.24, true);
 
   for (const pz of [13.72, 16.28]) {
     const pillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 1.24, 0.46)), stuccoWhiteMat);
@@ -2655,117 +3843,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   gateLeftPivot.rotation.y = -1.42;
   gateRightPivot.rotation.y = 1.42;
 
-  // Illuminated Front Plaza Monument Totem Sign ("THERASON / عيادة علاج طبيعي")
-  const totemGroup = new THREE.Group();
-  totemGroup.position.set(28.05, 0.06, 19.6);
-  totemGroup.rotation.y = Math.PI / 2;
-  const totemBase = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(2.0, 0.16, 0.52)),
-    clinicBlueTrimMat
-  );
-  totemBase.position.y = 0.08;
-  const totemBody = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(1.86, 0.96, 0.34)),
-    darkMullionMat
-  );
-  totemBody.position.y = 0.62;
-  totemBody.castShadow = true;
-  const totemFaceF = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.7, 0.8)), totemSignMat);
-  totemFaceF.position.set(0, 0.62, 0.176);
-  const totemFaceB = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.7, 0.8)), totemSignMat);
-  totemFaceB.rotation.y = Math.PI;
-  totemFaceB.position.set(0, 0.62, -0.176);
-  const totemGlowStrip = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(1.88, 0.05, 0.36)),
-    cyanAccentMat
-  );
-  totemGlowStrip.position.y = 1.12;
-  totemGroup.add(totemBase, totemBody, totemFaceF, totemFaceB, totemGlowStrip);
-  root.add(totemGroup);
+  // Clinic front signage kept strictly to the main building facade (non-store totem & stray street sign removed)
 
-  // Small blue Ambulance Street Sign near curb bay
-  const ambSignGroup = new THREE.Group();
-  ambSignGroup.position.set(28.75, 0.06, 17.1);
-  const ambPole = new THREE.Mesh(
-    trackGeom(new THREE.CylinderGeometry(0.03, 0.035, 1.44, 8)),
-    aluminumTrimMat
-  );
-  ambPole.position.y = 0.72;
-  const ambBoard = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.06, 0.4, 0.58)),
-    clinicBlueTrimMat
-  );
-  ambBoard.position.y = 1.36;
-  const ambBorder = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.07, 0.32, 0.5)),
-    stripeWhiteMat
-  );
-  ambBorder.position.y = 1.36;
-  ambSignGroup.add(ambPole, ambBoard, ambBorder);
-  microDetailsGroup.add(ambSignGroup);
-
-  // Wooden Front Plaza Benches
-  const addPlazaBench = (bx: number, bz: number, rotY = 0) => {
-    const bg = new THREE.Group();
-    bg.position.set(bx, 0.06, bz);
-    bg.rotation.y = rotY;
-    for (const lx of [-0.54, 0.54]) {
-      const leg = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.075, 0.38, 0.38)), ironGateMat);
-      leg.position.set(lx, 0.19, 0);
-      bg.add(leg);
-    }
-    const seat = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.26, 0.065, 0.42)), woodSlatMat);
-    seat.position.y = 0.41;
-    seat.castShadow = true;
-    const back = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.26, 0.26, 0.055)), woodSlatMat);
-    back.position.set(0, 0.63, -0.18);
-    back.rotation.x = -0.12;
-    bg.add(seat, back);
-    root.add(bg);
-  };
-  addPlazaBench(28.05, 17.55, Math.PI / 2);
-  addPlazaBench(24.0, 4.4, 0);
-
-  // Bicycle Rack & 2 Blue Bicycles near front plaza
-  const addBicycle = (bx: number, bz: number, rotY = 0) => {
-    const bk = new THREE.Group();
-    bk.position.set(bx, 0.06, bz);
-    bk.rotation.y = rotY;
-    const wheelG = trackGeom(new THREE.TorusGeometry(0.24, 0.032, 6, 16));
-    const wF = new THREE.Mesh(wheelG, tireMat);
-    wF.position.set(0.36, 0.27, 0);
-    const wR = new THREE.Mesh(wheelG, tireMat);
-    wR.position.set(-0.36, 0.27, 0);
-    const frameBar = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.02, 0.02, 0.72, 6)),
-      bikeBlueMat
-    );
-    frameBar.rotation.z = Math.PI / 2;
-    frameBar.position.set(0, 0.5, 0);
-    const seatPost = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 0.36, 6)),
-      bikeBlueMat
-    );
-    seatPost.position.set(-0.18, 0.45, 0);
-    const seat = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.18, 0.05, 0.1)), tireMat);
-    seat.position.set(-0.18, 0.65, 0);
-    const fork = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 0.48, 6)),
-      bikeBlueMat
-    );
-    fork.position.set(0.31, 0.46, 0);
-    fork.rotation.z = 0.2;
-    const handle = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.016, 0.016, 0.36, 6)),
-      rimMat
-    );
-    handle.rotation.x = Math.PI / 2;
-    handle.position.set(0.26, 0.69, 0);
-    bk.add(wF, wR, frameBar, seatPost, seat, fork, handle);
-    microDetailsGroup.add(bk);
-  };
-  addBicycle(28.05, 11.4, 0.32);
-  addBicycle(28.05, 10.68, 0.24);
+  // Static non-store courtyard/sidewalk benches removed so players arrange only store benches.
 
   // =========================================================================
   // 4. CLEAN PLAYABLE SOLAR_ZONE PAD (NO FAKE STATIC SOLAR CANOPY/GENERATOR!)
@@ -2846,57 +3926,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     makeMat({ color: 0xffe8b0, emissive: 0xfbbf24, emissiveIntensity: 0.35, roughness: 0.25 })
   );
 
-  const addPlanterBed = (px: number, pz: number, lx: number, lz: number, seed: number) => {
-    const bed = new THREE.Group();
-    bed.position.set(px, 0.05, pz);
-    const rim = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(lx, 0.24, lz)), stonePlinthMat);
-    rim.position.y = 0.12;
-    rim.castShadow = true;
-    rim.receiveShadow = true;
-    const cap = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(lx + 0.06, 0.045, lz + 0.06)),
-      stuccoWhiteMat
-    );
-    cap.position.y = 0.25;
-    const soil = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(lx - 0.18, 0.18, lz - 0.18)),
-      soilMat
-    );
-    soil.position.y = 0.14;
-    bed.add(rim, cap, soil);
-
-    const count = Math.max(2, Math.round(Math.max(lx, lz) * 1.25));
-    const flowerMats = [bougMagentaMat, bougCoralMat, bougPinkMat];
-    for (let i = 0; i < count; i++) {
-      const t = count === 1 ? 0 : i / (count - 1) - 0.5;
-      const sx = lx >= lz ? t * (lx - 0.68) : Math.sin(i * 2.1 + seed) * 0.11;
-      const sz = lz > lx ? t * (lz - 0.68) : Math.cos(i * 1.9 + seed) * 0.11;
-      const bush = new THREE.Mesh(lobeG, shrubLeafMat);
-      bush.position.set(sx, 0.38 + (i % 2) * 0.07, sz);
-      bush.scale.set(0.95 + (i % 3) * 0.18, 0.72 + (i % 2) * 0.22, 0.92 + ((i + 1) % 3) * 0.16);
-      bush.receiveShadow = true;
-      bed.add(bush);
-      const fMat = flowerMats[(i + Math.round(seed)) % flowerMats.length];
-      for (let f = 0; f < 3; f++) {
-        const fl = new THREE.Mesh(flowerG, fMat);
-        fl.position.set(
-          sx + Math.sin(f * 2.1 + i) * 0.22,
-          0.54 + (f % 2) * 0.1,
-          sz + Math.cos(f * 2.1 + i) * 0.2
-        );
-        bed.add(fl);
-      }
-    }
-    root.add(bed);
-  };
-  addPlanterBed(27.55, 7.6, 0.88, 4.5, 1);
-  addPlanterBed(27.55, 21.8, 0.88, 2.3, 4);
-  addPlanterBed(25.2, 21.25, 2.8, 0.88, 2);
-  addPlanterBed(22.42, 12.2, 0.74, 2.35, 3);
-  addPlanterBed(22.42, 18.6, 0.74, 2.55, 5);
-  addPlanterBed(22.42, 3.4, 0.74, 2.15, 7);
-
-  // Clean courtyard interlock stepping path + terracotta corner urns + warm garden bollard lights
+  // Clinic front planted beds & shrub urns removed so only player store trees/grass decorate the entrance!
+  // Clean courtyard interlock stepping path + warm garden bollard lights remain.
   for (let pz = 7.4; pz <= 12.6; pz += 1.04) {
     const stone = new THREE.Mesh(
       trackGeom(new THREE.BoxGeometry(0.76, 0.04, 0.62)),
@@ -2933,31 +3964,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   addGardenBollard(23.75, 13.05);
   addGardenBollard(23.75, 16.95);
   addGardenBollard(24.95, 6.9);
-
-  // Decorative terracotta garden urns flanking clinic main entrance steps
-  for (const [ux, uz] of [
-    [23.38, 13.38],
-    [23.38, 16.62],
-  ]) {
-    const pot = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.24, 0.16, 0.42, 12)),
-      terracottaPotMat
-    );
-    pot.position.set(ux, 0.26, uz);
-    pot.castShadow = true;
-    const rim = new THREE.Mesh(
-      trackGeom(new THREE.TorusGeometry(0.24, 0.032, 6, 12)),
-      terracottaPotMat
-    );
-    rim.rotation.x = Math.PI / 2;
-    rim.position.set(ux, 0.47, uz);
-    const shrub = new THREE.Mesh(lobeG, shrubLeafMat);
-    shrub.position.set(ux, 0.56, uz);
-    shrub.scale.set(0.75, 0.85, 0.75);
-    const f1 = new THREE.Mesh(flowerG, bougMagentaMat);
-    f1.position.set(ux + 0.08, 0.76, uz + 0.05);
-    root.add(pot, rim, shrub, f1);
-  }
 
   // Iconic Sudanese courtyard terracotta water jar (`زير موية / سبيل`) on iron stand by entrance corner
   {
@@ -3028,6 +4034,16 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   );
   const tankRibGeom = trackGeom(new THREE.TorusGeometry(0.415, 0.018, 6, 16));
   tankRibGeom.rotateX(Math.PI / 2);
+
+  // Shared lightweight rooftop detail geometries (zero per-house allocation bloat on mobile!)
+  const roofBarrelGeom = trackGeom(new THREE.CylinderGeometry(0.22, 0.23, 0.66, 8));
+  const roofBrickStackGeom = trackGeom(new THREE.BoxGeometry(0.78, 0.34, 0.48));
+  const roofPlasterPatchGeom = trackGeom(new THREE.PlaneGeometry(1.18, 0.62));
+  const roofRebarStubGeom = trackGeom(new THREE.CylinderGeometry(0.013, 0.013, 0.54, 4));
+  const roofWeightBrickGeom = trackGeom(new THREE.BoxGeometry(0.18, 0.09, 0.12));
+  const roofDustSlabMat = trackMat(makeMat({ color: 0xbda98d, roughness: 0.97, metalness: 0.0 }));
+  const roofWoodPostMat = trackMat(makeMat({ color: 0x6b4b32, roughness: 0.94 }));
+  const roofRustMat = trackMat(makeMat({ color: 0x7c4832, roughness: 0.9, metalness: 0.22 }));
 
   const buildSudaneseVilla = (
     vx: number,
@@ -3137,11 +4153,18 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const roofY = 0.36 + totalH + 0.08;
     const roofDeck = new THREE.Mesh(
       trackGeom(new THREE.BoxGeometry(w - 0.08, 0.08, d - 0.08)),
-      curbConcreteMat
+      variant % 2 === 0 ? roofDustSlabMat : curbConcreteMat
     );
     roofDeck.position.y = roofY;
     roofDeck.receiveShadow = true;
     g.add(roofDeck);
+    // Subtle sun-baked raw plaster patch breaking uniform clean facade walls
+    if (variant % 2 === 0 || unfinishedTop) {
+      const fPatch = new THREE.Mesh(roofPlasterPatchGeom, hoshRawCementMat);
+      fPatch.position.set(balSide * (w * 0.14), 0.36 + 0.58 + (variant % 2) * 0.35, d / 2 + 0.012);
+      fPatch.scale.set(0.75 + (variant % 3) * 0.24, 0.72 + (variant % 2) * 0.32, 1);
+      g.add(fPatch);
+    }
 
     // Unfinished Sudanese Red-Brick upper extension (`طوب أحمر + أسياخ حديد`) OR standard plastered parapet!
     if (unfinishedTop) {
@@ -3604,29 +4627,78 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       coolerG.add(cBox, cPad, cDuct);
       g.add(coolerG);
     }
-    // Optional white/cream secondary water tank or corrugated rooftop corner shade (`عرش زنك`)
-    if (variant % 3 === 1) {
+    // Authentic Sudanese rooftop clutter & lived-in imperfection (shared low-poly geometries for mobile!)
+    // 1) Corrugated zinc shed (`راكوبة زنك`) held down with bricks on wood/pipe posts
+    if (variant % 3 === 1 || variant % 4 === 2) {
+      const shedW = w * 0.42;
+      const shedD = d * 0.38;
+      const sx = balSide * (w * 0.21);
+      const sz = -d * 0.18;
       const shadeRoof = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(w * 0.44, 0.06, d * 0.36)),
-        corrugatedMat
+        trackGeom(new THREE.BoxGeometry(shedW, 0.055, shedD)),
+        variant % 2 === 1 ? corrugatedMat : roofRustMat
       );
-      shadeRoof.position.set(balSide * (w * 0.22), roofY + 1.52, -d * 0.22);
-      shadeRoof.rotation.x = 0.12;
+      shadeRoof.position.set(sx, roofY + 1.48, sz);
+      shadeRoof.rotation.set(0.11, (variant % 3 - 1) * 0.055, -balSide * 0.04);
       shadeRoof.castShadow = true;
-      for (const px of [-w * 0.18, w * 0.18]) {
-        const sp = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.032, 0.035, 1.52, 6)), ironGateMat);
-        sp.position.set(balSide * (w * 0.22) + px, roofY + 0.76, -d * 0.06);
+      for (const px of [-shedW * 0.4, shedW * 0.4]) {
+        const sp = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.032, 0.036, 1.48, 5)),
+          variant % 2 === 0 ? roofWoodPostMat : ironGateMat
+        );
+        sp.position.set(sx + px, roofY + 0.74, sz + shedD * 0.35);
         g.add(sp);
       }
+      // Bricks weighing down the zinc roof against Khartoum haboob winds!
+      for (const bx of [-shedW * 0.28, shedW * 0.22]) {
+        const wb = new THREE.Mesh(roofWeightBrickGeom, redBrickMat);
+        wb.position.set(sx + bx, roofY + 1.54, sz + 0.12);
+        wb.rotation.y = bx * 1.4;
+        g.add(wb);
+      }
       g.add(shadeRoof);
-    } else if (variant % 4 === 3) {
-      const tank2 = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.36, 0.37, 0.86, 12)),
-        stuccoWhiteMat
+    }
+    // 2) Spare red-brick stack (`رصة طوب أحمر`) & blue/white plastic water barrel (`برميل موية`) on roofs
+    if (variant % 2 === 0) {
+      const bStack = new THREE.Mesh(roofBrickStackGeom, redBrickMat);
+      bStack.position.set(-balSide * (w * 0.28), roofY + 0.2, d * 0.16);
+      bStack.rotation.y = 0.09 + (variant % 3) * 0.08;
+      bStack.castShadow = true;
+      g.add(bStack);
+    }
+    if (variant % 3 !== 0) {
+      const barrel = new THREE.Mesh(
+        roofBarrelGeom,
+        variant % 2 === 1 ? waterTankMat : stuccoWhiteMat
       );
-      tank2.position.set(-balSide * (w * 0.28), roofY + 0.43, d * 0.06);
-      tank2.castShadow = true;
-      g.add(tank2);
+      barrel.position.set(balSide * (w * 0.12), roofY + 0.36, d * 0.22);
+      barrel.rotation.z = (variant % 2 === 0 ? 1 : -1) * 0.035;
+      barrel.castShadow = true;
+      g.add(barrel);
+    }
+    // 3) Exposed starter rebar rods (`أسياخ حديد`) on front/side concrete columns awaiting a future floor
+    if (!unfinishedTop && variant % 3 === 0) {
+      for (const [cx, cz] of [
+        [-w / 2 + 0.12, d / 2 - 0.12],
+        [w / 2 - 0.12, d / 2 - 0.12],
+      ]) {
+        for (const ox of [-0.045, 0.045]) {
+          const stub = new THREE.Mesh(roofRebarStubGeom, rebarMat);
+          stub.position.set(cx + ox, roofY + 0.92, cz);
+          stub.rotation.z = ox * 3.0;
+          g.add(stub);
+        }
+      }
+    }
+    // 4) Unplastered red-brick repair patch along rear/side parapet breaking overly clean dollhouse roofs
+    if (!unfinishedTop && variant % 2 === 1) {
+      const patch = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(w * 0.34, 0.62, 0.22)),
+        redBrickMat
+      );
+      patch.position.set(-balSide * (w * 0.18), roofY + 0.35, -d / 2 + 0.1);
+      patch.castShadow = true;
+      g.add(patch);
     }
 
     // Classic Khartoum electricity meter box mounted on tall front hosh pillar
@@ -3985,118 +5057,285 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   // =========================================================================
   // 7. AUTHENTIC SUDANESE CORNER GROCERY (`بقالة النيل`) — ZINC SHADE, FRIDGE, GAS & CRATES
   // =========================================================================
-  const buildSudaneseShop = (sx: number, sz: number, rotY = 0) => {
+  const buildSudaneseShop = (sx: number, sz: number, rotY = 0, variant: 0 | 1 = 0) => {
     const sg = new THREE.Group();
     sg.position.set(sx, 0, sz);
     sg.rotation.y = rotY;
-    const base = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.8, 0.3, 4.3)), stonePlinthMat);
-    base.position.y = 0.15;
+    const isAlt = variant === 1;
+    const woodMat = trackMat(makeMat({ color: isAlt ? 0x7c502c : 0x8b5e34, roughness: 0.86 }));
+    const dadoMat = trackMat(makeMat({ color: isAlt ? 0x164e63 : 0x115e38, roughness: 0.86 }));
+    const shopWallMat = isAlt ? villaSandMat : villaWarmMat;
+    const interiorDarkWallMat = trackMat(makeMat({ color: 0x261d17, roughness: 0.94 }));
+    const shelfMat = trackMat(makeMat({ color: 0x6b4728, roughness: 0.88 }));
+
+    // Raised concrete plinth + worn step ramp connecting flush to sidewalk
+    const base = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.85, 0.28, 4.4)), stonePlinthMat);
+    base.position.y = 0.14;
     base.receiveShadow = true;
-    const body = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.2, 3.2, 3.65)), villaWarmMat);
-    body.position.y = 0.3 + 1.6;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    // Classic green painted lower shop dado stripe (`وزرة دكان خضراء`)
-    const dadoMat = trackMat(makeMat({ color: 0x115e38, roughness: 0.86 }));
-    const dado = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.26, 0.82, 3.71)), dadoMat);
-    dado.position.y = 0.72;
-    const parapet = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(5.38, 0.46, 3.84)),
-      stuccoWhiteMat
+    const stepRamp = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.6, 0.14, 0.56)), curbConcreteMat);
+    stepRamp.position.set(-0.35, 0.07, 2.42);
+    stepRamp.receiveShadow = true;
+    sg.add(base, stepRamp);
+
+    // Main masonry shell built around a REAL RECESSED storefront room cavity (no flat box!)
+    const wallBack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.2, 3.24, 0.34)), shopWallMat);
+    wallBack.position.set(0, 1.9, -1.66);
+    wallBack.castShadow = true;
+    wallBack.receiveShadow = true;
+    const wallLeft = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.42, 3.24, 3.65)), shopWallMat);
+    wallLeft.position.set(-2.39, 1.9, 0.0);
+    wallLeft.castShadow = true;
+    wallLeft.receiveShadow = true;
+    const wallRight = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.42, 3.24, 3.65)), shopWallMat);
+    wallRight.position.set(2.39, 1.9, 0.0);
+    wallRight.castShadow = true;
+    wallRight.receiveShadow = true;
+    const wallHeader = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(4.42, 0.98, 0.44)), shopWallMat);
+    wallHeader.position.set(0, 3.03, 1.6);
+    wallHeader.castShadow = true;
+    const roofSlab = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.36, 0.24, 3.78)), shopWallMat);
+    roofSlab.position.set(0, 3.52, 0.0);
+    roofSlab.castShadow = true;
+    roofSlab.receiveShadow = true;
+    const innerFloor = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(4.4, 0.06, 3.2)), interiorDarkWallMat);
+    innerFloor.position.set(0, 0.29, -0.05);
+    const dadoLeft = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 0.86, 3.7)), dadoMat);
+    dadoLeft.position.set(-2.39, 0.72, 0);
+    const dadoRight = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 0.86, 3.7)), dadoMat);
+    dadoRight.position.set(2.39, 0.72, 0);
+    const dadoBack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.26, 0.86, 0.38)), dadoMat);
+    dadoBack.position.set(0, 0.72, -1.66);
+    sg.add(wallBack, wallLeft, wallRight, wallHeader, roofSlab, innerFloor, dadoLeft, dadoRight, dadoBack);
+
+    // Classic weathered parapet + terracotta coping + rainwater drip mark
+    const parapet = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.42, 0.46, 3.88)), stuccoWhiteMat);
+    parapet.position.y = 3.82;
+    parapet.castShadow = true;
+    const coping = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.54, 0.09, 4.0)), terracottaCopingMat);
+    coping.position.y = 4.08;
+    sg.add(parapet, coping);
+
+    // Mounted painted metal signboard with steel side brackets
+    const signBoard = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(4.36, 1.0, 0.14)),
+      isAlt ? shopSignAltMat : shopSignMat
     );
-    parapet.position.y = 3.68;
-    const coping = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(5.48, 0.09, 3.94)),
-      terracottaCopingMat
-    );
-    coping.position.y = 3.94;
-    const signBoard = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(4.15, 0.96, 0.18)), shopSignMat);
-    signBoard.position.set(0, 3.3, 1.9);
-    // Recessed storefront opening with half-open corrugated metal shutter (`شتر`) & lit interior shelves
-    const goods = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(3.4, 1.98)), shopGoodsMat);
-    goods.position.set(-0.36, 1.54, 1.84);
-    const shutterSide = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.18, 2.02)), rollShutterMat);
-    shutterSide.position.set(1.88, 1.54, 1.84);
-    // Wooden serving counter ledge right across the shop opening
-    const woodMat = trackMat(makeMat({ color: 0x8b5e34, roughness: 0.85 }));
-    const counter = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(3.26, 0.1, 0.42)), woodMat);
-    counter.position.set(-0.36, 1.06, 2.0);
+    signBoard.position.set(0, 3.36, 1.92);
+    signBoard.castShadow = true;
+    const signFrame = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(4.46, 1.08, 0.08)), ironGateMat);
+    signFrame.position.set(0, 3.36, 1.85);
+    sg.add(signBoard, signFrame);
+
+    // Roll-down corrugated steel shutter hood box + half-open shutter on the right bay!
+    const shutterHood = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(4.42, 0.3, 0.3)), galvSteelMat);
+    shutterHood.position.set(0, 2.54, 1.72);
+    shutterHood.castShadow = true;
+    const shutterGuideL = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.08, 2.26, 0.12)), ironGateMat);
+    shutterGuideL.position.set(-2.14, 1.4, 1.72);
+    const shutterGuideR = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.08, 2.26, 0.12)), ironGateMat);
+    shutterGuideR.position.set(2.14, 1.4, 1.72);
+    const shutterRight = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.42, 2.12, 0.04)), rollShutterMat);
+    shutterRight.position.set(1.42, isAlt ? 1.76 : 1.38, 1.7);
+    const shutterTopLip = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.86, isAlt ? 0.38 : 0.24, 0.04)), rollShutterMat);
+    shutterTopLip.position.set(-0.7, isAlt ? 2.24 : 2.34, 1.7);
+    sg.add(shutterHood, shutterGuideL, shutterGuideR, shutterRight, shutterTopLip);
+
+    // Recessed interior wall backdrop + REAL 3D shelves & stocked colorful groceries!
+    const goodsBackdrop = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(4.2, 2.22)), shopGoodsMat);
+    goodsBackdrop.position.set(0, 1.48, -1.42);
+    sg.add(goodsBackdrop);
+    // Warm overhead fluorescent tube illuminating the recessed shop cavity
+    const fluorMat = trackMat(makeMat({ color: 0xfff8dc, emissive: 0xffe49e, emissiveIntensity: 0.95, roughness: 0.2 }));
+    const fluorTube = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.032, 0.032, 2.2, 8).rotateZ(Math.PI / 2)), fluorMat);
+    fluorTube.position.set(-0.2, 2.62, 0.3);
+    sg.add(fluorTube);
+    const itemCols = [0xdc2626, 0xf59e0b, 0x16a34a, 0x2563eb, 0xf8fafc, 0xea580c, 0xca8a04, 0x0d9488];
+    const itemMats = itemCols.map((col) => trackMat(makeMat({ color: col, roughness: 0.56 })));
+    const tinG = trackGeom(new THREE.BoxGeometry(0.16, 0.24, 0.14));
+    const jugG = trackGeom(new THREE.CylinderGeometry(0.068, 0.078, 0.28, 7));
+    for (let ry = 0; ry < 3; ry++) {
+      const sy = 1.1 + ry * 0.44;
+      const shelf = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(3.8, 0.05, 0.36)), shelfMat);
+      shelf.position.set(-0.1, sy, -0.92);
+      sg.add(shelf);
+      for (let ix = 0; ix < 11; ix++) {
+        const mat = itemMats[(ix * 3 + ry * 5 + variant) % itemMats.length];
+        const useJug = (ix + ry) % 3 === 0;
+        const m = new THREE.Mesh(useJug ? jugG : tinG, mat);
+        m.position.set(-1.72 + ix * 0.33, sy + (useJug ? 0.165 : 0.145), -0.9 + ((ix % 2) * 0.04));
+        sg.add(m);
+      }
+    }
+
+    // Wooden serving counter with glass snack display case sitting right on top!
+    const counter = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.88, 0.1, 0.54)), woodMat);
+    counter.position.set(-0.68, 1.06, 1.46);
     counter.castShadow = true;
-    const counterBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(3.16, 0.72, 0.34)), dadoMat);
-    counterBase.position.set(-0.36, 0.66, 1.96);
-    sg.add(dado, counter, counterBase);
-    // Authentic plain weathered corrugated zinc shade (`راكوبة زنك سودانية`) with simple green fascia trim
-    const zincShade = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.15, 0.06, 2.2)), corrugatedMat);
-    zincShade.position.set(0, 2.58, 2.74);
+    const counterBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.82, 0.74, 0.44)), dadoMat);
+    counterBase.position.set(-0.68, 0.65, 1.42);
+    const counterTrim = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.86, 0.05, 0.46)), woodMat);
+    counterTrim.position.set(-0.68, 0.32, 1.43);
+    // Small transparent snack box / bread showcase on counter edge
+    const snackBox = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.68, 0.32, 0.36)), carGlassMat);
+    snackBox.position.set(-1.42, 1.27, 1.48);
+    const snackBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.7, 0.04, 0.38)), galvSteelMat);
+    snackBase.position.set(-1.42, 1.12, 1.48);
+    const snackInside = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.54, 0.12, 0.24)), itemMats[1]);
+    snackInside.position.set(-1.42, 1.19, 1.48);
+    sg.add(counter, counterBase, counterTrim, snackBox, snackBase, snackInside);
+
+    // Authentic corrugated zinc awning (`راكوبة زنك سودانية`) on real steel RHS frame + rafters + hanging snack strips!
+    const zincShade = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.32, 0.055, 2.38)), corrugatedMat);
+    zincShade.position.set(0, 2.58, 2.86);
     zincShade.rotation.x = 0.22;
     zincShade.castShadow = true;
-    const fasciaTrim = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.18, 0.14, 0.06)), dadoMat);
-    fasciaTrim.position.set(0, 2.29, 3.84);
-    sg.add(fasciaTrim);
-    for (const px of [-2.42, 0.08, 2.42]) {
-      const pole = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.034, 0.038, 2.22, 6)), ironGateMat);
-      pole.position.set(px, 1.24, 3.66);
-      sg.add(pole);
+    zincShade.receiveShadow = true;
+    const fasciaTrim = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.36, 0.16, 0.06)), dadoMat);
+    fasciaTrim.position.set(0, 2.28, 4.02);
+    sg.add(zincShade, fasciaTrim);
+    // Cross-purlin steel bars supporting roof sheet
+    for (const pz of [2.1, 3.05, 3.92]) {
+      const py = 2.58 - (pz - 2.86) * Math.sin(0.22) - 0.055;
+      const purlin = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(5.26, 0.05, 0.05)), ironGateMat);
+      purlin.position.set(0, py, pz);
+      sg.add(purlin);
     }
-    // Warm hanging bare shopfront light bulb under the awning
-    const bulbMat = trackMat(
-      makeMat({ color: 0xfff3b0, emissive: 0xfbbf24, emissiveIntensity: 0.9, roughness: 0.2 })
+    for (const px of [-2.44, 0.14, 2.44]) {
+      const pole = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.036, 0.042, 2.24, 8)), ironGateMat);
+      pole.position.set(px, 1.14, 3.84);
+      pole.castShadow = true;
+      const foot = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.075, 0.085, 0.08, 8)), curbConcreteMat);
+      foot.position.set(px, 0.04, 3.84);
+      const brace = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.04, 0.04, 0.54)), ironGateMat);
+      brace.position.set(px, 2.1, 3.6);
+      brace.rotation.x = -0.68;
+      sg.add(pole, foot, brace);
+    }
+    // Colorful hanging chips/biscuit strips (`أكياس شيبس معلقة`) under awning beam!
+    for (let si = 0; si < 3; si++) {
+      const sxPos = -1.78 + si * 0.24;
+      for (let pi = 0; pi < 3; pi++) {
+        const pkt = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.14, 0.18, 0.025)),
+          itemMats[(si * 2 + pi + variant) % itemMats.length]
+        );
+        pkt.position.set(sxPos, 2.14 - pi * 0.21, 3.74);
+        sg.add(pkt);
+      }
+    }
+    // Electric meter box + PVC conduit on left side facade
+    const meterBox = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.28, 0.38, 0.14)), acBodyMat);
+    meterBox.position.set(-2.36, 1.98, 1.88);
+    const conduit = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 1.4, 6)), pvcPipeMat);
+    conduit.position.set(-2.36, 2.86, 1.86);
+    sg.add(meterBox, conduit);
+
+    // Warm hanging bare shopfront tungsten bulb on twisted cord
+    const bulbMat = trackMat(makeMat({ color: 0xfff3b0, emissive: 0xfbbf24, emissiveIntensity: 0.92, roughness: 0.2 }));
+    const bulb = new THREE.Mesh(trackGeom(new THREE.SphereGeometry(0.068, 8, 8)), bulbMat);
+    bulb.position.set(-0.26, 2.28, 2.88);
+    const bulbShade = new THREE.Mesh(trackGeom(new THREE.ConeGeometry(0.15, 0.08, 10, 1, true)), galvSteelMat);
+    bulbShade.position.set(-0.26, 2.34, 2.88);
+    const bulbCord = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.008, 0.008, 0.28, 4)), darkMullionMat);
+    bulbCord.position.set(-0.26, 2.48, 2.88);
+    sg.add(bulb, bulbShade, bulbCord);
+
+    // REAL 3D Illuminated Glass Beverage Display Fridge (`ثلاجة عرض`) — interior shelves, drinks & chrome handle!
+    const fridgeGrp = new THREE.Group();
+    fridgeGrp.position.set(-2.06, 0.28, 2.34);
+    const fCab = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.76, 1.86, 0.64)), stuccoWhiteMat);
+    fCab.position.y = 0.93;
+    fCab.castShadow = true;
+    const fBack = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.64, 1.38, 0.06)),
+      trackMat(makeMat({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.52, roughness: 0.25 }))
     );
-    const bulb = new THREE.Mesh(trackGeom(new THREE.SphereGeometry(0.07, 8, 8)), bulbMat);
-    bulb.position.set(-0.2, 2.34, 2.86);
-    const bulbCord = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.01, 0.01, 0.26, 4)), darkMullionMat);
-    bulbCord.position.set(-0.2, 2.49, 2.86);
-    sg.add(bulb, bulbCord);
-    // Illuminated glass beverage display fridge (`ثلاجة عرض`) perched outside the door
-    const fridgeBody = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.76, 1.78, 0.64)),
-      stuccoWhiteMat
+    fBack.position.set(0, 1.0, 0.27);
+    const fHeader = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.72, 0.24, 0.08)),
+      trackMat(makeMat({ color: isAlt ? 0xb91c1c : 0x0284c7, emissive: isAlt ? 0x7f1d1d : 0x0369a1, emissiveIntensity: 0.35, roughness: 0.3 }))
     );
-    fridgeBody.position.set(-2.12, 1.18, 2.18);
-    fridgeBody.castShadow = true;
-    const fridgeGlass = new THREE.Mesh(
-      trackGeom(new THREE.PlaneGeometry(0.62, 1.38)),
-      trackMat(
-        makeMat({
-          color: 0x38bdf8,
-          emissive: 0x0ea5e9,
-          emissiveIntensity: 0.48,
-          roughness: 0.14,
-          metalness: 0.22,
-        })
-      )
-    );
-    fridgeGlass.position.set(-2.12, 1.22, 2.51);
-    sg.add(fridgeBody, fridgeGlass);
-    // Burlap sugar & flour sacks (`شوالات سكر ودقيق`) leaned outside counter
+    fHeader.position.set(0, 1.72, 0.31);
+    const fGrille = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.68, 0.2, 0.06)), darkMullionMat);
+    fGrille.position.set(0, 0.14, 0.31);
+    for (let fy = 0; fy < 3; fy++) {
+      const shY = 0.44 + fy * 0.38;
+      const shMesh = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.62, 0.025, 0.12)), galvSteelMat);
+      shMesh.position.set(0, shY, 0.28);
+      fridgeGrp.add(shMesh);
+      for (let bx = -2; bx <= 2; bx++) {
+        const bMat = itemMats[(bx + 2 + fy * 2) % itemMats.length];
+        const bot = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.032, 0.036, 0.22, 6)), bMat);
+        bot.position.set(bx * 0.11, shY + 0.12, 0.29);
+        fridgeGrp.add(bot);
+      }
+    }
+    const fGlassDoor = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(0.62, 1.38)), rakshaGlassMat);
+    fGlassDoor.position.set(0, 1.0, 0.335);
+    const fHandle = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.03, 0.34, 0.045)), chromeMat);
+    fHandle.position.set(0.28, 1.04, 0.36);
+    const fBorderL = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.04, 1.44, 0.05)), galvSteelMat);
+    fBorderL.position.set(-0.32, 1.0, 0.33);
+    const fBorderR = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.04, 1.44, 0.05)), galvSteelMat);
+    fBorderR.position.set(0.32, 1.0, 0.33);
+    fridgeGrp.add(fCab, fBack, fHeader, fGrille, fGlassDoor, fHandle, fBorderL, fBorderR);
+    sg.add(fridgeGrp);
+
+    // Classic blue insulated ice cooler (`ترموس ثلج`) beside serving counter
+    const coolerGrp = new THREE.Group();
+    coolerGrp.position.set(-1.38, 0.28, 2.28);
+    coolerGrp.rotation.y = 0.24;
+    const cBody = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.56, 0.38, 0.36)), trackMat(makeMat({ color: 0x0369a1, roughness: 0.44 })));
+    cBody.position.y = 0.19;
+    cBody.castShadow = true;
+    const cLid = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.58, 0.08, 0.38)), stuccoWhiteMat);
+    cLid.position.y = 0.4;
+    coolerGrp.add(cBody, cLid);
+    sg.add(coolerGrp);
+
+    // Slumped burlap sugar & flour sacks (`شوالات سكر ودقيق`) with rolled tied necks!
     const sackMat = trackMat(makeMat({ color: 0xc2a274, roughness: 0.98 }));
+    const sackNeckMat = trackMat(makeMat({ color: 0x8f6f47, roughness: 0.98 }));
     for (const [bx, bz, ry] of [
-      [-1.38, 2.52, 0.14],
-      [-0.98, 2.58, -0.08],
+      [-0.82, 2.86, 0.14],
+      [-0.42, 2.94, -0.12],
     ]) {
-      const sack = new THREE.Mesh(trackGeom(new THREE.SphereGeometry(0.24, 9, 7)), sackMat);
-      sack.scale.set(0.92, 1.34, 0.72);
-      sack.position.set(bx, 0.56, bz);
-      sack.rotation.z = ry;
-      sack.castShadow = true;
-      sg.add(sack);
+      const sackGrp = new THREE.Group();
+      sackGrp.position.set(bx, 0.28, bz);
+      sackGrp.rotation.z = ry;
+      const belly = new THREE.Mesh(trackGeom(new THREE.SphereGeometry(0.24, 10, 8)), sackMat);
+      belly.scale.set(0.95, 1.18, 0.72);
+      belly.position.y = 0.26;
+      belly.castShadow = true;
+      const neck = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.11, 0.16, 0.14, 8)), sackMat);
+      neck.position.y = 0.56;
+      const tie = new THREE.Mesh(trackGeom(new THREE.TorusGeometry(0.11, 0.02, 5, 10).rotateX(Math.PI / 2)), sackNeckMat);
+      tie.position.y = 0.54;
+      sackGrp.add(belly, neck, tie);
+      sg.add(sackGrp);
     }
-    // Small wooden everyday counter crate with tomatoes/oranges/limes
-    const prodCrate = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.78, 0.3, 0.48)), woodMat);
-    prodCrate.position.set(0.18, 0.45, 2.58);
+
+    // Wooden produce crate filled with clusters of individual tomatoes, oranges & limes!
+    const prodCrate = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.84, 0.3, 0.5)), woodMat);
+    prodCrate.position.set(0.38, 0.43, 2.74);
     prodCrate.castShadow = true;
     sg.add(prodCrate);
-    const fruitCols = [0xef4444, 0xf97316, 0x65a30d];
+    const fruitCols = [0xdc2626, 0xf97316, 0x65a30d];
+    const fruitMats = fruitCols.map((col) => trackMat(makeMat({ color: col, roughness: 0.54 })));
+    const fruitG = trackGeom(new THREE.SphereGeometry(0.055, 7, 6));
     for (let fi = 0; fi < 3; fi++) {
-      const pile = new THREE.Mesh(
-        trackGeom(new THREE.SphereGeometry(0.12, 8, 6)),
-        trackMat(makeMat({ color: fruitCols[fi], roughness: 0.58 }))
-      );
-      pile.scale.set(1.0, 0.65, 1.25);
-      pile.position.set(-0.04 + fi * 0.22, 0.62, 2.58);
-      sg.add(pile);
+      const cxBase = 0.14 + fi * 0.24;
+      for (let pi = 0; pi < 6; pi++) {
+        const fx = cxBase + ((pi % 3) - 1) * 0.07;
+        const fz = 2.66 + Math.floor(pi / 3) * 0.14 + (pi % 2) * 0.03;
+        const fy = 0.60 + (pi === 1 || pi === 4 ? 0.045 : 0);
+        const fMesh = new THREE.Mesh(fruitG, fruitMats[fi]);
+        fMesh.position.set(fx, fy, fz);
+        sg.add(fMesh);
+      }
     }
-    // Stacked Sudanese cold-drink plastic crates (`صناديق البارد السودانية مرصوصة`) with visible bottle necks!
+
+    // Stacked Sudanese cold-drink plastic crates (`صناديق البارد`) with visible bottle caps!
     const crateBlueMat = trackMat(makeMat({ color: 0x1d4ed8, roughness: 0.62 }));
     const crateRedMat = trackMat(makeMat({ color: 0xdc2626, roughness: 0.62 }));
     const crateGreenMat = trackMat(makeMat({ color: 0x15803d, roughness: 0.62 }));
@@ -4104,7 +5343,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const capCols = [0xe0f2fe, 0xfef08a, 0x86efac];
     const addDrinkCrateStack = (cx: number, cz: number, tiers: number, mat: THREE.Material, capCol: number, rot = 0) => {
       const stack = new THREE.Group();
-      stack.position.set(cx, 0.3, cz);
+      stack.position.set(cx, 0.28, cz);
       stack.rotation.y = rot;
       const cH = 0.27;
       for (let ti = 0; ti < tiers; ti++) {
@@ -4129,82 +5368,208 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       }
       sg.add(stack);
     };
-    addDrinkCrateStack(1.06, 2.38, 3, crateBlueMat, capCols[0], 0.06);
-    addDrinkCrateStack(1.56, 2.34, 2, crateRedMat, capCols[1], -0.05);
-    addDrinkCrateStack(1.32, 2.82, 2, crateGreenMat, capCols[2], 0.12);
-    // Small traditional Sudanese Foul Pot (`قدرة فول صغيرة`) on a low charcoal/brick burner stand nearby!
-    const foulGrp = new THREE.Group();
-    foulGrp.position.set(-2.34, 0.3, 3.22);
-    const burner = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.2, 0.24, 0.22, 8)),
-      redBrickMat
-    );
-    burner.position.y = 0.11;
-    burner.castShadow = true;
-    const emberMat = trackMat(
-      makeMat({ color: 0x7c2d12, emissive: 0xea580c, emissiveIntensity: 0.55, roughness: 0.9 })
-    );
-    const embers = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.15, 0.15, 0.04, 8)), emberMat);
-    embers.position.y = 0.22;
-    const potMat = trackMat(makeMat({ color: 0xb8864b, roughness: 0.36, metalness: 0.68 }));
-    const potBelly = new THREE.Mesh(trackGeom(new THREE.SphereGeometry(0.19, 12, 10)), potMat);
-    potBelly.scale.set(1.0, 1.18, 1.0);
-    potBelly.position.y = 0.39;
-    potBelly.castShadow = true;
-    const potNeck = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.09, 0.12, 0.14, 10)), potMat);
-    potNeck.position.y = 0.59;
-    const potRim = new THREE.Mesh(trackGeom(new THREE.TorusGeometry(0.1, 0.018, 6, 12)), potMat);
-    potRim.rotation.x = Math.PI / 2;
-    potRim.position.y = 0.66;
-    const ladle = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.01, 0.012, 0.32, 5)), woodMat);
-    ladle.position.set(0.05, 0.71, 0);
-    ladle.rotation.z = -0.38;
-    foulGrp.add(burner, embers, potBelly, potNeck, potRim, ladle);
-    sg.add(foulGrp);
-    // Welded iron cage around blue cooking-gas cylinders (`قفص أسطوانات غاز`)
-    const gasMat = trackMat(makeMat({ color: 0x2b6cb0, roughness: 0.42, metalness: 0.38 }));
-    for (const gx of [2.16, 2.48]) {
-      const cyl = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.14, 0.14, 0.56, 10)), gasMat);
-      cyl.position.set(gx, 0.58, 2.98);
-      cyl.castShadow = true;
-      const cap = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.06, 0.08, 0.09, 8)), galvSteelMat);
-      cap.position.set(gx, 0.88, 2.98);
-      sg.add(cyl, cap);
+    addDrinkCrateStack(1.16, 2.5, 3, crateBlueMat, capCols[0], 0.06);
+    addDrinkCrateStack(1.66, 2.46, 2, crateRedMat, capCols[1], -0.05);
+    addDrinkCrateStack(1.42, 2.94, 2, crateGreenMat, capCols[2], 0.12);
+
+    // Traditional Sudanese Foul Pot (`قدرة فول`) on low brick/charcoal burner
+    if (!isAlt) {
+      const foulGrp = new THREE.Group();
+      foulGrp.position.set(-2.3, 0.28, 3.28);
+      const burner = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.22, 0.25, 0.22, 8)), redBrickMat);
+      burner.position.y = 0.11;
+      burner.castShadow = true;
+      const emberMat = trackMat(makeMat({ color: 0x7c2d12, emissive: 0xea580c, emissiveIntensity: 0.55, roughness: 0.9 }));
+      const embers = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.15, 0.15, 0.04, 8)), emberMat);
+      embers.position.y = 0.22;
+      const potMat = trackMat(makeMat({ color: 0xb8864b, roughness: 0.34, metalness: 0.72 }));
+      const potBelly = new THREE.Mesh(trackGeom(new THREE.SphereGeometry(0.19, 12, 10)), potMat);
+      potBelly.scale.set(1.0, 1.18, 1.0);
+      potBelly.position.y = 0.39;
+      potBelly.castShadow = true;
+      const potNeck = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.09, 0.12, 0.14, 10)), potMat);
+      potNeck.position.y = 0.59;
+      const potRim = new THREE.Mesh(trackGeom(new THREE.TorusGeometry(0.1, 0.018, 6, 12)), potMat);
+      potRim.rotation.x = Math.PI / 2;
+      potRim.position.y = 0.66;
+      const ladle = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.01, 0.012, 0.34, 5)), woodMat);
+      ladle.position.set(0.05, 0.71, 0);
+      ladle.rotation.z = -0.38;
+      foulGrp.add(burner, embers, potBelly, potNeck, potRim, ladle);
+      sg.add(foulGrp);
     }
-    const cageFrame = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.74, 0.72, 0.44)),
-      trackMat(new THREE.MeshBasicMaterial({ color: 0x334155, wireframe: true }))
+
+    // REAL 3D WELDED IRON-BAR GAS CYLINDER CAGE (`قفص أسطوانات غاز` — replaces wireframe box!)
+    const cageGrp = new THREE.Group();
+    cageGrp.position.set(2.26, 0.28, 2.98);
+    const gasMat = trackMat(makeMat({ color: isAlt ? 0x0f766e : 0x2b6cb0, roughness: 0.4, metalness: 0.42 }));
+    const brassMat = trackMat(makeMat({ color: 0xd9a13b, roughness: 0.3, metalness: 0.85 }));
+    for (const gx of [-0.16, 0.16]) {
+      const cyl = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.14, 0.14, 0.46, 12)), gasMat);
+      cyl.position.set(gx, 0.26, 0);
+      cyl.castShadow = true;
+      const dome = new THREE.Mesh(trackGeom(new THREE.SphereGeometry(0.14, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)), gasMat);
+      dome.scale.y = 0.48;
+      dome.position.set(gx, 0.49, 0);
+      const collar = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.065, 0.075, 0.085, 8, 1, true)), gasMat);
+      collar.position.set(gx, 0.59, 0);
+      const valve = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.06, 6)), brassMat);
+      valve.position.set(gx, 0.58, 0);
+      cageGrp.add(cyl, dome, collar, valve);
+    }
+    // Welded angle-iron corner posts, rails & vertical security bars
+    const cW = 0.76;
+    const cH = 0.76;
+    const cD = 0.44;
+    const postG = trackGeom(new THREE.BoxGeometry(0.032, cH, 0.032));
+    for (const px of [-cW / 2, cW / 2]) {
+      for (const pz of [-cD / 2, cD / 2]) {
+        const cp = new THREE.Mesh(postG, ironGateMat);
+        cp.position.set(px, cH / 2, pz);
+        cp.castShadow = true;
+        cageGrp.add(cp);
+      }
+    }
+    for (const py of [0.06, cH - 0.02]) {
+      for (const pz of [-cD / 2, cD / 2]) {
+        const rail = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(cW + 0.03, 0.032, 0.032)), ironGateMat);
+        rail.position.set(0, py, pz);
+        cageGrp.add(rail);
+      }
+      for (const px of [-cW / 2, cW / 2]) {
+        const rail = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.032, 0.032, cD + 0.03)), ironGateMat);
+        rail.position.set(px, py, 0);
+        cageGrp.add(rail);
+      }
+    }
+    for (let bi = -2; bi <= 2; bi++) {
+      const bar = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.008, 0.008, cH - 0.06, 6)), ironGateMat);
+      bar.position.set(bi * 0.13, cH / 2, cD / 2);
+      cageGrp.add(bar);
+    }
+    const topLid = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(cW + 0.04, 0.025, cD + 0.04)), galvSteelMat);
+    topLid.position.set(0, cH, 0);
+    cageGrp.add(topLid);
+    sg.add(cageGrp);
+
+    // Sidewalk A-frame shop placard (`ثلج • بارد • رصيد • غاز`)
+    const placardGrp = new THREE.Group();
+    placardGrp.position.set(-2.68, 0, 3.65);
+    placardGrp.rotation.y = 0.36;
+    const pMat = isAlt ? shopPlacardAltMat : shopPlacardMat;
+    const pFront = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.56, 0.72, 0.03)), pMat);
+    pFront.position.set(0, 0.38, 0.12);
+    pFront.rotation.x = -0.18;
+    pFront.castShadow = true;
+    const pBack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.56, 0.72, 0.03)), pMat);
+    pBack.position.set(0, 0.38, -0.12);
+    pBack.rotation.x = 0.18;
+    placardGrp.add(pFront, pBack);
+    sg.add(placardGrp);
+
+    // Extra authentic Sudanese corner-shop realism details (minimal draw calls, high character!):
+    // 1) Shrink-wrapped 6-pack mineral water bundles (`ربطات مياه`) stacked outside plinth corner
+    const waterPackMat = trackMat(makeMat({ color: 0xbae6fd, transparent: true, opacity: 0.72, roughness: 0.22 }));
+    const waterCapMat = trackMat(makeMat({ color: 0x0284c7, roughness: 0.35 }));
+    for (let wi = 0; wi < 2; wi++) {
+      const wp = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.36, 0.26, 0.24)), waterPackMat);
+      wp.position.set(1.88, 0.41 + wi * 0.265, 2.02);
+      wp.rotation.y = wi * 0.08 - 0.04;
+      wp.castShadow = wi === 0;
+      const wpTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.32, 0.025, 0.2)), waterCapMat);
+      wpTop.position.set(1.88, 0.545 + wi * 0.265, 2.02);
+      wpTop.rotation.y = wp.rotation.y;
+      sg.add(wp, wpTop);
+    }
+
+    // 2) Small mounted telecom top-up placard (`رصيد / بنكك`) bolted on the middle awning pole
+    const telCard = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.34, 0.42, 0.035)),
+      trackMat(makeMat({ color: isAlt ? 0xd97706 : 0x0f766e, roughness: 0.48 }))
     );
-    cageFrame.position.set(2.32, 0.66, 2.98);
-    sg.add(cageFrame);
-    // Authentic blue rooftop water tank (`صهريج أزرق`) + black outlet pipe & satellite dish on shop roof
-    const tank = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.42, 0.43, 0.96, 14)),
-      waterTankMat
+    telCard.position.set(0.14, 1.56, 3.89);
+    const telStripe = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.3, 0.1, 0.04)),
+      trackMat(makeMat({ color: 0xfef08a, roughness: 0.5 }))
     );
-    tank.position.set(-1.62, 4.38, -0.62);
+    telStripe.position.set(0.14, 1.66, 3.895);
+    sg.add(telCard, telStripe);
+
+    // 3) Wire corner snack display stand (`ستاند شبس وبسكويت`) tucked beside the right doorway pier
+    const rackX = 0.94;
+    const rackZ = 1.98;
+    const rackPostG = trackGeom(new THREE.BoxGeometry(0.026, 1.24, 0.026));
+    for (const rxOff of [-0.18, 0.18]) {
+      const rp = new THREE.Mesh(rackPostG, ironGateMat);
+      rp.position.set(rackX + rxOff, 0.9, rackZ);
+      sg.add(rp);
+    }
+    for (let rt = 0; rt < 3; rt++) {
+      const ry = 0.56 + rt * 0.34;
+      const tray = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.38, 0.04, 0.26)), galvSteelMat);
+      tray.position.set(rackX, ry, rackZ);
+      sg.add(tray);
+      for (let rx = 0; rx < 3; rx++) {
+        const pkt = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.1, 0.15, 0.14)),
+          itemMats[(rx * 2 + rt + variant) % itemMats.length]
+        );
+        pkt.position.set(rackX - 0.11 + rx * 0.11, ry + 0.095, rackZ);
+        sg.add(pkt);
+      }
+    }
+
+    // 4) Heavy steel padlock & hasp on the right corrugated shutter + woven broom leaning beside wall
+    const padlock = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.08, 0.09, 0.04)), brassMat);
+    padlock.position.set(0.84, isAlt ? 0.8 : 0.42, 1.74);
+    const broomStick = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.015, 0.015, 1.28, 5)), woodMat);
+    broomStick.position.set(2.14, 0.92, 1.98);
+    broomStick.rotation.z = 0.18;
+    const broomHead = new THREE.Mesh(trackGeom(new THREE.ConeGeometry(0.11, 0.24, 7)), sackMat);
+    broomHead.position.set(2.26, 0.4, 1.98);
+    broomHead.rotation.z = 0.18;
+    // Delivery cardboard box tucked beneath serving counter + dusty plinth splash strip
+    const delBox = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 0.28, 0.36)), cartonScrapMat);
+    delBox.position.set(0.18, 0.42, 1.48);
+    delBox.rotation.y = 0.22;
+    const plinthGrime = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(5.88, 0.14, 4.42)),
+      mudSplashMat
+    );
+    plinthGrime.position.y = 0.07;
+    // Awning corrugated valence trim + subtle weathered front rain gutter
+    const rainGutter = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.042, 0.042, 5.34, 6, 1, true, 0, Math.PI)), galvSteelMat);
+    rainGutter.rotation.z = Math.PI / 2;
+    rainGutter.rotation.x = Math.PI;
+    rainGutter.position.set(0, 2.22, 4.04);
+    // Hanging plastic bag roll (`لفة أكياس`) on awning corner
+    const bagRoll = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.048, 0.048, 0.24, 7)), trackMat(makeMat({ color: 0xe2e8f0, roughness: 0.5 })));
+    bagRoll.rotation.z = Math.PI / 2;
+    bagRoll.position.set(-1.12, 2.02, 3.82);
+    sg.add(padlock, broomStick, broomHead, delBox, plinthGrime, rainGutter, bagRoll);
+
+    // Authentic blue rooftop water tank (`صهريج أزرق`) + outlet pipe & satellite dish
+    const tank = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.42, 0.43, 0.96, 14)), isAlt ? waterTankAltMat : waterTankMat);
+    tank.position.set(-1.62, 4.46, -0.62);
     tank.castShadow = true;
     const tankLid = new THREE.Mesh(
       trackGeom(new THREE.SphereGeometry(0.41, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)),
-      waterTankMat
+      isAlt ? waterTankAltMat : waterTankMat
     );
     tankLid.scale.y = 0.26;
-    tankLid.position.set(-1.62, 4.86, -0.62);
-    const tankPipe = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.025, 0.025, 1.1, 6)),
-      darkMullionMat
-    );
-    tankPipe.position.set(-1.26, 4.18, -0.62);
+    tankLid.position.set(-1.62, 4.94, -0.62);
+    const tankPipe = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.025, 0.025, 1.1, 6)), darkMullionMat);
+    tankPipe.position.set(-1.26, 4.26, -0.62);
     tankPipe.rotation.z = 0.3;
     const shopDish = new THREE.Mesh(parabolicDishGeom, parabolicDishMat);
     shopDish.scale.setScalar(0.8);
-    shopDish.position.set(1.72, 4.26, -0.58);
+    shopDish.position.set(1.72, 4.34, -0.58);
     shopDish.rotation.set(0.86, -0.45, 0);
-    sg.add(base, body, parapet, coping, signBoard, goods, shutterSide, zincShade, tank, tankLid, tankPipe, shopDish);
+    sg.add(tank, tankLid, tankPipe, shopDish);
     distantDetailsGroup.add(sg);
   };
-  buildSudaneseShop(7.4, -7.8, 0);
-  buildSudaneseShop(37.6, -1.6, -Math.PI / 2);
+  buildSudaneseShop(7.4, -7.8, 0, 0);
+  buildSudaneseShop(37.6, -1.6, -Math.PI / 2, 1);
 
   // =========================================================================
   // 8. REALISTIC SCULPTED SUDANESE VEHICLES: RAKSHAS, AMBULANCE & SEDANS
@@ -4227,42 +5592,201 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
 
   // Sculpted Raksha lower rounded front apron & cheek wings (x = forward +Z, y = height)
   // Front curve reaches x = 1.10; with bevel = 0.065 -> outer front face ends at z = +1.165
-  const rakshaNoseShape = new THREE.Shape();
-  rakshaNoseShape.moveTo(0.32, 0.3);
-  rakshaNoseShape.lineTo(0.92, 0.3);
-  rakshaNoseShape.quadraticCurveTo(1.12, 0.44, 1.10, 0.68);
-  rakshaNoseShape.quadraticCurveTo(1.08, 0.94, 0.86, 1.03);
-  rakshaNoseShape.quadraticCurveTo(0.66, 1.07, 0.56, 1.03);
-  rakshaNoseShape.lineTo(0.5, 0.68);
-  rakshaNoseShape.lineTo(0.32, 0.52);
-  rakshaNoseShape.closePath();
-  const rakshaNoseGeom = buildProfileGeom(rakshaNoseShape, 0.94, 0.065);
+  // =========================================================================
+  // 8A. PHOTO-EXACT SCULPTED SUDANESE BAJAJ RE RAKSHA (`ركشة سودانية`)
+  // =========================================================================
+  // Shared rounded tire LatheGeometry helper so ALL wheels have realistic curved shoulders & tread crowns!
+  const wheelGeomCache = new Map<
+    string,
+    {
+      tireG: THREE.BufferGeometry;
+      faceG: THREE.CircleGeometry;
+      hubG: THREE.CylinderGeometry;
+    }
+  >();
+  const addSculptedWheel = (
+    parent: THREE.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    width: number,
+    faceMat: THREE.MeshStandardMaterial
+  ) => {
+    const key = `${radius}_${width}`;
+    let wgCache = wheelGeomCache.get(key);
+    if (!wgCache) {
+      const hw = width * 0.5;
+      const rIn = radius * 0.54;
+      const rSh = radius * 0.9;
+      const profile = [
+        new THREE.Vector2(rIn, -hw),
+        new THREE.Vector2(rSh, -hw * 0.98),
+        new THREE.Vector2(radius * 0.99, -hw * 0.72),
+        new THREE.Vector2(radius, -hw * 0.35),
+        new THREE.Vector2(radius, hw * 0.35),
+        new THREE.Vector2(radius * 0.99, hw * 0.72),
+        new THREE.Vector2(rSh, hw * 0.98),
+        new THREE.Vector2(rIn, hw),
+      ];
+      const tireG = trackGeom(new THREE.LatheGeometry(profile, 22));
+      tireG.rotateZ(Math.PI / 2); // align axle along X
+      tireG.computeVertexNormals();
+      wgCache = {
+        tireG,
+        faceG: trackGeom(new THREE.CircleGeometry(radius * 0.95, 22)),
+        hubG: trackGeom(
+          new THREE.CylinderGeometry(radius * 0.14, radius * 0.2, width + 0.036, 12).rotateZ(Math.PI / 2)
+        ),
+      };
+      wheelGeomCache.set(key, wgCache);
+    }
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    const tread = new THREE.Mesh(wgCache.tireG, tireMat);
+    tread.castShadow = true;
+    tread.receiveShadow = true;
+    const faceOutR = new THREE.Mesh(wgCache.faceG, faceMat);
+    faceOutR.rotation.y = Math.PI / 2;
+    faceOutR.position.x = width * 0.502;
+    const faceOutL = new THREE.Mesh(wgCache.faceG, faceMat);
+    faceOutL.rotation.y = -Math.PI / 2;
+    faceOutL.position.x = -width * 0.502;
+    const hub = new THREE.Mesh(wgCache.hubG, rimMat);
+    wg.add(tread, faceOutR, faceOutL, hub);
+    parent.add(wg);
+    return { pivot: wg, faceR: faceOutR, faceL: faceOutL };
+  };
 
-  // Double-curved lofted rexine vinyl canopy (`BufferGeometry` curving both front-to-back AND side-to-side!)
+  // Sculpted Raksha lower bulbous front apron & leg-shield (plump rounded Bajaj RE curve matching reference photo!)
+  // High-segment bevel creates soft pillowy curved side cheeks instead of flat extruded boxes!
+  const rakshaNoseShape = new THREE.Shape();
+  rakshaNoseShape.moveTo(0.24, 0.25);
+  rakshaNoseShape.lineTo(0.58, 0.25);
+  rakshaNoseShape.quadraticCurveTo(0.84, 0.30, 0.82, 0.52);
+  rakshaNoseShape.quadraticCurveTo(0.81, 0.80, 0.66, 0.98);
+  rakshaNoseShape.lineTo(0.49, 0.99);
+  rakshaNoseShape.lineTo(0.40, 0.60);
+  rakshaNoseShape.lineTo(0.24, 0.40);
+  rakshaNoseShape.closePath();
+  const makePlumpProfileGeom = (shape: THREE.Shape, width: number, bevel = 0.08, segs = 4) => {
+    const depth = Math.max(0.06, width - bevel * 2);
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: true,
+      bevelThickness: bevel,
+      bevelSize: bevel,
+      bevelSegments: segs,
+      curveSegments: 14,
+    });
+    geom.translate(0, 0, -depth / 2);
+    geom.rotateY(-Math.PI / 2);
+    geom.computeVertexNormals();
+    return trackGeom(geom);
+  };
+  const rakshaNoseGeom = makePlumpProfileGeom(rakshaNoseShape, 1.02, 0.115, 4);
+
+  // Real OPEN-CUTOUT painted windshield frame (rounded top corners, thick rubber gasket ring inside!)
+  const makeRakshaCabFrameGeom = () => {
+    const outer = new THREE.Shape();
+    outer.moveTo(-0.54, 0.0);
+    outer.lineTo(0.54, 0.0);
+    outer.lineTo(0.51, 0.54);
+    outer.quadraticCurveTo(0.49, 0.66, 0.34, 0.67);
+    outer.lineTo(-0.34, 0.67);
+    outer.quadraticCurveTo(-0.49, 0.66, -0.51, 0.54);
+    outer.closePath();
+
+    const hole = new THREE.Path();
+    hole.moveTo(-0.44, 0.075);
+    hole.lineTo(0.44, 0.075);
+    hole.lineTo(0.415, 0.49);
+    hole.quadraticCurveTo(0.4, 0.57, 0.28, 0.58);
+    hole.lineTo(-0.28, 0.58);
+    hole.quadraticCurveTo(-0.4, 0.57, -0.415, 0.49);
+    hole.closePath();
+    outer.holes.push(hole);
+
+    const g = new THREE.ExtrudeGeometry(outer, {
+      depth: 0.068,
+      bevelEnabled: true,
+      bevelThickness: 0.022,
+      bevelSize: 0.022,
+      bevelSegments: 2,
+      curveSegments: 10,
+    });
+    g.translate(0, 0, -0.034);
+    g.computeVertexNormals();
+    return trackGeom(g);
+  };
+  const rakshaCabFrameGeom = makeRakshaCabFrameGeom();
+
+  const makeRakshaGasketGeom = () => {
+    const outer = new THREE.Shape();
+    outer.moveTo(-0.455, 0.06);
+    outer.lineTo(0.455, 0.06);
+    outer.lineTo(0.43, 0.5);
+    outer.quadraticCurveTo(0.415, 0.585, 0.29, 0.595);
+    outer.lineTo(-0.29, 0.595);
+    outer.quadraticCurveTo(-0.415, 0.585, -0.43, 0.5);
+    outer.closePath();
+    const hole = new THREE.Path();
+    hole.moveTo(-0.425, 0.09);
+    hole.lineTo(0.425, 0.09);
+    hole.lineTo(0.4, 0.48);
+    hole.quadraticCurveTo(0.388, 0.555, 0.275, 0.562);
+    hole.lineTo(-0.275, 0.562);
+    hole.quadraticCurveTo(-0.388, 0.555, -0.4, 0.48);
+    hole.closePath();
+    outer.holes.push(hole);
+    const g = new THREE.ExtrudeGeometry(outer, { depth: 0.088, bevelEnabled: false, curveSegments: 10 });
+    g.translate(0, 0, -0.044);
+    return trackGeom(g);
+  };
+  const rakshaGasketGeom = makeRakshaGasketGeom();
+
+  const makeRakshaGlassGeom = () => {
+    const s = new THREE.Shape();
+    s.moveTo(-0.43, 0.085);
+    s.lineTo(0.43, 0.085);
+    s.lineTo(0.405, 0.485);
+    s.quadraticCurveTo(0.39, 0.56, 0.275, 0.568);
+    s.lineTo(-0.275, 0.568);
+    s.quadraticCurveTo(-0.39, 0.56, -0.405, 0.485);
+    s.closePath();
+    return trackGeom(new THREE.ShapeGeometry(s, 10));
+  };
+  const rakshaGlassGeom = makeRakshaGlassGeom();
+
+  // Photo-exact taut matte rexine vinyl canopy roof + continuous rolled shoulders meeting windshield eyebrow!
   const createRakshaLoftedCanopy = () => {
-    const segZ = 14;
-    const segX = 12;
-    const halfW = 0.61;
-    const zMin = -1.03;
-    const zMax = 0.74;
+    const segZ = 20;
+    const segX = 16;
+    const halfW = 0.62;
+    const zMin = -1.16;
+    const zMax = 0.50;
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
     for (let iz = 0; iz <= segZ; iz++) {
       const vz = iz / segZ; // 0 rear -> 1 front
       const z = THREE.MathUtils.lerp(zMin, zMax, vz);
-      const zCrown =
-        1.67 +
-        Math.sin(vz * Math.PI) * 0.085 -
-        (vz < 0.14 ? (0.14 - vz) * 0.92 : 0) -
-        (vz > 0.85 ? (vz - 0.85) * 0.78 : 0);
+      // Smooth full arch along length with gentle downward curve into front windshield brow & rear tail
+      let topY = 1.67 + Math.sin(vz * Math.PI) * 0.048;
+      // Subtle taut bow seams mimicking internal tubular steel canopy frame
+      topY += Math.max(0, Math.cos((vz - 0.32) * 20)) * 0.011;
+      topY += Math.max(0, Math.cos((vz - 0.66) * 20)) * 0.009;
+      if (vz < 0.16) topY -= Math.pow((0.16 - vz) / 0.16, 1.8) * 0.19;
+      if (vz > 0.84) topY -= Math.pow((vz - 0.84) / 0.16, 1.65) * 0.085;
       for (let ix = 0; ix <= segX; ix++) {
         const vx = ix / segX;
         const nx = vx * 2 - 1;
         const x = nx * halfW;
-        // Authentic domed Bajaj canopy with scalloped side eaves lip
-        const sideDrop = nx * nx * 0.21 + (Math.abs(nx) > 0.84 ? (Math.abs(nx) - 0.84) * 0.72 : 0);
-        positions.push(x, zCrown - sideDrop, z);
+        // Smooth rounded shoulder roll instead of boxy bevel!
+        const sideDrop =
+          Math.pow(Math.abs(nx), 2.2) * 0.115 +
+          (Math.abs(nx) > 0.8 ? Math.pow((Math.abs(nx) - 0.8) / 0.2, 1.4) * 0.14 : 0);
+        positions.push(x, topY - sideDrop, z);
         uvs.push(vx, vz);
       }
     }
@@ -4284,19 +5808,51 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   };
   const rakshaLoftedCanopyGeom = createRakshaLoftedCanopy();
 
-  // Sloped curved rear metal tub & quarter-panels (authentic Bajaj RE silhouette!)
-  // Rear curve reaches x = -1.09; with bevel = 0.055 -> outer rear face ends at z = -1.145
-  const rakshaRearShape = new THREE.Shape();
-  rakshaRearShape.moveTo(-1.02, 0.3);
-  rakshaRearShape.lineTo(0.32, 0.3);
-  rakshaRearShape.lineTo(0.32, 0.38);
-  rakshaRearShape.lineTo(-0.28, 0.38);
-  rakshaRearShape.quadraticCurveTo(-0.36, 0.66, -0.44, 0.84);
-  rakshaRearShape.lineTo(-0.98, 0.88);
-  rakshaRearShape.quadraticCurveTo(-1.09, 0.6, -1.02, 0.3);
-  const rakshaRearGeom = buildProfileGeom(rakshaRearShape, 1.12, 0.055);
+  // Rear canvas side curtain flap hugging smoothly under the rounded canopy edge down to y=0.90!
+  const makeRakshaCanvasSideGeom = () => {
+    const s = new THREE.Shape();
+    s.moveTo(-1.14, 0.90);
+    s.lineTo(-0.56, 0.90);
+    s.quadraticCurveTo(-0.51, 1.15, -0.49, 1.48);
+    s.lineTo(-1.02, 1.52);
+    s.quadraticCurveTo(-1.14, 1.46, -1.16, 1.24);
+    s.lineTo(-1.14, 0.90);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: 0.04, bevelEnabled: false, curveSegments: 10 });
+    g.translate(0, 0, -0.02);
+    g.rotateY(-Math.PI / 2); // shape x -> +Z forward
+    g.computeVertexNormals();
+    return trackGeom(g);
+  };
+  const rakshaCanvasSideGeom = makeRakshaCanvasSideGeom();
 
-  // Shared tapered automotive greenhouse builder (true inward tumblehome + exact face normals!)
+  // Rear metal painted quarter tub (smoother sweeping Bajaj step-through S-curve + rounded rear body!)
+  const rakshaRearShape = new THREE.Shape();
+  rakshaRearShape.moveTo(-1.08, 0.25);
+  rakshaRearShape.lineTo(0.24, 0.25);
+  rakshaRearShape.lineTo(0.24, 0.32);
+  rakshaRearShape.lineTo(-0.30, 0.32);
+  rakshaRearShape.quadraticCurveTo(-0.43, 0.56, -0.54, 0.90);
+  rakshaRearShape.lineTo(-1.10, 0.90);
+  rakshaRearShape.quadraticCurveTo(-1.18, 0.58, -1.08, 0.25);
+  const rakshaRearGeom = makePlumpProfileGeom(rakshaRearShape, 1.16, 0.068, 3);
+
+  // Chunkier matte-black teardrop headlight cowl nestled flush onto the painted front fender crown!
+  const makeTeardropHeadlightPodGeom = () => {
+    const pts = [
+      new THREE.Vector2(0.012, -0.22),
+      new THREE.Vector2(0.075, -0.15),
+      new THREE.Vector2(0.128, -0.03),
+      new THREE.Vector2(0.14, 0.08),
+      new THREE.Vector2(0.126, 0.145),
+    ];
+    const g = new THREE.LatheGeometry(pts, 18);
+    g.rotateX(Math.PI / 2); // points along +Z
+    return trackGeom(g);
+  };
+  const rHeadlightPodGeom = makeTeardropHeadlightPodGeom();
+
+  // Shared tapered automotive greenhouse builder (used as inner structural cabin shell)
   const buildTaperedCabinGeom = (
     frontBotZ: number,
     rearBotZ: number,
@@ -4321,11 +5877,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pos.push(...a, ...b, ...c, ...a, ...c, ...d);
       uv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
     };
-    pushQuad(v4, v5, v6, v7); // roof (+Y)
-    pushQuad(v0, v1, v5, v4); // front windshield slope (+Z)
-    pushQuad(v2, v3, v7, v6); // rear backlight slope (-Z)
-    pushQuad(v1, v2, v6, v5); // right side (+X)
-    pushQuad(v3, v0, v4, v7); // left side (-X)
+    pushQuad(v4, v5, v6, v7);
+    pushQuad(v0, v1, v5, v4);
+    pushQuad(v2, v3, v7, v6);
+    pushQuad(v1, v2, v6, v5);
+    pushQuad(v3, v0, v4, v7);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -4333,7 +5889,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     return trackGeom(g);
   };
 
-  // Cached proud framed Sudanese license plate bracket helper (zero clipping / zero GPU duplication!)
+  // Cached proud framed Sudanese license plate bracket helper
   const plateGeomCache = new Map<string, { frameG: THREE.BoxGeometry; faceG: THREE.PlaneGeometry }>();
   const addFramedLicensePlate = (
     parent: THREE.Object3D,
@@ -4349,7 +5905,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     let cached = plateGeomCache.get(key);
     if (!cached) {
       cached = {
-        frameG: trackGeom(new THREE.BoxGeometry(w + 0.036, h + 0.036, 0.026)),
+        frameG: trackGeom(new THREE.BoxGeometry(w + 0.032, h + 0.032, 0.024)),
         faceG: trackGeom(new THREE.PlaneGeometry(w, h)),
       };
       plateGeomCache.set(key, cached);
@@ -4359,127 +5915,129 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     pg.rotation.y = rotY;
     const frame = new THREE.Mesh(cached.frameG, darkMullionMat);
     const face = new THREE.Mesh(cached.faceG, plateMat);
-    face.position.z = 0.015;
+    face.position.z = 0.014;
     pg.add(frame, face);
     parent.add(pg);
-    return face;
-  };
-
-  // Cached realistic spinning automotive wheel helper (all 31 wheels share just 3 geometry bundles!)
-  const wheelGeomCache = new Map<
-    string,
-    {
-      treadG: THREE.CylinderGeometry;
-      sideWallG: THREE.TorusGeometry;
-      faceG: THREE.CircleGeometry;
-      hubG: THREE.CylinderGeometry;
-    }
-  >();
-  const addSculptedWheel = (
-    parent: THREE.Object3D,
-    x: number,
-    y: number,
-    z: number,
-    radius: number,
-    width: number,
-    faceMat: THREE.MeshStandardMaterial
-  ) => {
-    const key = `${radius}_${width}`;
-    let wgCache = wheelGeomCache.get(key);
-    if (!wgCache) {
-      wgCache = {
-        treadG: trackGeom(new THREE.CylinderGeometry(radius, radius, width, 16).rotateZ(Math.PI / 2)),
-        sideWallG: trackGeom(
-          new THREE.TorusGeometry(radius - width * 0.24, width * 0.26, 6, 16).rotateY(Math.PI / 2)
-        ),
-        faceG: trackGeom(new THREE.CircleGeometry(radius * 0.94, 16)),
-        hubG: trackGeom(
-          new THREE.CylinderGeometry(radius * 0.19, radius * 0.23, width + 0.036, 10).rotateZ(
-            Math.PI / 2
-          )
-        ),
-      };
-      wheelGeomCache.set(key, wgCache);
-    }
-    const wg = new THREE.Group();
-    wg.position.set(x, y, z);
-    const tread = new THREE.Mesh(wgCache.treadG, tireMat);
-    tread.castShadow = true;
-    const sideWall = new THREE.Mesh(wgCache.sideWallG, tireMat);
-    const faceOutR = new THREE.Mesh(wgCache.faceG, faceMat);
-    faceOutR.rotation.y = Math.PI / 2;
-    faceOutR.position.x = width * 0.506;
-    const faceOutL = new THREE.Mesh(wgCache.faceG, faceMat);
-    faceOutL.rotation.y = -Math.PI / 2;
-    faceOutL.position.x = -width * 0.506;
-    const hub = new THREE.Mesh(wgCache.hubG, rimMat);
-    wg.add(tread, sideWall, faceOutR, faceOutL, hub);
-    parent.add(wg);
-    return wg;
+    return { group: pg, face };
   };
 
   // Soft ground contact shadow decal shared by vehicles
   const vehShadowMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0x14100b,
+      color: 0x120e09,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.4,
       depthWrite: false,
     })
   );
 
-  // Shared MASTER Raksha geometries (sculpted authentic Bajaj RE reused across all liveries!)
-  const rShadowG = trackGeom(new THREE.CircleGeometry(1.06, 18));
+  // Shared MASTER Raksha geometries (photo-exact Bajaj RE proportions!)
+  const rShadowG = trackGeom(new THREE.CircleGeometry(1.12, 20));
   const rFrontFenderG = trackGeom(
-    new THREE.CylinderGeometry(0.285, 0.285, 0.22, 16, 1, true, Math.PI * 0.04, Math.PI * 0.92)
+    new THREE.CylinderGeometry(0.275, 0.275, 0.24, 18, 1, true, Math.PI * 0.05, Math.PI * 0.92)
   );
-  const rForkG = trackGeom(new THREE.CylinderGeometry(0.028, 0.028, 0.5, 8));
-  const rShockG = trackGeom(new THREE.CylinderGeometry(0.046, 0.046, 0.24, 8));
-  const rArchG = trackGeom(new THREE.CylinderGeometry(0.285, 0.285, 0.22, 14, 1, true, 0, Math.PI));
-  const rFlapG = trackGeom(new THREE.BoxGeometry(0.2, 0.18, 0.02));
-  const rFloorG = trackGeom(new THREE.BoxGeometry(1.1, 0.065, 1.34));
-  const rStripeG = trackGeom(new THREE.BoxGeometry(1.26, 0.088, 0.78));
+  const rForkG = trackGeom(new THREE.CylinderGeometry(0.025, 0.025, 0.52, 8));
+  const rShockG = trackGeom(new THREE.CylinderGeometry(0.042, 0.042, 0.24, 8));
+  const rArchG = trackGeom(new THREE.CylinderGeometry(0.285, 0.285, 0.22, 16, 1, true, 0, Math.PI));
+  const rArchLipG = trackGeom(new THREE.TorusGeometry(0.28, 0.026, 7, 16, Math.PI));
+  const rFlapG = trackGeom(new THREE.BoxGeometry(0.2, 0.16, 0.018));
+  const rFloorG = trackGeom(new THREE.BoxGeometry(1.12, 0.058, 1.38));
+  const rSillLipG = trackGeom(new THREE.BoxGeometry(0.055, 0.068, 0.88));
+  const rRibG = trackGeom(new THREE.BoxGeometry(0.025, 0.028, 0.54));
   const rLouverG = trackGeom(new THREE.PlaneGeometry(0.7, 0.3));
-  const rMufflerG = trackGeom(new THREE.CylinderGeometry(0.056, 0.056, 0.38, 8));
-  const rTailpipeG = trackGeom(new THREE.CylinderGeometry(0.022, 0.024, 0.2, 7));
-  const rBackWallG = trackGeom(new THREE.BoxGeometry(1.19, 0.73, 0.14));
-  const rRearWinFrameG = trackGeom(new THREE.BoxGeometry(0.68, 0.34, 0.045));
-  const rRearWinG = trackGeom(new THREE.PlaneGeometry(0.6, 0.26));
-  const rDashG = trackGeom(new THREE.BoxGeometry(0.74, 0.16, 0.18));
-  const rDashDialG = trackGeom(new THREE.PlaneGeometry(0.38, 0.13));
-  const rSteerColG = trackGeom(new THREE.CylinderGeometry(0.026, 0.032, 0.36, 7));
-  const rHBarG = trackGeom(new THREE.CylinderGeometry(0.019, 0.019, 0.6, 7));
-  const rGripG = trackGeom(new THREE.CylinderGeometry(0.025, 0.025, 0.125, 7));
-  const rDrvSeatG = trackGeom(new THREE.BoxGeometry(0.38, 0.1, 0.38));
-  const rDrvBackG = trackGeom(new THREE.BoxGeometry(0.36, 0.26, 0.085));
-  const rPaxBenchG = trackGeom(new THREE.BoxGeometry(1.08, 0.125, 0.46));
-  const rPaxBackG = trackGeom(new THREE.BoxGeometry(1.08, 0.48, 0.095));
-  const rFBumperG = trackGeom(new THREE.CylinderGeometry(0.028, 0.028, 1.12, 8));
-  const rRubberBumperG = trackGeom(new THREE.BoxGeometry(1.16, 0.07, 0.06));
-  const rBWingG = trackGeom(new THREE.CylinderGeometry(0.024, 0.024, 0.3, 7));
-  const rBezelG = trackGeom(new THREE.CylinderGeometry(0.12, 0.134, 0.08, 16));
-  const rHeadlightG = trackGeom(new THREE.CylinderGeometry(0.098, 0.098, 0.045, 16));
-  const rTurnHousG = trackGeom(new THREE.BoxGeometry(0.125, 0.078, 0.065));
-  const rTurnG = trackGeom(new THREE.BoxGeometry(0.098, 0.056, 0.04));
-  const rMArmG = trackGeom(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6));
-  const rMirrorG = trackGeom(new THREE.BoxGeometry(0.13, 0.085, 0.032));
-  const rWsArcG = trackGeom(new THREE.CylinderGeometry(0.95, 1.0, 0.56, 18, 1, true, -0.58, 1.16));
-  const rWsTopG = trackGeom(new THREE.CylinderGeometry(0.96, 0.96, 0.048, 18, 1, true, -0.6, 1.2));
-  const rWsBotG = trackGeom(new THREE.CylinderGeometry(1.01, 1.01, 0.07, 18, 1, true, -0.6, 1.2));
-  const rVisorG = trackGeom(new THREE.CylinderGeometry(0.97, 0.93, 0.11, 16, 1, true, -0.56, 1.12));
-  const rWiperG = trackGeom(new THREE.BoxGeometry(0.024, 0.36, 0.022));
-  const rSeamG = trackGeom(new THREE.TorusGeometry(0.59, 0.018, 6, 16, Math.PI));
-  const rCurtainRollG = trackGeom(new THREE.CylinderGeometry(0.042, 0.042, 0.92, 8));
-  const rPFrontG = trackGeom(new THREE.CylinderGeometry(0.023, 0.023, 0.58, 6));
-  const rPMidG = trackGeom(new THREE.CylinderGeometry(0.023, 0.023, 0.86, 6));
-  const rGrabG = trackGeom(new THREE.CylinderGeometry(0.016, 0.016, 0.44, 6));
-  const rHalfDoorG = trackGeom(new THREE.BoxGeometry(0.046, 0.38, 0.52));
-  const rDoorTrimG = trackGeom(new THREE.BoxGeometry(0.056, 0.04, 0.53));
-  const rTPodG = trackGeom(new THREE.BoxGeometry(0.22, 0.1, 0.05));
-  const rTlG = trackGeom(new THREE.BoxGeometry(0.11, 0.072, 0.026));
-  const rTAmbG = trackGeom(new THREE.BoxGeometry(0.058, 0.072, 0.026));
-  const rChevronG = trackGeom(new THREE.BoxGeometry(1.06, 0.072, 0.016));
-  const rRearBumperG = trackGeom(new THREE.CylinderGeometry(0.025, 0.025, 1.06, 8));
+  const rMufflerG = trackGeom(new THREE.CylinderGeometry(0.052, 0.052, 0.36, 8));
+  const rTailpipeG = trackGeom(new THREE.CylinderGeometry(0.022, 0.024, 0.24, 8));
+  const rBackWallG = trackGeom(new THREE.BoxGeometry(1.18, 0.68, 0.08));
+  const rRearWinFrameG = trackGeom(new THREE.BoxGeometry(0.66, 0.3, 0.045));
+  const rRearWinG = trackGeom(new THREE.PlaneGeometry(0.58, 0.23));
+  const rNoseGrilleG = trackGeom(new THREE.BoxGeometry(0.28, 0.42, 0.075));
+  const rNoseGrilleFaceG = trackGeom(new THREE.PlaneGeometry(0.25, 0.39));
+  const rDashG = trackGeom(new THREE.BoxGeometry(0.72, 0.14, 0.16));
+  const rDashDialG = trackGeom(new THREE.PlaneGeometry(0.36, 0.12));
+  const rSteerColG = trackGeom(new THREE.CylinderGeometry(0.024, 0.03, 0.38, 7));
+  const rHBarG = trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 0.58, 7));
+  const rGripG = trackGeom(new THREE.CylinderGeometry(0.024, 0.024, 0.12, 7));
+  const rPedestalG = trackGeom(new THREE.CylinderGeometry(0.185, 0.21, 0.34, 14));
+  const rPedRingG = trackGeom(new THREE.TorusGeometry(0.196, 0.014, 6, 16).rotateX(Math.PI / 2));
+  const rDrvSeatG = trackGeom(new THREE.BoxGeometry(0.41, 0.095, 0.39));
+  const rDrvBackG = trackGeom(new THREE.BoxGeometry(0.39, 0.21, 0.09));
+  const rDrvRodG = trackGeom(new THREE.CylinderGeometry(0.013, 0.013, 0.38, 6));
+  const rDrvHoopG = trackGeom(new THREE.TorusGeometry(0.155, 0.013, 6, 16, Math.PI));
+  const rPaxBenchG = trackGeom(new THREE.BoxGeometry(1.13, 0.15, 0.49));
+  const rPaxBackG = trackGeom(new THREE.BoxGeometry(1.13, 0.56, 0.11));
+  const rGrabBarG = trackGeom(new THREE.CylinderGeometry(0.014, 0.014, 0.48, 6));
+  const rStanchionG = trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 1.24, 7));
+  const rFBumperG = trackGeom(new THREE.CylinderGeometry(0.025, 0.025, 1.1, 8));
+  const rBWingG = trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.28, 7));
+  const rBezelG = trackGeom(new THREE.CylinderGeometry(0.106, 0.12, 0.055, 18));
+  const rHeadlightG = trackGeom(new THREE.CylinderGeometry(0.09, 0.09, 0.038, 18));
+  const rWheelCapG = trackGeom(new THREE.SphereGeometry(0.042, 10, 8));
+  const rTurnHousG = trackGeom(new THREE.BoxGeometry(0.22, 0.068, 0.06));
+  const rTurnAmberG = trackGeom(new THREE.BoxGeometry(0.125, 0.048, 0.03));
+  const rTurnClearG = trackGeom(new THREE.BoxGeometry(0.072, 0.048, 0.03));
+  const rMArmG = trackGeom(new THREE.CylinderGeometry(0.01, 0.01, 0.24, 6));
+  const rMirrorDiskG = trackGeom(new THREE.CylinderGeometry(0.082, 0.082, 0.026, 16));
+  const rWiperG = trackGeom(new THREE.BoxGeometry(0.024, 0.46, 0.02));
+  const rCurtainRollG = trackGeom(new THREE.CylinderGeometry(0.038, 0.038, 0.72, 8));
+  const rRackBarG = trackGeom(new THREE.CylinderGeometry(0.014, 0.014, 0.96, 6));
+  const rTPodG = trackGeom(new THREE.BoxGeometry(0.22, 0.095, 0.05));
+  const rTlG = trackGeom(new THREE.BoxGeometry(0.11, 0.07, 0.026));
+  const rTAmbG = trackGeom(new THREE.BoxGeometry(0.058, 0.07, 0.026));
+  const rChevronG = trackGeom(new THREE.BoxGeometry(1.06, 0.068, 0.016));
+  const rRearBumperG = trackGeom(new THREE.CylinderGeometry(0.024, 0.024, 1.06, 8));
+  const rSideNumG = trackGeom(new THREE.PlaneGeometry(0.32, 0.125));
+  const rSeamLipG = trackGeom(new THREE.BoxGeometry(0.038, 0.032, 0.62));
+  const rWellG = trackGeom(new THREE.CylinderGeometry(0.275, 0.275, 0.21, 14, 1, true, 0, Math.PI).rotateZ(Math.PI / 2));
+
+  // Shared ultra-lightweight low-poly Sudanese driver & passenger figures (minimal draw calls!)
+  const occHeadG = trackGeom(new THREE.SphereGeometry(0.088, 8, 6));
+  const occTorsoG = trackGeom(new THREE.BoxGeometry(0.26, 0.36, 0.17));
+  const occLegsG = trackGeom(new THREE.BoxGeometry(0.24, 0.11, 0.24));
+  const occArmG = trackGeom(new THREE.CylinderGeometry(0.036, 0.032, 0.27, 6));
+  const occCapG = trackGeom(new THREE.CylinderGeometry(0.072, 0.086, 0.055, 8));
+  const occSkinMats = [
+    trackMat(makeMat({ color: 0x5c3c24, roughness: 0.85 })),
+    trackMat(makeMat({ color: 0x6f4a2e, roughness: 0.85 })),
+    trackMat(makeMat({ color: 0x472c18, roughness: 0.86 })),
+  ];
+  const occShirtMats = [
+    trackMat(makeMat({ color: 0xe6dfd2, roughness: 0.88 })), // cream jalabiya
+    trackMat(makeMat({ color: 0x2563eb, roughness: 0.84 })), // blue shirt
+    trackMat(makeMat({ color: 0x374151, roughness: 0.86 })), // dark slate
+    trackMat(makeMat({ color: 0x9a3412, roughness: 0.85 })), // rust terracotta
+    trackMat(makeMat({ color: 0x166534, roughness: 0.85 })), // emerald shirt
+  ];
+  const occPantsMat = trackMat(makeMat({ color: 0x1e293b, roughness: 0.9 }));
+  const buildSeatedPerson = (shirtIdx: number, skinIdx: number, isDriver = false) => {
+    const p = new THREE.Group();
+    const skin = occSkinMats[skinIdx % occSkinMats.length];
+    const shirt = occShirtMats[shirtIdx % occShirtMats.length];
+    const legs = new THREE.Mesh(occLegsG, occPantsMat);
+    legs.position.set(0, 0.05, 0.08);
+    const torso = new THREE.Mesh(occTorsoG, shirt);
+    torso.position.set(0, 0.26, -0.02);
+    torso.rotation.x = isDriver ? 0.16 : -0.05;
+    const head = new THREE.Mesh(occHeadG, skin);
+    head.position.set(0, 0.51, isDriver ? 0.02 : -0.03);
+    p.add(legs, torso, head);
+    if (isDriver) {
+      const cap = new THREE.Mesh(occCapG, occPantsMat);
+      cap.position.set(0, 0.58, 0.02);
+      p.add(cap);
+      for (const sx of [-1, 1]) {
+        const arm = new THREE.Mesh(occArmG, shirt);
+        arm.rotation.x = Math.PI / 2 - 0.18;
+        arm.rotation.z = sx * -0.14;
+        arm.position.set(sx * 0.14, 0.34, 0.13);
+        p.add(arm);
+      }
+    } else {
+      const wrap = new THREE.Mesh(occCapG, shirt);
+      wrap.position.set(0, 0.575, -0.03);
+      p.add(wrap);
+    }
+    return p;
+  };
 
   const buildRaksha = (x: number, z: number, rotY: number, livery = 0, plateIdx = 0) => {
     const r = new THREE.Group();
@@ -4487,268 +6045,416 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     r.rotation.y = rotY;
     const initLiv =
       rakshaLiveries[((livery % rakshaLiveries.length) + rakshaLiveries.length) % rakshaLiveries.length];
-    const accentBodyMat = initLiv.body;
-    const canopyMat = initLiv.canopy;
-    const accentMeshes: THREE.Mesh[] = [];
+    const paintMeshes: THREE.Mesh[] = [];
     const canopyMeshes: THREE.Mesh[] = [];
+    const seatMeshes: THREE.Mesh[] = [];
     const wheelPivots: THREE.Group[] = [];
+    const wheelFaces: THREE.Mesh[] = [];
 
     const sh = new THREE.Mesh(rShadowG, vehShadowMat);
     sh.rotation.x = -Math.PI / 2;
-    sh.scale.set(0.72, 1.24, 1);
+    sh.scale.set(0.74, 1.28, 1);
     sh.position.set(0, 0.008, -0.02);
     r.add(sh);
 
-    // 3 realistic sculpted Bajaj steel-dish wheels (spinning!)
+    // 3 sculpted wheels (front pushed cleanly forward at z = +0.94 with glossy chrome hubcap bosses!)
     for (const [wx, wz] of [
-      [0, 0.85],
-      [-0.54, -0.64],
-      [0.54, -0.64],
+      [0, 0.94],
+      [-0.55, -0.64],
+      [0.55, -0.64],
     ]) {
-      wheelPivots.push(addSculptedWheel(r, wx, 0.22, wz, 0.22, 0.145, wheelRakshaFaceMat));
+      const w = addSculptedWheel(r, wx, 0.22, wz, 0.22, 0.148, initLiv.wheelFace);
+      for (const sx of [-1, 1]) {
+        const cap = new THREE.Mesh(rWheelCapG, chromeMat);
+        cap.scale.set(0.55, 1, 1);
+        cap.position.set(sx * 0.088, 0, 0);
+        w.pivot.add(cap);
+      }
+      wheelPivots.push(w.pivot);
+      wheelFaces.push(w.faceR, w.faceL);
     }
 
-    const frontFender = new THREE.Mesh(rFrontFenderG, rakshaYellowMat);
+    // Front wheel trailing-link fork + shock + body-colored wrap fender + CHUNKIER BLACK TEARDROP HEADLIGHT POD!
+    const frontFender = new THREE.Mesh(rFrontFenderG, initLiv.body);
     frontFender.rotation.z = Math.PI / 2;
-    frontFender.position.set(0, 0.23, 0.85);
+    frontFender.position.set(0, 0.22, 0.94);
+    frontFender.castShadow = true;
+    paintMeshes.push(frontFender);
     const fork = new THREE.Mesh(rForkG, chromeMat);
-    fork.position.set(0, 0.48, 0.74);
-    fork.rotation.x = 0.22;
-    const shockCoil = new THREE.Mesh(rShockG, darkMullionMat);
-    shockCoil.position.set(0.045, 0.36, 0.78);
-    shockCoil.rotation.x = 0.22;
-    r.add(frontFender, fork, shockCoil);
+    fork.position.set(0, 0.44, 0.80);
+    fork.rotation.x = 0.28;
+    const shockCoil = new THREE.Mesh(rShockG, rakshaPlasticBlackMat);
+    shockCoil.position.set(0.055, 0.34, 0.86);
+    shockCoil.rotation.x = 0.24;
+    const hlPod = new THREE.Mesh(rHeadlightPodGeom, rakshaPlasticBlackMat);
+    hlPod.position.set(0, 0.505, 0.945);
+    hlPod.castShadow = true;
+    const bezel = new THREE.Mesh(rBezelG, chromeMat);
+    bezel.rotation.x = Math.PI / 2;
+    bezel.position.set(0, 0.505, 1.088);
+    const headlight = new THREE.Mesh(rHeadlightG, headlightMat);
+    headlight.rotation.x = Math.PI / 2;
+    headlight.position.set(0, 0.505, 1.11);
+    r.add(frontFender, fork, shockCoil, hlPod, bezel, headlight);
 
-    for (const sx of [-0.56, 0.56]) {
-      const arch = new THREE.Mesh(rArchG, accentBodyMat);
+    // Flared body-colored rear wheel arches + dark wheel-well cavity + pressed horizontal side stiffening ribs + rubber flaps!
+    for (const sx of [-0.57, 0.57]) {
+      const well = new THREE.Mesh(rWellG, interiorDarkMat);
+      well.position.set(sx * 0.92, 0.24, -0.64);
+      const arch = new THREE.Mesh(rArchG, initLiv.body);
       arch.rotation.z = Math.PI / 2;
       arch.position.set(sx, 0.24, -0.64);
+      const archLip = new THREE.Mesh(rArchLipG, initLiv.body);
+      archLip.rotation.y = Math.PI / 2;
+      archLip.position.set(sx + Math.sign(sx) * 0.095, 0.24, -0.64);
+      paintMeshes.push(arch, archLip);
       const flap = new THREE.Mesh(rFlapG, tireMat);
-      flap.position.set(sx, 0.15, -0.94);
-      const hDoor = new THREE.Mesh(rHalfDoorG, accentBodyMat);
-      hDoor.position.set(sx * 0.96, 0.53, -0.14);
-      const doorTopTrim = new THREE.Mesh(rDoorTrimG, tireMat);
-      doorTopTrim.position.set(sx * 0.96, 0.72, -0.14);
-      accentMeshes.push(arch, hDoor);
-      r.add(arch, flap, hDoor, doorTopTrim);
+      flap.position.set(sx, 0.14, -0.94);
+      // Lower step-through painted sill edge + black rubber tread lip
+      const sill = new THREE.Mesh(rSillLipG, initLiv.body);
+      sill.position.set(sx * 0.96, 0.28, -0.14);
+      paintMeshes.push(sill);
+      const sillTrim = new THREE.Mesh(rSillLipG, tireMat);
+      sillTrim.scale.set(0.7, 0.4, 0.96);
+      sillTrim.position.set(sx * 1.0, 0.31, -0.14);
+      // Two crisp horizontal stamped sheet-metal stiffening ribs below the canvas seam!
+      for (const ry of [0.66, 0.80]) {
+        const rib = new THREE.Mesh(rRibG, initLiv.body);
+        rib.position.set(sx * 1.11, ry, -0.80);
+        paintMeshes.push(rib);
+        r.add(rib);
+      }
+      // Subtle black vinyl stitched hem lip along y = 0.90 canvas-to-metal seam
+      const seamLip = new THREE.Mesh(rSeamLipG, tireMat);
+      seamLip.position.set(sx * 1.07, 0.90, -0.84);
+      r.add(well, arch, archLip, flap, sill, sillTrim, seamLip);
     }
 
-    const nose = new THREE.Mesh(rakshaNoseGeom, rakshaYellowMat);
+    // Main cohesive single-color sheet-metal body: plump rounded bulbous nose + rear quarter tub
+    const nose = new THREE.Mesh(rakshaNoseGeom, initLiv.body);
     nose.castShadow = true;
     nose.receiveShadow = true;
-    const rearTub = new THREE.Mesh(rakshaRearGeom, accentBodyMat);
+    const rearTub = new THREE.Mesh(rakshaRearGeom, initLiv.body);
     rearTub.castShadow = true;
     rearTub.receiveShadow = true;
-    accentMeshes.push(rearTub);
+    paintMeshes.push(nose, rearTub);
     const floorBoard = new THREE.Mesh(rFloorG, tireMat);
-    floorBoard.position.set(0, 0.33, 0.02);
-    const stripe = new THREE.Mesh(rStripeG, rakshaYellowMat);
-    stripe.position.set(0, 0.69, -0.68);
-    // Proud rear engine cooling louvers OUTSIDE rear bevel (-1.145)
+    floorBoard.position.set(0, 0.29, -0.02);
+    // Tall vertical black nose horn-grille cover with embossed `RE` emblem (sits proudly on bulbous curve!)
+    const noseGrille = new THREE.Mesh(rNoseGrilleG, rakshaPlasticBlackMat);
+    noseGrille.position.set(0, 0.64, 0.928);
+    noseGrille.rotation.x = -0.14;
+    const noseGrilleFace = new THREE.Mesh(rNoseGrilleFaceG, rakshaNoseGrilleMat);
+    noseGrilleFace.position.set(0, 0.64, 0.97);
+    noseGrilleFace.rotation.x = -0.14;
+    // Engine cooling louver vents + exposed chrome exhaust tip peeking out near rear wheel!
     const louverBack = new THREE.Mesh(rLouverG, engineLouverMat);
     louverBack.rotation.y = Math.PI;
-    louverBack.position.set(0, 0.53, -1.158);
+    louverBack.position.set(0, 0.52, -1.23);
     const muffler = new THREE.Mesh(rMufflerG, darkMullionMat);
     muffler.rotation.x = Math.PI / 2;
-    muffler.position.set(0.32, 0.21, -1.04);
+    muffler.position.set(0.32, 0.2, -1.04);
     const tailpipe = new THREE.Mesh(rTailpipeG, chromeMat);
     tailpipe.rotation.x = Math.PI / 2;
-    tailpipe.position.set(0.32, 0.2, -1.22);
-    r.add(nose, rearTub, floorBoard, stripe, louverBack, muffler, tailpipe);
+    tailpipe.position.set(0.34, 0.19, -1.24);
+    r.add(nose, rearTub, floorBoard, noseGrille, noseGrilleFace, louverBack, muffler, tailpipe);
 
-    const backWall = new THREE.Mesh(rBackWallG, canopyMat);
-    backWall.position.set(0, 1.19, -0.96);
-    backWall.rotation.x = 0.06;
-    canopyMeshes.push(backWall);
-    const rearWinFrame = new THREE.Mesh(rRearWinFrameG, tireMat);
-    rearWinFrame.position.set(0, 1.24, -1.035);
-    const rearWin = new THREE.Mesh(rRearWinG, carGlassMat);
-    rearWin.rotation.y = Math.PI;
-    rearWin.position.set(0, 1.24, -1.062);
-    r.add(backWall, rearWinFrame, rearWin);
+    // Tall painted windshield surround frame with REAL cutout + thick black rubber gasket + clear glass!
+    const cabGrp = new THREE.Group();
+    cabGrp.position.set(0, 0.94, 0.59);
+    cabGrp.rotation.x = -0.22;
+    const cabFrame = new THREE.Mesh(rakshaCabFrameGeom, initLiv.body);
+    cabFrame.castShadow = true;
+    paintMeshes.push(cabFrame);
+    const gasket = new THREE.Mesh(rakshaGasketGeom, tireMat);
+    const wsGlass = new THREE.Mesh(rakshaGlassGeom, rakshaGlassMat);
+    wsGlass.position.z = 0.012;
+    // Single angled black wiper blade sweeping from bottom-left!
+    const wiper = new THREE.Mesh(rWiperG, tireMat);
+    wiper.position.set(-0.08, 0.3, 0.048);
+    wiper.rotation.z = -0.44;
+    cabGrp.add(cabFrame, gasket, wsGlass, wiper);
+    r.add(cabGrp);
 
-    // Cockpit dashboard, gauge dial, chrome handlebars, driver & passenger seats
-    const dash = new THREE.Mesh(rDashG, darkMullionMat);
-    dash.position.set(0, 0.96, 0.56);
+    // Horizontal rectangular amber+clear turn signals cleanly tucked on upper rounded nose corners!
+    for (const sx of [-0.35, 0.35]) {
+      const turnHousing = new THREE.Mesh(rTurnHousG, darkMullionMat);
+      turnHousing.position.set(sx, 0.91, 0.805);
+      const tAmber = new THREE.Mesh(rTurnAmberG, amberMat);
+      tAmber.position.set(sx - Math.sign(sx) * 0.032, 0.91, 0.835);
+      const tClear = new THREE.Mesh(rTurnClearG, reverseLightMat);
+      tClear.position.set(sx + Math.sign(sx) * 0.058, 0.91, 0.835);
+      r.add(turnHousing, tAmber, tClear);
+    }
+
+    // Iconic round chrome-backed convex side mirrors on thin curved black stalks!
+    for (const sx of [-1, 1]) {
+      const stalk = new THREE.Mesh(rMArmG, tireMat);
+      stalk.rotation.z = Math.PI / 2;
+      stalk.position.set(sx * 0.55, 1.28, 0.45);
+      const mirror = new THREE.Mesh(rMirrorDiskG, chromeMat);
+      mirror.rotation.x = Math.PI / 2;
+      mirror.position.set(sx * 0.67, 1.29, 0.45);
+      r.add(stalk, mirror);
+    }
+
+    // Interior cockpit: rounded oval black molded pedestal, snow-leopard seat, arched chrome U-hoop backrest!
+    const dash = new THREE.Mesh(rDashG, rakshaPlasticBlackMat);
+    dash.position.set(0, 0.96, 0.44);
     const dashDial = new THREE.Mesh(rDashDialG, rakshaDashMat);
     dashDial.rotation.y = Math.PI;
-    dashDial.position.set(0, 0.96, 0.465);
-    const steerCol = new THREE.Mesh(rSteerColG, darkMullionMat);
-    steerCol.position.set(0, 0.86, 0.48);
+    dashDial.position.set(0, 0.96, 0.35);
+    const steerCol = new THREE.Mesh(rSteerColG, rakshaPlasticBlackMat);
+    steerCol.position.set(0, 0.85, 0.40);
     steerCol.rotation.x = -0.35;
     const hBar = new THREE.Mesh(rHBarG, chromeMat);
     hBar.rotation.z = Math.PI / 2;
-    hBar.position.set(0, 1.0, 0.4);
+    hBar.position.set(0, 0.99, 0.31);
     for (const gx of [-0.26, 0.26]) {
       const grip = new THREE.Mesh(rGripG, tireMat);
       grip.rotation.z = Math.PI / 2;
-      grip.position.set(gx, 1.0, 0.4);
+      grip.position.set(gx, 0.99, 0.31);
       r.add(grip);
     }
-    const drvSeat = new THREE.Mesh(rDrvSeatG, rakshaSeatMat);
-    drvSeat.position.set(0, 0.62, 0.1);
-    const drvBack = new THREE.Mesh(rDrvBackG, rakshaSeatMat);
-    drvBack.position.set(0, 0.76, -0.07);
-    const paxBench = new THREE.Mesh(rPaxBenchG, rakshaSeatMat);
-    paxBench.position.set(0, 0.68, -0.58);
-    const paxBack = new THREE.Mesh(rPaxBackG, rakshaSeatMat);
-    paxBack.position.set(0, 0.94, -0.84);
-    r.add(dash, dashDial, steerCol, hBar, drvSeat, drvBack, paxBench, paxBack);
-
-    // Classic Sudanese wrap-around rubber + chrome front bumper guard (proud at z = 1.24!)
-    const fRubber = new THREE.Mesh(rRubberBumperG, tireMat);
-    fRubber.position.set(0, 0.42, 1.2);
-    const fBumper = new THREE.Mesh(rFBumperG, chromeMat);
-    fBumper.rotation.z = Math.PI / 2;
-    fBumper.position.set(0, 0.43, 1.245);
-    for (const sx of [-0.55, 0.55]) {
-      const bWing = new THREE.Mesh(rBWingG, chromeMat);
-      bWing.rotation.x = Math.PI / 2;
-      bWing.position.set(sx, 0.43, 1.1);
-      r.add(bWing);
+    const pedestal = new THREE.Mesh(rPedestalG, rakshaPlasticBlackMat);
+    pedestal.scale.set(1.06, 1, 0.92);
+    pedestal.position.set(0, 0.46, 0.08);
+    const pedRing = new THREE.Mesh(rPedRingG, tireMat);
+    pedRing.scale.set(1.06, 1, 0.92);
+    pedRing.position.set(0, 0.48, 0.08);
+    const drvSeat = new THREE.Mesh(rDrvSeatG, initLiv.seat);
+    drvSeat.position.set(0, 0.66, 0.08);
+    const drvBack = new THREE.Mesh(rDrvBackG, initLiv.seat);
+    drvBack.position.set(0, 0.93, -0.09);
+    for (const rx of [-0.11, 0.11]) {
+      const rod = new THREE.Mesh(rDrvRodG, chromeMat);
+      rod.position.set(rx, 0.78, -0.09);
+      r.add(rod);
     }
-    const bezel = new THREE.Mesh(rBezelG, chromeMat);
-    bezel.rotation.x = Math.PI / 2;
-    bezel.position.set(0, 0.76, 1.185);
-    const headlight = new THREE.Mesh(rHeadlightG, headlightMat);
-    headlight.rotation.x = Math.PI / 2;
-    headlight.position.set(0, 0.76, 1.215);
-    for (const sx of [-0.4, 0.4]) {
-      const turnHousing = new THREE.Mesh(rTurnHousG, darkMullionMat);
-      turnHousing.position.set(sx, 0.76, 1.14);
-      const turn = new THREE.Mesh(rTurnG, amberMat);
-      turn.position.set(sx, 0.76, 1.17);
-      const mArm = new THREE.Mesh(rMArmG, chromeMat);
-      mArm.rotation.z = Math.PI / 2;
-      mArm.position.set(sx * 1.54, 1.23, 0.62);
-      const mirror = new THREE.Mesh(rMirrorG, darkMullionMat);
-      mirror.position.set(sx * 1.82, 1.23, 0.62);
-      r.add(turnHousing, turn, mArm, mirror);
-    }
+    // Signature arched chrome U-hoop visible rising above/behind the driver backrest in the photo!
+    const drvHoop = new THREE.Mesh(rDrvHoopG, chromeMat);
+    drvHoop.position.set(0, 1.01, -0.10);
+    const paxBench = new THREE.Mesh(rPaxBenchG, initLiv.seat);
+    paxBench.position.set(0, 0.66, -0.58);
+    const paxBack = new THREE.Mesh(rPaxBackG, initLiv.seat);
+    paxBack.position.set(0, 0.98, -0.84);
+    paxBack.rotation.x = -0.14;
+    const grabBar = new THREE.Mesh(rGrabBarG, chromeMat);
+    grabBar.rotation.z = Math.PI / 2;
+    grabBar.position.set(0, 0.94, -0.16);
+    seatMeshes.push(drvSeat, drvBack, paxBench, paxBack);
+    r.add(dash, dashDial, steerCol, hBar, pedestal, pedRing, drvSeat, drvBack, drvHoop, paxBench, paxBack, grabBar);
 
-    const wsGlass = new THREE.Mesh(rWsArcG, carGlassMat);
-    wsGlass.position.set(0, 1.29, -0.14);
-    wsGlass.rotation.x = -0.14;
-    const wsBorderTop = new THREE.Mesh(rWsTopG, rakshaYellowMat);
-    wsBorderTop.position.set(0, 1.56, -0.18);
-    const wsBorderBot = new THREE.Mesh(rWsBotG, tireMat);
-    wsBorderBot.position.set(0, 1.02, -0.11);
-    const visor = new THREE.Mesh(rVisorG, accentBodyMat);
-    visor.position.set(0, 1.62, -0.16);
-    visor.rotation.x = 0.25;
-    accentMeshes.push(visor);
-    const wiper = new THREE.Mesh(rWiperG, tireMat);
-    wiper.position.set(0.09, 1.24, 0.845);
-    wiper.rotation.set(-0.14, 0, -0.34);
-    r.add(fRubber, fBumper, bezel, headlight, wsGlass, wsBorderTop, wsBorderBot, visor, wiper);
-
-    // Double-curved rexine canopy + arched metal ribs + rolled-up side rain curtains (`ستارة ملفوفة`)
-    const canopy = new THREE.Mesh(rakshaLoftedCanopyGeom, canopyMat);
+    // Taut matte rexine vinyl canopy + rear drape side curtains + stenciled Arabic fleet numbers (`١٤٠٢`)!
+    const canopy = new THREE.Mesh(rakshaLoftedCanopyGeom, initLiv.canopy);
     canopy.castShadow = true;
     canopy.receiveShadow = true;
     canopyMeshes.push(canopy);
-    for (const ribZ of [-0.64, -0.14, 0.34]) {
-      const seam = new THREE.Mesh(rSeamG, ironGateMat);
-      seam.scale.set(1.02, 0.36, 1);
-      seam.position.set(0, 1.545, ribZ);
-      r.add(seam);
-    }
-    for (const sx of [-0.57, 0.57]) {
-      const pFront = new THREE.Mesh(rPFrontG, chromeMat);
-      pFront.position.set(sx, 1.26, 0.56);
-      pFront.rotation.x = -0.18;
-      const pMid = new THREE.Mesh(rPMidG, chromeMat);
-      pMid.position.set(sx, 1.06, -0.34);
-      const grab = new THREE.Mesh(rGrabG, chromeMat);
-      grab.position.set(sx * 0.96, 0.72, -0.18);
-      grab.rotation.x = 0.52;
-      const curtainRoll = new THREE.Mesh(rCurtainRollG, tireMat);
-      curtainRoll.rotation.x = Math.PI / 2;
-      curtainRoll.position.set(sx * 1.02, 1.43, -0.18);
-      r.add(pFront, pMid, grab, curtainRoll);
+    const backWall = new THREE.Mesh(rBackWallG, initLiv.canopy);
+    backWall.position.set(0, 1.24, -1.11);
+    backWall.rotation.x = 0.05;
+    canopyMeshes.push(backWall);
+    const rearWinFrame = new THREE.Mesh(rRearWinFrameG, tireMat);
+    rearWinFrame.position.set(0, 1.25, -1.15);
+    const rearWin = new THREE.Mesh(rRearWinG, rakshaGlassMat);
+    rearWin.rotation.y = Math.PI;
+    rearWin.position.set(0, 1.25, -1.175);
+    r.add(canopy, backWall, rearWinFrame, rearWin);
+
+    const sideNumMeshes: THREE.Mesh[] = [];
+    for (const sx of [-1, 1]) {
+      const sideCurtain = new THREE.Mesh(rakshaCanvasSideGeom, initLiv.canopy);
+      sideCurtain.position.x = sx * 0.598;
+      sideCurtain.castShadow = true;
+      canopyMeshes.push(sideCurtain);
+      // Hand-painted white/yellow Arabic number stenciled cleanly on rear canvas quarter!
+      const sNum = new THREE.Mesh(rSideNumG, initLiv.numMat);
+      sNum.position.set(sx * 0.624, 1.03, -0.84);
+      sNum.rotation.y = sx * (Math.PI / 2);
+      sideNumMeshes.push(sNum);
+      // Thin vertical black steel support stanchion pole separating entry from rear quarter!
+      const stanchion = new THREE.Mesh(rStanchionG, tireMat);
+      stanchion.position.set(sx * 0.57, 0.92, -0.24);
+      r.add(sideCurtain, sNum, stanchion);
     }
 
-    // Completely PROUD rear fascia OUTSIDE rear bevel (-1.145)!
+    // Optional per-condition extras (so Rakshas are NOT all identical clones!)
+    const bumperGrp = new THREE.Group();
+    const fBumper = new THREE.Mesh(rFBumperG, chromeMat);
+    fBumper.rotation.z = Math.PI / 2;
+    fBumper.position.set(0, 0.34, 1.19);
+    for (const sx of [-0.54, 0.54]) {
+      const bWing = new THREE.Mesh(rBWingG, chromeMat);
+      bWing.rotation.x = Math.PI / 2;
+      bWing.position.set(sx, 0.34, 1.05);
+      bumperGrp.add(bWing);
+    }
+    bumperGrp.add(fBumper);
+    bumperGrp.visible = initLiv.hasBumper;
+    r.add(bumperGrp);
+
+    const rainCurtainGrp = new THREE.Group();
+    for (const sx of [-0.59, 0.59]) {
+      const curtainRoll = new THREE.Mesh(rCurtainRollG, tireMat);
+      curtainRoll.rotation.x = Math.PI / 2;
+      curtainRoll.position.set(sx, 1.48, -0.14);
+      rainCurtainGrp.add(curtainRoll);
+    }
+    rainCurtainGrp.visible = initLiv.hasRainCurtain;
+    r.add(rainCurtainGrp);
+
+    const roofRackGrp = new THREE.Group();
+    for (const rx of [-0.4, 0.4]) {
+      const rail = new THREE.Mesh(rRackBarG, chromeMat);
+      rail.rotation.x = Math.PI / 2;
+      rail.position.set(rx, 1.72, -0.34);
+      roofRackGrp.add(rail);
+    }
+    roofRackGrp.visible = initLiv.hasRack;
+    r.add(roofRackGrp);
+
+    // Rear fascia: taillights, amber turn lamps, chevron strip, rubber bumper & yellow plate
     for (const tx of [-0.42, 0.42]) {
       const tPod = new THREE.Mesh(rTPodG, darkMullionMat);
-      tPod.position.set(tx, 0.69, -1.168);
+      tPod.position.set(tx, 0.65, -1.212);
       const tl = new THREE.Mesh(rTlG, taillightMat);
-      tl.position.set(tx - Math.sign(tx) * 0.032, 0.69, -1.192);
+      tl.position.set(tx - Math.sign(tx) * 0.032, 0.65, -1.236);
       const tAmb = new THREE.Mesh(rTAmbG, amberMat);
-      tAmb.position.set(tx + Math.sign(tx) * 0.056, 0.69, -1.192);
+      tAmb.position.set(tx + Math.sign(tx) * 0.056, 0.65, -1.236);
       r.add(tPod, tl, tAmb);
     }
     const chevronStrip = new THREE.Mesh(rChevronG, chevronTapeMat);
-    chevronStrip.position.set(0, 0.4, -1.165);
+    chevronStrip.position.set(0, 0.38, -1.208);
     const rearBumper = new THREE.Mesh(rRearBumperG, chromeMat);
     rearBumper.rotation.z = Math.PI / 2;
-    rearBumper.position.set(0, 0.29, -1.21);
+    rearBumper.position.set(0, 0.27, -1.245);
 
-    // PROUD framed Sudanese yellow Raksha license plates (`السودان | خ 3`) — FRONT & BACK!
+    // Authentic Sudanese GREEN Raksha plates (`خ ر` + number) front & rear matching reference photo!
     const initPlateMat = plateRakshaMats[plateIdx % plateRakshaMats.length];
-    const rearPlateFace = addFramedLicensePlate(r, 0, 0.71, -1.178, Math.PI, 0.48, 0.195, initPlateMat);
-    const frontPlateFace = addFramedLicensePlate(r, 0, 0.56, 1.236, 0, 0.44, 0.18, initPlateMat);
+    const rearPlate = addFramedLicensePlate(r, 0, 0.66, -1.228, Math.PI, 0.48, 0.2, initPlateMat);
+    const frontPlate = addFramedLicensePlate(
+      r,
+      0,
+      0.835,
+      0.945,
+      0,
+      0.36,
+      0.145,
+      initPlateMat
+    );
+    frontPlate.group.rotation.x = -0.19;
 
     r.rotation.order = 'YXZ';
-    r.add(canopy, chevronStrip, rearBumper);
+    r.add(chevronStrip, rearBumper);
+
+    // Seated Sudanese driver (always present) + optional rear passengers (hidden whenever Raksha is parked!)
+    const driverMesh = buildSeatedPerson(livery + plateIdx, livery, true);
+    driverMesh.position.set(0, 0.69, 0.05);
+    r.add(driverMesh);
+
+    const paxGrp = new THREE.Group();
+    const paxA = buildSeatedPerson(livery + 2, livery + 1, false);
+    paxA.position.set(-0.24, 0.72, -0.58);
+    const paxB = buildSeatedPerson(livery + 4, livery + 2, false);
+    paxB.position.set(0.24, 0.72, -0.58);
+    paxGrp.add(paxA, paxB);
+    paxGrp.visible = false;
+    r.add(paxGrp);
+
     const setLivery = (nextIdx: number) => {
       const liv =
         rakshaLiveries[((nextIdx % rakshaLiveries.length) + rakshaLiveries.length) % rakshaLiveries.length];
-      for (const m of accentMeshes) m.material = liv.body;
+      for (const m of paintMeshes) m.material = liv.body;
       for (const m of canopyMeshes) m.material = liv.canopy;
+      for (const m of seatMeshes) m.material = liv.seat;
+      for (const m of wheelFaces) m.material = liv.wheelFace;
+      for (const m of sideNumMeshes) m.material = liv.numMat;
+      bumperGrp.visible = liv.hasBumper;
+      rainCurtainGrp.visible = liv.hasRainCurtain;
+      roofRackGrp.visible = liv.hasRack;
       const nextPlate = plateRakshaMats[nextIdx % plateRakshaMats.length];
-      rearPlateFace.material = nextPlate;
-      frontPlateFace.material = nextPlate;
+      rearPlate.face.material = nextPlate;
+      frontPlate.face.material = nextPlate;
     };
-    return { group: r, setLivery, wheelPivots };
+    return { group: r, setLivery, wheelPivots, paxGrp };
   };
 
-  // Living Sudanese Raksha Queue (spaced casually, left side riding gently onto the interlock curb, noses angled out toward the street!)
-  const rakshaQueueSeeds: Array<{
-    z: number;
-    livery: number;
-    stopX: number;
-    yaw: number;
-    gap: number;
-    speed: number;
-  }> = [
-    { z: 22.1, livery: 0, stopX: 29.34, yaw: 0.28, gap: 3.65, speed: 3.05 }, // Emerald (south corner, nose angled out)
-    { z: 18.4, livery: 1, stopX: 29.46, yaw: 0.21, gap: 3.85, speed: 2.8 }, // Navy
-    { z: 11.8, livery: 4, stopX: 29.36, yaw: 0.31, gap: 3.55, speed: 3.25 }, // Teal (north of entrance gap!)
-    { z: 8.0, livery: 5, stopX: 29.52, yaw: 0.16, gap: 3.9, speed: 2.9 }, // Rust/Ochre
+  // Diverse informal fleet of 5 Rakshas: 2 calm waiting Rakshas partially mounted on the interlock edge, 3 flowing briskly!
+  const rakshaEastSeeds = [
+    { z: 20.55, livery: 0, stopX: 28.78, yaw: 0.2, speed: 7.4, parked: true, slot: 0, hasPax: false },  // Hero Yellow waiting, half on interlock
+    { z: 11.0, livery: 1, stopX: 28.82, yaw: 0.16, speed: 6.9, parked: true, slot: 1, hasPax: false },  // Classic Black waiting, half on interlock
+    { z: 1.5, livery: 2, stopX: 28.8, yaw: 0.18, speed: 8.2, parked: false, slot: -1, hasPax: true },   // Emerald Green cruising with passengers
+    { z: -9.5, livery: 3, stopX: 28.82, yaw: 0.17, speed: 7.6, parked: false, slot: -1, hasPax: false },// Dusty Yellow cruising empty
+    { z: -21.0, livery: 4, stopX: 28.8, yaw: 0.19, speed: 8.9, parked: false, slot: -1, hasPax: true }, // Maroon cruising briskly with passengers
   ];
-  const rakshaQueue = rakshaQueueSeeds.map((seed, idx) => {
-    const built = buildRaksha(seed.stopX, seed.z, seed.yaw, seed.livery, idx);
+  const rakshaQueue = rakshaEastSeeds.map((seed, idx) => {
+    const startX = seed.parked ? seed.stopX : 30.35 + (idx % 2 === 0 ? 0.14 : -0.1);
+    const built = buildRaksha(startX, seed.z, seed.parked ? seed.yaw : 0, seed.livery, idx);
+    built.paxGrp.visible = !seed.parked && seed.hasPax;
     root.add(built.group);
     return {
       mesh: built.group,
       setLivery: built.setLivery,
       wheelPivots: built.wheelPivots,
+      paxGrp: built.paxGrp,
+      hasPassengers: seed.hasPax,
       liveryIdx: seed.livery,
-      stopX: seed.stopX,
-      yawJitter: seed.yaw,
-      targetGap: seed.gap,
+      z: seed.z,
+      x: startX,
+      vx: 0,
+      vz: 0,
+      yaw: seed.parked ? seed.yaw : 0,
+      pitch: 0,
+      roll: 0,
+      speed: seed.parked ? 0 : seed.speed,
       cruiseSpeed: seed.speed,
-      reactDelay: 0,
+      laneOffset: (idx % 2 === 0 ? 0.14 : -0.1),
+      state: (seed.parked ? 'stopped' : 'cruising') as 'cruising' | 'pulling_off' | 'stopped' | 'pulling_in',
+      stopTimer: seed.slot === 0 ? 18.0 : seed.slot === 1 ? 28.5 : 0,
+      engineOn: idx === 0,
+      queueSlot: seed.slot,
+      targetStopZ: seed.z,
+      targetStopX: seed.stopX,
+      targetYaw: seed.yaw,
+      stoppedThisPass: seed.parked,
+      idlePhase: idx * 2.1,
     };
   });
-  const cruisingRakshaNorthBuilt = buildRaksha(6, -2.65, -Math.PI / 2, 2, 3);
+
+  // Opposite-side & far shoulder parked Rakshas (driver only, clear of clinic front)
+  const rakshaOppNorthBuilt = buildRaksha(34.72, 4.9, -0.34, 4, 2);
+  root.add(rakshaOppNorthBuilt.group);
+  const rakshaOppSouthBuilt = buildRaksha(34.86, 30.6, -0.44, 5, 3);
+  root.add(rakshaOppSouthBuilt.group);
+  const cruisingRakshaNorthBuilt = buildRaksha(14.6, -3.55, -Math.PI / 2 + 0.16, 6, 1);
+  cruisingRakshaNorthBuilt.paxGrp.visible = true;
   const cruisingRakshaNorth = cruisingRakshaNorthBuilt.group;
   root.add(cruisingRakshaNorth);
 
   // =========================================================================
-  // AUTHENTIC SUDANESE TOYOTA HILUX DOUBLE-CAB (`بوكسي هايلوكس`) — MULTI-PART
-  // Tumblehome cabin, real HOLLOW cargo bed, bull-bar, TOYOTA tailgate, proud plates!
+  // 8B. AUTHENTIC SUDANESE TOYOTA HILUX DOUBLE-CAB (`بوكسي هايلوكس 4x4`)
+  // Sculpted wheel-arch profile, real A/B/C pillars, tinted glass over dark interior,
+  // hollow bed, varied Khartoum payloads (rollbar / spare tire + sacks / canopy!)
   // =========================================================================
-  const hiluxCabBaseGeom = buildTaperedCabinGeom(1.22, -0.34, 0.78, -0.28, 0.96, 1.58, 0.86, 0.71);
-  const hiluxLowerShape = new THREE.Shape();
-  hiluxLowerShape.moveTo(-0.36, 0.40);
-  hiluxLowerShape.lineTo(2.14, 0.40);
-  hiluxLowerShape.quadraticCurveTo(2.26, 0.56, 2.22, 0.92);
-  hiluxLowerShape.lineTo(1.26, 0.99); // sculpted flat hood
-  hiluxLowerShape.lineTo(-0.36, 0.99);
-  hiluxLowerShape.closePath();
-  const hiluxFrontHullGeom = buildProfileGeom(hiluxLowerShape, 1.72, 0.045);
+  const hiluxBodyShape = new THREE.Shape();
+  hiluxBodyShape.moveTo(-2.22, 0.42);
+  hiluxBodyShape.lineTo(-1.72, 0.42);
+  // Rear wheel arch cutout
+  hiluxBodyShape.absarc(-1.26, 0.42, 0.45, Math.PI, 0, true);
+  hiluxBodyShape.lineTo(0.89, 0.42);
+  // Front wheel arch cutout
+  hiluxBodyShape.absarc(1.34, 0.42, 0.45, Math.PI, 0, true);
+  hiluxBodyShape.lineTo(2.18, 0.42);
+  hiluxBodyShape.quadraticCurveTo(2.3, 0.56, 2.26, 0.88);
+  hiluxBodyShape.quadraticCurveTo(2.2, 1.0, 2.04, 1.02);
+  hiluxBodyShape.lineTo(1.22, 1.07); // smoothly sloped hood
+  hiluxBodyShape.lineTo(-0.32, 1.07);
+  hiluxBodyShape.lineTo(-2.2, 1.05);
+  hiluxBodyShape.quadraticCurveTo(-2.28, 0.84, -2.22, 0.42);
+  hiluxBodyShape.closePath();
+  const hiluxBodyGeom = buildProfileGeom(hiluxBodyShape, 1.78, 0.045);
+
+  const hiluxRoofCapGeom = buildTaperedCabinGeom(0.76, -0.28, 0.58, -0.24, 1.56, 1.68, 0.78, 0.71);
 
   const buildHiluxPickup = (
     cx: number,
@@ -4757,213 +6463,254 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     bodyMat: THREE.Material,
     tailgateMat: THREE.Material,
     plateMat: THREE.MeshStandardMaterial = plateCarMat,
-    hasBullBar = false
+    variant: 'open_chrome' | 'loaded_work' | 'canopy' = 'open_chrome',
+    stripeMat?: THREE.Material
   ) => {
     const h = new THREE.Group();
     h.position.set(cx, 0.02, cz);
     h.rotation.y = rotY;
     const wheelPivots: THREE.Group[] = [];
 
-    const sh = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(2.14, 4.78)), vehShadowMat);
+    const sh = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(2.22, 4.92)), vehShadowMat);
     sh.rotation.x = -Math.PI / 2;
-    sh.position.set(0, 0.008, 0.04);
+    sh.position.set(0, 0.008, 0.02);
     h.add(sh);
 
-    // 4 lifted rugged Hilux 6-lug wheels + dark recessed wheel wells & flared arches!
-    const archG = trackGeom(new THREE.CylinderGeometry(0.425, 0.425, 0.30, 14, 1, true, 0, Math.PI));
-    archG.rotateZ(Math.PI / 2);
-    const wellG = trackGeom(new THREE.CylinderGeometry(0.40, 0.40, 0.28, 12, 1, true, 0, Math.PI));
-    wellG.rotateZ(Math.PI / 2);
+    // Solid dark chassis underbody frame rail & rear axle housing
+    const chassis = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.42, 0.16, 4.02)), interiorDarkMat);
+    chassis.position.set(0, 0.36, -0.02);
+    h.add(chassis);
+
+    // 4 lifted rugged Hilux 6-lug rounded tires + dark inner wells + flared fender arches!
+    const archFlareG = trackGeom(new THREE.TorusGeometry(0.45, 0.045, 8, 18, Math.PI));
+    const wellInnerG = trackGeom(new THREE.CylinderGeometry(0.44, 0.44, 0.34, 16, 1, true, 0, Math.PI).rotateZ(Math.PI / 2));
     for (const [wx, wz] of [
-      [-0.86, 1.36],
-      [0.86, 1.36],
-      [-0.86, -1.28],
-      [0.86, -1.28],
+      [-0.86, 1.34],
+      [0.86, 1.34],
+      [-0.86, -1.26],
+      [0.86, -1.26],
     ]) {
-      wheelPivots.push(addSculptedWheel(h, wx, 0.35, wz, 0.35, 0.23, wheelHiluxFaceMat));
-      const well = new THREE.Mesh(wellG, tireMat);
-      well.position.set(wx * 0.94, 0.38, wz);
-      const flare = new THREE.Mesh(archG, bedLinerMat);
-      flare.position.set(wx, 0.39, wz);
-      const mudflap = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.24, 0.26, 0.025)), tireMat);
-      mudflap.position.set(wx, 0.24, wz - 0.39);
+      const w = addSculptedWheel(h, wx, 0.36, wz, 0.36, 0.24, wheelHiluxFaceMat);
+      wheelPivots.push(w.pivot);
+      const well = new THREE.Mesh(wellInnerG, interiorDarkMat);
+      well.position.set(wx * 0.9, 0.4, wz);
+      const flare = new THREE.Mesh(archFlareG, variant === 'loaded_work' ? bedLinerMat : bodyMat);
+      flare.rotation.y = Math.PI / 2;
+      flare.position.set(wx + Math.sign(wx) * 0.06, 0.42, wz);
+      const mudflap = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.24, 0.24, 0.025)), tireMat);
+      mudflap.position.set(wx, 0.26, wz - 0.43);
       h.add(well, flare, mudflap);
     }
 
-    // Front hull + hood power bulge
-    const frontHull = new THREE.Mesh(hiluxFrontHullGeom, bodyMat);
-    frontHull.castShadow = true;
-    frontHull.receiveShadow = true;
-    const hoodBulge = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.88, 0.045, 0.86)), bodyMat);
-    hoodBulge.position.set(0, 1.01, 1.66);
-    hoodBulge.rotation.x = 0.06;
-    h.add(frontHull, hoodBulge);
+    // Main sculpted lower body with real curved wheel-arch cutouts!
+    const body = new THREE.Mesh(hiluxBodyGeom, bodyMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    h.add(body);
 
-    // Tapered double-cab greenhouse (REAL tumblehome!)
-    const cab = new THREE.Mesh(hiluxCabBaseGeom, bodyMat);
-    cab.castShadow = true;
-    cab.receiveShadow = true;
-    h.add(cab);
+    // Dark recessed interior cabin shell (dashboard + seats + headrests visible through tinted glass!)
+    const innerHull = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.48, 0.42, 1.24)), interiorDarkMat);
+    innerHull.position.set(0, 1.06, 0.34);
+    h.add(innerHull);
+    for (const sz of [0.46, -0.04]) {
+      for (const sx of [-0.36, 0.36]) {
+        const seatB = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.42, 0.38, 0.14)), interiorSeatMat);
+        seatB.position.set(sx, 1.22, sz - 0.14);
+        seatB.rotation.x = -0.14;
+        const headR = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.2, 0.14, 0.09)), interiorSeatMat);
+        headR.position.set(sx, 1.46, sz - 0.18);
+        h.add(seatB, headR);
+      }
+    }
+    const dash = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.44, 0.18, 0.34)), interiorDarkMat);
+    dash.position.set(0, 1.18, 0.88);
+    h.add(dash);
 
-    // PHYSICAL HOLLOW OPEN CARGO BED (`صندوق خلفي مفتوح حقيقي`)!
-    const bedFloor = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.64, 0.08, 1.80)), bedLinerMat);
-    bedFloor.position.set(0, 0.52, -1.28);
-    const bedFrontWall = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.74, 0.52, 0.12)), bodyMat);
-    bedFrontWall.position.set(0, 0.75, -0.40);
+    // Sculpted roof cap + real A/B/C pillars framing recessed tinted glass!
+    const roofCap = new THREE.Mesh(hiluxRoofCapGeom, bodyMat);
+    roofCap.castShadow = true;
+    roofCap.receiveShadow = true;
+    h.add(roofCap);
     for (const sx of [-1, 1]) {
-      const sideWall = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.14, 0.56, 1.86)), bodyMat);
-      sideWall.position.set(sx * 0.84, 0.73, -1.28);
-      sideWall.castShadow = true;
-      sideWall.receiveShadow = true;
-      const innerLiner = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.03, 0.46, 1.76)), bedLinerMat);
-      innerLiner.position.set(sx * 0.76, 0.72, -1.28);
-      const railCap = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.16, 0.04, 1.88)), bedLinerMat);
-      railCap.position.set(sx * 0.84, 1.02, -1.28);
-      // Black side running board step under double-cab doors
-      const step = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.16, 0.055, 1.68)), bedLinerMat);
-      step.position.set(sx * 0.92, 0.36, 0.18);
-      h.add(sideWall, innerLiner, railCap, step);
-    }
-    // Tailgate with iconic stamped `TOYOTA` / `HILUX` texture facing REAR (-Z)
-    const tailgate = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.74, 0.54, 0.10)), bodyMat);
-    tailgate.position.set(0, 0.73, -2.18);
-    tailgate.castShadow = true;
-    const tailgateCap = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.76, 0.045, 0.12)), bedLinerMat);
-    tailgateCap.position.set(0, 1.01, -2.18);
-    const tailgateFace = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.66, 0.48)), tailgateMat);
-    tailgateFace.rotation.y = Math.PI;
-    tailgateFace.position.set(0, 0.73, -2.238);
-    h.add(bedFloor, bedFrontWall, tailgate, tailgateCap, tailgateFace);
-
-    // Classic Sudanese tubular double-loop bed rollbar (`دعامية صندوق`)
-    const rbMat = hasBullBar ? chromeMat : bedLinerMat;
-    const rbTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.52, 0.065, 0.065)), rbMat);
-    rbTop.position.set(0, 1.54, -0.45);
-    for (const sx of [-0.72, 0.72]) {
-      const rbPost = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.036, 0.036, 0.56, 8)), rbMat);
-      rbPost.position.set(sx, 1.26, -0.45);
-      const rbDiag = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.032, 0.032, 0.96, 8)), rbMat);
-      rbDiag.position.set(sx, 1.24, -0.84);
-      rbDiag.rotation.x = 0.98;
-      h.add(rbPost, rbDiag);
-    }
-    h.add(rbTop);
-
-    // Sculpted raked windshield + dual wipers (aligned precisely to front cab slope!)
-    const fWinAngle = Math.atan2(1.22 - 0.78, 1.58 - 0.96);
-    const fWinLen = Math.hypot(1.22 - 0.78, 1.58 - 0.96) * 0.88;
-    const fWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.42, fWinLen)), carGlassMat);
-    fWin.position.set(0, 1.28, 1.015);
-    fWin.rotation.x = -fWinAngle;
-    for (const wx of [-0.28, 0.24]) {
-      const wiper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.024, 0.42, 0.02)), tireMat);
-      wiper.position.set(wx, 1.09, 1.175);
-      wiper.rotation.set(-fWinAngle, 0, -0.42);
-      h.add(wiper);
-    }
-    // Rear cab window + protective horizontal guard bars
-    const rWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.36, 0.42)), carGlassMat);
-    rWin.rotation.y = Math.PI;
-    rWin.position.set(0, 1.30, -0.328);
-    for (const gy of [1.22, 1.38]) {
-      const gBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.36, 0.024, 0.024)), darkMullionMat);
-      gBar.position.set(0, gy, -0.36);
-      h.add(gBar);
-    }
-
-    // Tilted side windows (exact tumblehome tilt!), B-pillar, door handles & side mirrors
-    const sideTilt = Math.atan2(0.86 - 0.71, 1.58 - 0.96);
-    for (const sx of [-1, 1]) {
-      const sWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.06, 0.46)), carGlassMat);
-      sWin.rotation.order = 'YXZ';
-      sWin.rotation.y = sx * (Math.PI / 2);
-      sWin.rotation.x = -sideTilt;
-      sWin.position.set(sx * 0.792, 1.27, 0.26);
-      const bPillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.024, 0.48, 0.095)), darkMullionMat);
-      bPillar.rotation.z = sx * sideTilt;
-      bPillar.position.set(sx * 0.796, 1.27, 0.25);
-      const mirror = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.16, 0.14, 0.10)), bodyMat);
-      mirror.position.set(sx * 0.97, 1.09, 0.78);
-      const mStalk = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.12, 0.05, 0.05)), darkMullionMat);
-      mStalk.position.set(sx * 0.87, 1.07, 0.78);
-      // Chrome exterior door handles (front & rear doors!)
-      for (const hz of [0.36, -0.14]) {
+      // Sloped front A-pillar
+      const aPillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.085, 0.68, 0.095)), bodyMat);
+      aPillar.position.set(sx * 0.74, 1.32, 0.92);
+      aPillar.rotation.set(-0.56, 0, sx * 0.14);
+      // Blacked-out middle B-pillar
+      const bPillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.075, 0.56, 0.11)), darkMullionMat);
+      bPillar.position.set(sx * 0.77, 1.33, 0.28);
+      bPillar.rotation.z = sx * 0.14;
+      // Wide sturdy rear C-pillar
+      const cPillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.11, 0.58, 0.16)), bodyMat);
+      cPillar.position.set(sx * 0.76, 1.33, -0.25);
+      cPillar.rotation.z = sx * 0.14;
+      // Recessed tinted side window glass
+      const sideGlass = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.16, 0.48)), carGlassMat);
+      sideGlass.rotation.order = 'YXZ';
+      sideGlass.rotation.y = sx * (Math.PI / 2);
+      sideGlass.rotation.x = -0.14;
+      sideGlass.position.set(sx * 0.745, 1.32, 0.28);
+      // Running boards, door handles, side mirrors & classic optional side pinstripe!
+      const step = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.16, 0.055, 1.72)), bedLinerMat);
+      step.position.set(sx * 0.94, 0.36, 0.18);
+      const mirror = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.18, 0.14, 0.11)), chromeMat);
+      mirror.position.set(sx * 0.97, 1.15, 0.74);
+      const mStalk = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.12, 0.045, 0.05)), darkMullionMat);
+      mStalk.position.set(sx * 0.87, 1.13, 0.74);
+      for (const hz of [0.38, -0.12]) {
         const handle = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.032, 0.042, 0.14)), chromeMat);
-        handle.position.set(sx * 0.905, 0.9, hz);
+        handle.position.set(sx * 0.94, 0.94, hz);
         h.add(handle);
       }
-      // Swept-back projector headlights + amber corner markers
-      const hl = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.32, 0.17, 0.075)), headlightMat);
-      hl.position.set(sx * 0.62, 0.77, 2.24);
-      const hlAmb = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.09, 0.16, 0.08)), amberMat);
-      hlAmb.position.set(sx * 0.81, 0.77, 2.21);
-      // Fog light bezel in bumper
-      const fog = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 10).rotateX(Math.PI / 2)), headlightMat);
-      fog.position.set(sx * 0.64, 0.49, 2.385);
-      // Vertical multi-lens rear taillights (red / amber / reverse)
+      if (stripeMat) {
+        const stripe = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(3.1, 0.16)), stripeMat);
+        stripe.rotation.y = sx * (Math.PI / 2);
+        stripe.position.set(sx * 0.942, 0.76, -0.18);
+        h.add(stripe);
+      }
+      // Swept-back projector headlights + amber corners
+      const hl = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.36, 0.18, 0.09)), headlightMat);
+      hl.position.set(sx * 0.62, 0.82, 2.29);
+      const hlAmb = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.09, 0.17, 0.09)), amberMat);
+      hlAmb.position.set(sx * 0.82, 0.82, 2.26);
+      const fog = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.058, 0.058, 0.045, 10).rotateX(Math.PI / 2)), headlightMat);
+      fog.position.set(sx * 0.64, 0.52, 2.395);
+      // Vertical multi-lens rear taillights
       const tlPod = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.17, 0.36, 0.065)), darkMullionMat);
-      tlPod.position.set(sx * 0.80, 0.75, -2.215);
+      tlPod.position.set(sx * 0.84, 0.79, -2.29);
       const tlRed = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.13, 0.18, 0.03)), taillightMat);
-      tlRed.position.set(sx * 0.80, 0.83, -2.242);
+      tlRed.position.set(sx * 0.84, 0.87, -2.318);
       const tlAmb = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.13, 0.07, 0.03)), amberMat);
-      tlAmb.position.set(sx * 0.80, 0.70, -2.242);
+      tlAmb.position.set(sx * 0.84, 0.74, -2.318);
       const tlRev = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.13, 0.06, 0.03)), reverseLightMat);
-      tlRev.position.set(sx * 0.80, 0.62, -2.242);
-      h.add(sWin, bPillar, mirror, mStalk, hl, hlAmb, fog, tlPod, tlRed, tlAmb, tlRev);
+      tlRev.position.set(sx * 0.84, 0.66, -2.318);
+      h.add(aPillar, bPillar, cPillar, sideGlass, step, mirror, mStalk, hl, hlAmb, fog, tlPod, tlRed, tlAmb, tlRev);
     }
 
-    // Sculpted bumpers, multi-slat Toyota grille, rear exhaust & roof antenna
-    const fBumper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.88, 0.24, 0.22)), bodyMat);
-    fBumper.position.set(0, 0.49, 2.28);
-    const fIntake = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.02, 0.12, 0.05)), darkMullionMat);
-    fIntake.position.set(0, 0.43, 2.375);
-    const grille = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(0.92, 0.24)), pickupGrilleMat);
-    grille.position.set(0, 0.77, 2.275);
-    const rBumper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.88, 0.2, 0.19)), chromeMat);
-    rBumper.position.set(0, 0.46, -2.26);
-    const rStepPad = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.86, 0.03, 0.18)), tireMat);
-    rStepPad.position.set(0, 0.565, -2.27);
-    const exhaust = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.036, 0.036, 0.28, 8).rotateX(Math.PI / 2)), chromeMat);
-    exhaust.position.set(0.58, 0.3, -2.26);
-    const antenna = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.006, 0.009, 0.38, 5)), darkMullionMat);
-    antenna.position.set(-0.56, 1.76, 0.62);
-    h.add(fBumper, fIntake, grille, rBumper, rStepPad, exhaust, antenna);
+    // Raked front windshield & rear cab glass
+    const fWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.42, 0.72)), carGlassMat);
+    fWin.position.set(0, 1.32, 0.96);
+    fWin.rotation.x = -0.62;
+    for (const wx of [-0.28, 0.24]) {
+      const wiper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.024, 0.44, 0.02)), tireMat);
+      wiper.position.set(wx, 1.13, 1.14);
+      wiper.rotation.set(-0.62, 0, -0.44);
+      h.add(wiper);
+    }
+    const rWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.38, 0.44)), carGlassMat);
+    rWin.rotation.y = Math.PI;
+    rWin.position.set(0, 1.34, -0.295);
+    h.add(fWin, rWin);
 
-    // Classic Khartoum tubular steel front bull-bar (`صدام أمامي`)
-    if (hasBullBar) {
-      const bbTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.18, 0.06, 0.06)), darkMullionMat);
-      bbTop.position.set(0, 0.88, 2.45);
-      const bbMid = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.22, 0.055, 0.055)), darkMullionMat);
-      bbMid.position.set(0, 0.62, 2.46);
-      for (const sx of [-0.52, 0.52]) {
-        const bbPost = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.06, 0.5, 0.06)), darkMullionMat);
-        bbPost.position.set(sx, 0.65, 2.45);
+    // Recessed dark cargo bed liner + rear stamped TOYOTA tailgate
+    const bedRecess = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.56, 0.08, 1.8)), bedLinerMat);
+    bedRecess.position.set(0, 0.98, -1.28);
+    const tailgateFace = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.72, 0.48)), tailgateMat);
+    tailgateFace.rotation.y = Math.PI;
+    tailgateFace.position.set(0, 0.78, -2.302);
+    const tailgateCap = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.82, 0.045, 0.1)), bedLinerMat);
+    tailgateCap.position.set(0, 1.07, -2.22);
+    h.add(bedRecess, tailgateFace, tailgateCap);
+
+    // Sculpted bed equipment variants (open chrome rollbar / loaded workhorse / white camper canopy!)
+    if (variant === 'canopy') {
+      const canopyShell = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.76, 0.58, 1.84)), carWhiteMat);
+      canopyShell.position.set(0, 1.36, -1.28);
+      canopyShell.castShadow = true;
+      for (const sx of [-0.885, 0.885]) {
+        const cWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.42, 0.34)), carGlassMat);
+        cWin.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        cWin.position.set(sx, 1.38, -1.28);
+        h.add(cWin);
+      }
+      const cRearWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.38, 0.34)), carGlassMat);
+      cRearWin.rotation.y = Math.PI;
+      cRearWin.position.set(0, 1.38, -2.205);
+      h.add(canopyShell, cRearWin);
+    } else {
+      // Classic tubular sports rollbar
+      const rbMat = variant === 'open_chrome' ? chromeMat : bedLinerMat;
+      const rbTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.56, 0.068, 0.068)), rbMat);
+      rbTop.position.set(0, 1.62, -0.44);
+      for (const sx of [-0.74, 0.74]) {
+        const rbPost = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.036, 0.036, 0.58, 8)), rbMat);
+        rbPost.position.set(sx, 1.34, -0.44);
+        const rbDiag = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.032, 0.032, 0.96, 8)), rbMat);
+        rbDiag.position.set(sx, 1.32, -0.84);
+        rbDiag.rotation.x = 0.96;
+        h.add(rbPost, rbDiag);
+      }
+      h.add(rbTop);
+      if (variant === 'loaded_work') {
+        // Authentic Sudanese pickup cargo: spare tire + blue water jerrycan + burlap cargo sack!
+        const spTire = new THREE.Mesh(trackGeom(new THREE.TorusGeometry(0.28, 0.1, 8, 16).rotateX(Math.PI / 2)), tireMat);
+        spTire.position.set(-0.34, 1.12, -1.48);
+        const jCan = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.28, 0.36, 0.2)), trackMat(makeMat({ color: 0x0284c7, roughness: 0.48 })));
+        jCan.position.set(0.46, 1.18, -1.04);
+        const sack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.68, 0.24, 0.48)), trackMat(makeMat({ color: 0xc2a274, roughness: 0.96 })));
+        sack.position.set(0.24, 1.12, -1.66);
+        sack.rotation.y = 0.18;
+        h.add(spTire, jCan, sack);
+      }
+    }
+
+    // Hood scoop bulge + sculpted front/rear bumpers + TOYOTA grille + bull-bar on work variant
+    const hoodBulge = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.92, 0.055, 0.88)), bodyMat);
+    hoodBulge.position.set(0, 1.075, 1.66);
+    hoodBulge.rotation.x = 0.05;
+    const fBumper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.9, 0.28, 0.24)), bodyMat);
+    fBumper.position.set(0, 0.54, 2.28);
+    const fIntake = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.04, 0.13, 0.06)), darkMullionMat);
+    fIntake.position.set(0, 0.47, 2.385);
+    const grille = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(0.98, 0.24)), pickupGrilleMat);
+    grille.position.set(0, 0.82, 2.328);
+    const rBumper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.92, 0.22, 0.2)), chromeMat);
+    rBumper.position.set(0, 0.48, -2.29);
+    const rStepPad = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.9, 0.032, 0.18)), tireMat);
+    rStepPad.position.set(0, 0.595, -2.31);
+    const exhaust = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.036, 0.036, 0.28, 8).rotateX(Math.PI / 2)), chromeMat);
+    exhaust.position.set(0.58, 0.32, -2.3);
+    h.add(hoodBulge, fBumper, fIntake, grille, rBumper, rStepPad, exhaust);
+
+    if (variant === 'loaded_work') {
+      const bbTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.24, 0.058, 0.058)), darkMullionMat);
+      bbTop.position.set(0, 0.92, 2.46);
+      const bbMid = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.28, 0.055, 0.055)), darkMullionMat);
+      bbMid.position.set(0, 0.65, 2.47);
+      for (const sx of [-0.54, 0.54]) {
+        const bbPost = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.06, 0.52, 0.06)), darkMullionMat);
+        bbPost.position.set(sx, 0.68, 2.46);
         h.add(bbPost);
       }
       h.add(bbTop, bbMid);
     }
 
-    // PROUD FRAMED SUDANESE LICENSE PLATES (`السودان | خ 4` / `خ 2`) — FRONT & BACK!
-    addFramedLicensePlate(h, 0, 0.53, 2.408, 0, 0.60, 0.23, plateMat);
-    addFramedLicensePlate(h, 0, 0.47, -2.374, Math.PI, 0.60, 0.23, plateMat);
-
+    addFramedLicensePlate(h, 0, 0.58, 2.418, 0, 0.58, 0.22, plateMat);
+    addFramedLicensePlate(h, 0, 0.49, -2.4, Math.PI, 0.58, 0.22, plateMat);
     return { group: h, wheelPivots };
   };
 
   // =========================================================================
-  // AUTHENTIC SUDANESE TOYOTA COROLLA SEDAN (`تويوتا كرولا`) — MULTI-PART
-  // Tumblehome 3-box greenhouse, wrap-around lamps, multi-slat grille, proud plates!
+  // 8C. SCULPTED AERODYNAMIC TOYOTA COROLLA SEDAN (`تويوتا كرولا / صالون`)
+  // Smooth curved wheel-arch body, real pillars, tinted glass over dark interior!
   // =========================================================================
-  const sedanCabGeom = buildTaperedCabinGeom(1.04, -1.32, 0.44, -0.68, 0.78, 1.32, 0.79, 0.63);
-  const sedanLowerShape = new THREE.Shape();
-  sedanLowerShape.moveTo(-1.86, 0.28);
-  sedanLowerShape.lineTo(1.86, 0.28);
-  sedanLowerShape.quadraticCurveTo(1.96, 0.44, 1.92, 0.71);
-  sedanLowerShape.lineTo(1.02, 0.80);
-  sedanLowerShape.lineTo(-1.32, 0.80);
-  sedanLowerShape.lineTo(-1.84, 0.76);
-  sedanLowerShape.quadraticCurveTo(-1.94, 0.52, -1.86, 0.28);
-  const sedanLowerGeom = buildProfileGeom(sedanLowerShape, 1.62, 0.045);
+  const sedanBodyShape = new THREE.Shape();
+  sedanBodyShape.moveTo(-1.92, 0.3);
+  sedanBodyShape.lineTo(-1.54, 0.3);
+  sedanBodyShape.absarc(-1.16, 0.3, 0.36, Math.PI, 0, true);
+  sedanBodyShape.lineTo(0.84, 0.3);
+  sedanBodyShape.absarc(1.22, 0.3, 0.36, Math.PI, 0, true);
+  sedanBodyShape.lineTo(1.9, 0.3);
+  sedanBodyShape.quadraticCurveTo(2.04, 0.46, 1.98, 0.72);
+  sedanBodyShape.quadraticCurveTo(1.88, 0.84, 1.66, 0.86);
+  sedanBodyShape.lineTo(1.02, 0.90);
+  sedanBodyShape.lineTo(-1.32, 0.90);
+  sedanBodyShape.lineTo(-1.82, 0.88);
+  sedanBodyShape.quadraticCurveTo(-2.0, 0.82, -2.0, 0.56);
+  sedanBodyShape.quadraticCurveTo(-2.0, 0.36, -1.92, 0.3);
+  sedanBodyShape.closePath();
+  const sedanBodyGeom = buildProfileGeom(sedanBodyShape, 1.66, 0.05);
+  const sedanRoofCapGeom = buildTaperedCabinGeom(0.56, -0.78, 0.44, -0.66, 1.28, 1.38, 0.72, 0.65);
 
   const buildSedan = (
     cx: number,
@@ -4977,125 +6724,147 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     c.rotation.y = rotY;
     const wheelPivots: THREE.Group[] = [];
 
-    const sh = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.98, 4.18)), vehShadowMat);
+    const sh = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(2.04, 4.32)), vehShadowMat);
     sh.rotation.x = -Math.PI / 2;
     sh.position.set(0, 0.008, 0);
     c.add(sh);
 
-    const archG = trackGeom(new THREE.CylinderGeometry(0.35, 0.35, 0.22, 14, 1, true, 0, Math.PI));
-    archG.rotateZ(Math.PI / 2);
+    const chassis = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.36, 0.14, 3.6)), interiorDarkMat);
+    chassis.position.set(0, 0.28, 0);
+    c.add(chassis);
+
+    const wellG = trackGeom(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 14, 1, true, 0, Math.PI).rotateZ(Math.PI / 2));
     for (const [wx, wz] of [
-      [-0.80, 1.18],
-      [0.80, 1.18],
-      [-0.80, -1.16],
-      [0.80, -1.16],
+      [-0.81, 1.22],
+      [0.81, 1.22],
+      [-0.81, -1.16],
+      [0.81, -1.16],
     ]) {
-      wheelPivots.push(addSculptedWheel(c, wx, 0.29, wz, 0.29, 0.19, wheelCorollaFaceMat));
-      const well = new THREE.Mesh(archG, tireMat);
-      well.position.set(wx * 0.94, 0.31, wz);
+      const w = addSculptedWheel(c, wx, 0.295, wz, 0.295, 0.195, wheelCorollaFaceMat);
+      wheelPivots.push(w.pivot);
+      const well = new THREE.Mesh(wellG, interiorDarkMat);
+      well.position.set(wx * 0.9, 0.31, wz);
       c.add(well);
     }
 
-    const lowerBody = new THREE.Mesh(sedanLowerGeom, bodyMat);
+    const lowerBody = new THREE.Mesh(sedanBodyGeom, bodyMat);
     lowerBody.castShadow = true;
     lowerBody.receiveShadow = true;
-    const cabin = new THREE.Mesh(sedanCabGeom, bodyMat);
-    cabin.castShadow = true;
-    cabin.receiveShadow = true;
-    c.add(lowerBody, cabin);
+    c.add(lowerBody);
 
-    // Exact-angle raked front windshield + rear backlight glass + dual wipers
-    const fAngle = Math.atan2(1.04 - 0.44, 1.32 - 0.78);
-    const fLen = Math.hypot(1.04 - 0.44, 1.32 - 0.78) * 0.88;
-    const fWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.26, fLen)), carGlassMat);
-    fWin.position.set(0, 1.055, 0.752);
-    fWin.rotation.x = -fAngle;
-    for (const wx of [-0.24, 0.22]) {
-      const wiper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.022, 0.36, 0.018)), tireMat);
-      wiper.position.set(wx, 0.9, 0.94);
-      wiper.rotation.set(-fAngle, 0, -0.45);
-      c.add(wiper);
+    // Dark recessed cabin interior (seats, headrests, dashboard visible through tinted glass!)
+    const innerBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.36, 0.28, 1.72)), interiorDarkMat);
+    innerBase.position.set(0, 0.94, -0.14);
+    c.add(innerBase);
+    for (const sz of [0.22, -0.36]) {
+      for (const sx of [-0.32, 0.32]) {
+        const seatB = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.38, 0.32, 0.12)), interiorSeatMat);
+        seatB.position.set(sx, 1.06, sz - 0.12);
+        seatB.rotation.x = -0.18;
+        const headR = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.18, 0.12, 0.08)), interiorSeatMat);
+        headR.position.set(sx, 1.26, sz - 0.18);
+        c.add(seatB, headR);
+      }
     }
-    const rAngle = Math.atan2(1.32 - 0.68, 1.32 - 0.78);
-    const rLen = Math.hypot(1.32 - 0.68, 1.32 - 0.78) * 0.88;
-    const rWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.24, rLen)), carGlassMat);
-    rWin.rotation.order = 'YXZ';
-    rWin.rotation.y = Math.PI;
-    rWin.rotation.x = -rAngle;
-    rWin.position.set(0, 1.055, -1.015);
-    c.add(fWin, rWin);
 
-    // Exact tumblehome side windows + chrome beltline strip + door handles + mirrors
-    const sideTilt = Math.atan2(0.79 - 0.63, 1.32 - 0.78);
+    // Sculpted curved roof cap + REAL A/B/C pillars framing recessed tinted glass!
+    const roofCap = new THREE.Mesh(sedanRoofCapGeom, bodyMat);
+    roofCap.castShadow = true;
+    roofCap.receiveShadow = true;
+    c.add(roofCap);
+
     for (const sx of [-1, 1]) {
-      const sWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.38, 0.40)), carGlassMat);
+      const aPillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.075, 0.66, 0.085)), bodyMat);
+      aPillar.position.set(sx * 0.69, 1.1, 0.72);
+      aPillar.rotation.set(-0.78, 0, sx * 0.18);
+      const bPillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.07, 0.44, 0.1)), darkMullionMat);
+      bPillar.position.set(sx * 0.72, 1.12, -0.12);
+      bPillar.rotation.z = sx * 0.18;
+      const cPillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.1, 0.68, 0.16)), bodyMat);
+      cPillar.position.set(sx * 0.68, 1.1, -0.98);
+      cPillar.rotation.set(0.76, 0, sx * 0.18);
+      const sWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.52, 0.38)), carGlassMat);
       sWin.rotation.order = 'YXZ';
       sWin.rotation.y = sx * (Math.PI / 2);
-      sWin.rotation.x = -sideTilt;
-      sWin.position.set(sx * 0.722, 1.045, -0.14);
-      const bPillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.024, 0.42, 0.085)), darkMullionMat);
-      bPillar.rotation.z = sx * sideTilt;
-      bPillar.position.set(sx * 0.726, 1.045, -0.14);
-      const mirror = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.14, 0.09, 0.09)), bodyMat);
-      mirror.position.set(sx * 0.89, 0.87, 0.54);
-      for (const hz of [0.18, -0.46]) {
-        const handle = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.028, 0.036, 0.13)), bodyMat);
-        handle.position.set(sx * 0.855, 0.71, hz);
+      sWin.rotation.x = -0.18;
+      sWin.position.set(sx * 0.695, 1.1, -0.12);
+      // Chrome lower window beltline molding, side mirrors, door handles & rub strip
+      const beltChrome = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.025, 0.028, 1.78)), chromeMat);
+      beltChrome.position.set(sx * 0.765, 0.91, -0.12);
+      const mirror = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.15, 0.095, 0.1)), bodyMat);
+      mirror.position.set(sx * 0.91, 0.95, 0.56);
+      for (const hz of [0.16, -0.44]) {
+        const handle = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.028, 0.036, 0.13)), chromeMat);
+        handle.position.set(sx * 0.878, 0.78, hz);
         c.add(handle);
       }
-      // Subtle dark door protection molding strip
-      const rub = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.02, 0.036, 1.56)), darkMullionMat);
-      rub.position.set(sx * 0.855, 0.48, -0.02);
-      // Swept-back Corolla headlights + amber corners
-      const hl = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.32, 0.13, 0.075)), headlightMat);
-      hl.position.set(sx * 0.56, 0.60, 1.96);
-      const hlAmb = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.09, 0.12, 0.075)), amberMat);
-      hlAmb.position.set(sx * 0.74, 0.60, 1.93);
-      // Fog lights in bumper
+      // Swept-back Corolla headlights + amber corners + fog lights + wrap-around taillights!
+      const hl = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.35, 0.135, 0.085)), headlightMat);
+      hl.position.set(sx * 0.58, 0.68, 2.045);
+      const hlAmb = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.09, 0.125, 0.085)), amberMat);
+      hlAmb.position.set(sx * 0.77, 0.68, 2.005);
       const fog = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 10).rotateX(Math.PI / 2)), headlightMat);
-      fog.position.set(sx * 0.56, 0.39, 2.045);
-      // Wrap-around taillights (red + clear reverse inset)
-      const tl = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.36, 0.135, 0.07)), taillightMat);
-      tl.position.set(sx * 0.54, 0.63, -1.945);
-      const tlRev = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.14, 0.06, 0.074)), reverseLightMat);
-      tlRev.position.set(sx * 0.44, 0.60, -1.948);
-      c.add(sWin, bPillar, mirror, rub, hl, hlAmb, fog, tl, tlRev);
+      fog.position.set(sx * 0.56, 0.44, 2.118);
+      const tl = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.38, 0.145, 0.075)), taillightMat);
+      tl.position.set(sx * 0.56, 0.72, -2.035);
+      const tlRev = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.14, 0.06, 0.078)), reverseLightMat);
+      tlRev.position.set(sx * 0.45, 0.69, -2.04);
+      c.add(aPillar, bPillar, cPillar, sWin, beltChrome, mirror, hl, hlAmb, fog, tl, tlRev);
     }
 
-    // Separate protruding sculpted front & rear bumpers, twin-bar grille, chrome trunk bar, exhaust & shark-fin antenna
-    const fBumper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.74, 0.22, 0.18)), bodyMat);
-    fBumper.position.set(0, 0.39, 1.97);
-    const fIntake = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.92, 0.09, 0.05)), darkMullionMat);
-    fIntake.position.set(0, 0.34, 2.045);
-    const grille = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(0.76, 0.17)), sedanGrilleMat);
-    grille.position.set(0, 0.58, 1.98);
-    const rBumper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.74, 0.22, 0.16)), bodyMat);
-    rBumper.position.set(0, 0.39, -1.94);
-    const trunkChrome = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.72, 0.032, 0.04)), chromeMat);
-    trunkChrome.position.set(0, 0.67, -1.96);
+    // Raked front windshield & rear backlight glass
+    const fWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.32, 0.76)), carGlassMat);
+    fWin.position.set(0, 1.11, 0.75);
+    fWin.rotation.x = -0.82;
+    for (const wx of [-0.24, 0.22]) {
+      const wiper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.022, 0.36, 0.018)), tireMat);
+      wiper.position.set(wx, 0.96, 0.97);
+      wiper.rotation.set(-0.82, 0, -0.45);
+      c.add(wiper);
+    }
+    const rWin = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(1.3, 0.74)), carGlassMat);
+    rWin.rotation.order = 'YXZ';
+    rWin.rotation.y = Math.PI;
+    rWin.rotation.x = -0.82;
+    rWin.position.set(0, 1.11, -1.04);
+    c.add(fWin, rWin);
+
+    // Rounded sculpted bumpers, twin-bar chrome grille, trunk garnish, exhaust & shark-fin antenna
+    const fBumper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.78, 0.23, 0.2)), bodyMat);
+    fBumper.position.set(0, 0.44, 2.02);
+    const fIntake = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.96, 0.095, 0.05)), darkMullionMat);
+    fIntake.position.set(0, 0.39, 2.11);
+    const grille = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(0.8, 0.175)), sedanGrilleMat);
+    grille.position.set(0, 0.67, 2.068);
+    const rBumper = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.78, 0.23, 0.18)), bodyMat);
+    rBumper.position.set(0, 0.44, -2.0);
+    const trunkChrome = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.76, 0.032, 0.04)), chromeMat);
+    trunkChrome.position.set(0, 0.75, -2.048);
     const exhaust = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.032, 0.032, 0.22, 8).rotateX(Math.PI / 2)), chromeMat);
-    exhaust.position.set(0.48, 0.25, -1.96);
+    exhaust.position.set(0.48, 0.28, -2.02);
     const sharkFin = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.04, 0.08, 0.16)), bodyMat);
-    sharkFin.position.set(0, 1.35, -0.56);
+    sharkFin.position.set(0, 1.41, -0.56);
     c.add(fBumper, fIntake, grille, rBumper, trunkChrome, exhaust, sharkFin);
 
-    // PROUD FRAMED SUDANESE LICENSE PLATES (`السودان | خ 4`) — FRONT & BACK!
-    addFramedLicensePlate(c, 0, 0.42, 2.078, 0, 0.58, 0.22, plateMat);
-    addFramedLicensePlate(c, 0, 0.54, -2.018, Math.PI, 0.58, 0.22, plateMat);
-
+    addFramedLicensePlate(c, 0, 0.47, 2.13, 0, 0.56, 0.21, plateMat);
+    addFramedLicensePlate(c, 0, 0.62, -2.085, Math.PI, 0.56, 0.21, plateMat);
     return { group: c, wheelPivots };
   };
 
-  // Small, lightweight fleet of real moving Sudanese cars (ZERO permanently parked dead cars!)
-  const hiluxEastBuilt = buildHiluxPickup(32.55, 22.0, Math.PI, carWhiteMat, hiluxTailWhiteMat, plateCarMat, false);
-  const corollaEastBuilt = buildSedan(32.55, -8.0, Math.PI, carBeigeMat, plateCarMat2);
-  const hiluxSouthBuilt = buildHiluxPickup(-2.0, 26.55, Math.PI / 2, carSilverMat, hiluxTailSilverMat, plateAmbMat, true);
+  // Living fleet of authentic WHITE Sudanese Hilux pickups (`بوكسي أبيض`) & varied Corolla sedans!
+  const hiluxEastBuilt = buildHiluxPickup(32.55, 22.0, Math.PI, carWhiteMat, hiluxTailWhiteMat, plateCarMat, 'open_chrome', hiluxStripeWhiteMat);
+  const corollaEastBuilt = buildSedan(32.55, -8.0, Math.PI, carNavyMat, plateCarMat2);
+  const hiluxSouthBuilt = buildHiluxPickup(-2.0, 26.55, Math.PI / 2, carWhiteMat, hiluxTailWhiteMat, plateAmbMat, 'loaded_work', hiluxStripeWhiteMat);
+  const hiluxCanopyBuilt = buildHiluxPickup(32.55, -22.0, Math.PI, carWhiteMat, hiluxTailWhiteMat, plateCarMat3, 'canopy', hiluxStripeWhiteMat);
   const corollaNorthBuilt = buildSedan(18.0, -0.88, Math.PI / 2, carMaroonMat, plateCarMat3);
+  const corollaSouthBuilt = buildSedan(38.0, 24.72, -Math.PI / 2, carBeigeMat, plateCarMat);
   const hiluxEast = hiluxEastBuilt.group;
   const corollaEast = corollaEastBuilt.group;
   const hiluxSouth = hiluxSouthBuilt.group;
+  const hiluxCanopy = hiluxCanopyBuilt.group;
   const corollaNorth = corollaNorthBuilt.group;
-  root.add(hiluxEast, corollaEast, hiluxSouth, corollaNorth);
+  const corollaSouth = corollaSouthBuilt.group;
+  root.add(hiluxEast, corollaEast, hiluxSouth, hiluxCanopy, corollaNorth, corollaSouth);
 
   // =========================================================================
   // 9. STREETLAMPS & CONCRETE UTILITY POLES (AUTHENTIC KHARTOUM STREETSCAPE)
@@ -5252,21 +7021,109 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   addPowerWireSpan(11, 2, 0.36);
   addPowerWireSpan(2, 12, 0.44);
 
-  // Subtle lived-in corner grocery seating (plastic stools & low table right outside `بقالة الحي`)
-  const stoolMat = trackMat(makeMat({ color: 0x0f5699, roughness: 0.55 }));
-  const teaTableMat = trackMat(makeMat({ color: 0x9c6e44, roughness: 0.82 }));
-  const teaTable = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.86, 0.06, 0.54)), teaTableMat);
-  teaTable.position.set(10.8, 0.54, -4.55);
-  teaTable.castShadow = true;
-  const teaLeg = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.1, 0.52, 0.4)), ironGateMat);
-  teaLeg.position.set(10.8, 0.26, -4.55);
-  distantDetailsGroup.add(teaTable, teaLeg);
-  for (const sx of [10.18, 11.42]) {
-    const stool = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.32, 0.38, 0.32)), stoolMat);
-    stool.position.set(sx, 0.19, -4.55);
-    stool.castShadow = true;
-    distantDetailsGroup.add(stool);
+  // Authentic Sudanese corner shop seating: flipped & stacked plastic cold-drink crates (`صناديق بارد`) + tea tray crate!
+  const seatCrateRedMat = trackMat(makeMat({ color: 0xb91c1c, roughness: 0.68 }));
+  const seatCrateBlueMat = trackMat(makeMat({ color: 0x1e40af, roughness: 0.68 }));
+  const seatCrateGreenMat = trackMat(makeMat({ color: 0x15803d, roughness: 0.68 }));
+  const seatCrateYellowMat = trackMat(makeMat({ color: 0xca8a04, roughness: 0.72 }));
+  const teaTableMat = trackMat(makeMat({ color: 0x8f6239, roughness: 0.88 }));
+  const crateSlotDarkMat = trackMat(makeMat({ color: 0x18181b, roughness: 0.92 }));
+
+  const sCrateBodyG = trackGeom(new THREE.BoxGeometry(0.46, 0.31, 0.36));
+  const sCrateRimG = trackGeom(new THREE.BoxGeometry(0.48, 0.036, 0.38));
+  const sCrateSlotG = trackGeom(new THREE.BoxGeometry(0.14, 0.052, 0.02));
+  const sCrateWellG = trackGeom(new THREE.PlaneGeometry(0.38, 0.28));
+  const sCrateGridBarX = trackGeom(new THREE.BoxGeometry(0.42, 0.018, 0.028));
+  const sCrateGridBarZ = trackGeom(new THREE.BoxGeometry(0.028, 0.018, 0.32));
+
+  const addSeatDrinkCrate = (
+    cx: number,
+    cz: number,
+    rotY: number,
+    mat: THREE.Material,
+    flipped = true,
+    stacked = 1
+  ) => {
+    const cg = new THREE.Group();
+    cg.position.set(cx, 0.06, cz);
+    cg.rotation.y = rotY;
+    for (let ti = 0; ti < stacked; ti++) {
+      const yOff = ti * 0.318;
+      const body = new THREE.Mesh(sCrateBodyG, mat);
+      body.position.y = yOff + 0.155;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      const rimTop = new THREE.Mesh(sCrateRimG, mat);
+      rimTop.position.y = yOff + 0.295;
+      const rimBot = new THREE.Mesh(sCrateRimG, mat);
+      rimBot.position.y = yOff + 0.018;
+      cg.add(body, rimTop, rimBot);
+      // Recessed side handle grip slots
+      for (const sz of [-0.184, 0.184]) {
+        const slot = new THREE.Mesh(sCrateSlotG, crateSlotDarkMat);
+        slot.position.set(0, yOff + 0.2, sz);
+        cg.add(slot);
+      }
+      if (ti === stacked - 1) {
+        if (flipped) {
+          // Authentic upside-down crate bottom waffle ribs people sit on in Sudan!
+          for (const gx of [-0.14, 0, 0.14]) {
+            const barZ = new THREE.Mesh(sCrateGridBarZ, mat);
+            barZ.position.set(gx, yOff + 0.315, 0);
+            cg.add(barZ);
+          }
+          for (const gz of [-0.09, 0.09]) {
+            const barX = new THREE.Mesh(sCrateGridBarX, mat);
+            barX.position.set(0, yOff + 0.315, gz);
+            cg.add(barX);
+          }
+        } else {
+          const well = new THREE.Mesh(sCrateWellG, crateSlotDarkMat);
+          well.rotation.x = -Math.PI / 2;
+          well.position.y = yOff + 0.315;
+          cg.add(well);
+        }
+      }
+    }
+    distantDetailsGroup.add(cg);
+  };
+
+  // Casual flipped tea-table crate with metal tray, red enamel thermos & tiny glass cups outside `بقالة النيل`
+  const teaCrateGrp = new THREE.Group();
+  teaCrateGrp.position.set(11.15, 0.06, -4.68);
+  teaCrateGrp.rotation.y = 0.14;
+  const tcBody = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.68, 0.34, 0.48)), teaTableMat);
+  tcBody.position.y = 0.17;
+  tcBody.castShadow = true;
+  tcBody.receiveShadow = true;
+  teaCrateGrp.add(tcBody);
+  const tray = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.18, 0.16, 0.02, 12)), galvSteelMat);
+  tray.position.set(-0.08, 0.355, 0.02);
+  const thermos = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.05, 0.055, 0.24, 10)), trackMat(makeMat({ color: 0xb91c1c, roughness: 0.3 })));
+  thermos.position.set(-0.14, 0.48, 0.02);
+  const thermosCap = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.036, 0.04, 0.05, 8)), stuccoWhiteMat);
+  thermosCap.position.set(-0.14, 0.62, 0.02);
+  teaCrateGrp.add(tray, thermos, thermosCap);
+  for (const [cx, cz] of [
+    [-0.01, -0.04],
+    [0.02, 0.07],
+    [0.18, -0.08],
+  ]) {
+    const cup = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.026, 0.02, 0.058, 8)), rakshaGlassMat);
+    cup.position.set(cx, 0.39, cz);
+    teaCrateGrp.add(cup);
   }
+  distantDetailsGroup.add(teaCrateGrp);
+
+  // Casual flipped/stacked cold-drink crates used as seats around `بقالة النيل` & `دكان البركة`
+  addSeatDrinkCrate(10.35, -4.58, 0.42, seatCrateRedMat, true, 1);
+  addSeatDrinkCrate(11.92, -4.72, -0.34, seatCrateBlueMat, true, 1);
+  addSeatDrinkCrate(11.32, -5.26, 0.18, seatCrateGreenMat, true, 1);
+  addSeatDrinkCrate(12.38, -4.52, -0.62, seatCrateYellowMat, false, 2);
+
+  addSeatDrinkCrate(35.32, 1.05, 1.42, seatCrateBlueMat, true, 1);
+  addSeatDrinkCrate(35.38, 1.72, 1.88, seatCrateRedMat, true, 1);
+  addSeatDrinkCrate(35.24, 2.38, 0.25, seatCrateGreenMat, false, 2);
 
   // =========================================================================
   // 10. REALISTIC STATIC SUDANESE NEEM TREES (نيم) & USHAR SHRUBS (عُشر)
@@ -5275,7 +7132,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   // sidewalk planters, dome-blended normal leaf boughs, dark interior shadow clusters & 3 archetypes!
   const neemPlanterFrameG = trackGeom(new THREE.BoxGeometry(1.22, 0.14, 1.22));
   const neemPlanterSoilG = trackGeom(new THREE.BoxGeometry(0.98, 0.15, 0.98));
-  const neemBasinSoilG = trackGeom(new THREE.CylinderGeometry(0.52, 0.62, 0.08, 9));
+  const neemBasinSoilG = trackGeom(new THREE.CylinderGeometry(0.56, 0.88, 0.08, 12));
   const neemBarkMatA = trackMat(
     makeMat({ map: textures.bark, color: 0x8f745a, bumpMap: textures.barkBump, bumpScale: 0.06, roughness: 0.96 })
   );
@@ -5314,7 +7171,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     targetGroup: THREE.Group = distantDetailsGroup
   ) => {
     const ng = new THREE.Group();
-    ng.position.set(px, 0.0, pz);
+    ng.position.set(px, useConcreteBox ? 0.0 : -0.04, pz);
     ng.rotation.y = rotY;
     ng.scale.setScalar(scale);
 
@@ -5330,7 +7187,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       ng.add(pFrame, pSoil);
     } else {
       const soil = new THREE.Mesh(neemBasinSoilG, treeBasinSoilMat);
-      soil.position.y = 0.04;
+      soil.position.y = 0.015;
       soil.receiveShadow = true;
       ng.add(soil);
     }
@@ -5444,15 +7301,13 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     targetGroup.add(ng);
   };
 
-  // STRICTLY placed in genuinely open plazas & wide vacant lots (zero wall or corner-shop clipping!)
-  buildNeemTree(25.85, 6.55, 0.9, 0.7, 0, true, root); // Clinic front courtyard plaza
-  buildNeemTree(25.85, 20.1, 0.84, 2.3, 1, true, root); // Clinic south-front plaza
-  buildNeemTree(-18.6, -4.2, 1.02, 3.8, 1, false); // Wide open NW sandy lot
-  buildNeemTree(34.8, 36.2, 1.06, 0.4, 0, false); // Wide open SE vacant lot
-  buildNeemTree(-10.8, 30.2, 0.96, 4.9, 2, false); // Wide open SW vacant lot
+  // Distant vacant-lot Neem trees grounded firmly into outerGround & shifted clear of roads!
+  buildNeemTree(-19.1, -6.0, 1.02, 3.8, 1, false); // Wide open NW sandy lot (clear of North road)
+  buildNeemTree(35.6, 35.8, 1.06, 0.4, 0, false);  // Wide open SE vacant lot (clear of East road & houses)
+  buildNeemTree(-12.4, 30.8, 0.96, 4.9, 2, false); // Wide open SW vacant lot (clear of West & South roads)
 
-  // Iconic wild Sudanese Ushar shrubs (`شجر العُشر` — Calotropis procera) with dusty blue-green leaves & puffy seed pods!
-  const usharMoundG = trackGeom(new THREE.CylinderGeometry(0.32, 0.44, 0.06, 8));
+  // Iconic wild Sudanese Ushar shrubs (`شجر العُشر` — Calotropis procera) grounded in outer vacant desert lots only
+  const usharMoundG = trackGeom(new THREE.CylinderGeometry(0.28, 0.56, 0.06, 10));
   const usharStemG = trackGeom(new THREE.CylinderGeometry(0.025, 0.04, 0.92, 5));
   const usharCardG = trackGeom(new THREE.PlaneGeometry(1.02, 1.08));
   const usharPodG = trackGeom(new THREE.SphereGeometry(0.095, 7, 6));
@@ -5460,12 +7315,12 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
 
   const buildUsharShrub = (ux: number, uz: number, sc = 1.0, rotY = 0) => {
     const ug = new THREE.Group();
-    ug.position.set(ux, 0.0, uz);
+    ug.position.set(ux, -0.04, uz);
     ug.rotation.y = rotY;
     ug.scale.setScalar(sc);
 
     const mound = new THREE.Mesh(usharMoundG, treeBasinSoilMat);
-    mound.position.y = 0.03;
+    mound.position.y = 0.015;
     mound.receiveShadow = true;
     ug.add(mound);
 
@@ -5485,7 +7340,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       ug.add(card);
     }
 
-    // Iconic puffy pale-green hollow seed pods (`تفاح سدوم`) hanging beneath broad leaves
     for (let pi = 0; pi < 3; pi++) {
       const pa = pi * 2.1 + 0.6;
       const pod = new THREE.Mesh(usharPodG, usharPodMat);
@@ -5497,44 +7351,20 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     distantDetailsGroup.add(ug);
   };
 
-  // STRICTLY clear open sandy desert corners & vacant margins (zero shop/hosh wall intersection!)
-  buildUsharShrub(-18.8, -5.8, 1.02, 0.4);
-  buildUsharShrub(-18.4, -0.2, 0.92, 2.1);
-  buildUsharShrub(-10.4, 27.6, 0.95, 1.2);
-  buildUsharShrub(-8.4, 30.6, 1.06, 3.3);
-  buildUsharShrub(34.8, 35.0, 1.08, 0.9);
-  buildUsharShrub(28.2, 35.4, 0.9, 0.2);
+  // Strictly outer vacant desert corners clear of tarmac and dirt road tracks
+  buildUsharShrub(-17.0, -5.8, 1.02, 0.4);
+  buildUsharShrub(-18.6, 1.4, 0.92, 2.1);
+  buildUsharShrub(-11.8, 29.8, 0.95, 1.2);
+  buildUsharShrub(-8.6, 31.4, 1.06, 3.3);
+  buildUsharShrub(35.0, 34.4, 1.08, 0.9);
+  buildUsharShrub(28.4, 35.4, 0.9, 0.2);
 
-  // Small shrubs tucked along compound corners
-  for (const [bx, bz, key] of [
-    [22.48, 3.2, 'bush_1'],
-    [26.45, 3.8, 'bush_1'],
-    [26.45, 20.6, 'bush_2'],
-    [34.55, 3.0, 'bush_2'],
-    [34.55, 17.8, 'bush_1'],
-  ] as Array<[number, number, string]>) {
-    const bush = glbRegistry.cloneNormalized(key, { targetHeight: 0.58, rotY: bx + bz });
-    if (bush) {
-      bush.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) o.castShadow = false;
-      });
-      bush.position.set(bx, 0.04, bz);
-      root.add(bush);
-    }
-  }
-
-  // Dynamic collision-free queue & natural pause-and-go street traffic updater!
-  // Uses smooth real-time progress with strict headway checks so Rakshas queue, pause, and advance without ever colliding.
+  // Natural spontaneous traffic & informal off-asphalt parking updater!
+  // Vehicles arrive at irregular speeds/intervals, pull off the tarmac onto dusty shoulders at crooked angles
+  // (never aligned formal parking bays!), and occasionally pause away from the clinic or near the corner shop.
   let lastVehTime = 0;
-  const Q_LEN = 64.0;
-  const Q_START = -20.0;
-  // Casual irregular waiting Rakshas along the clinic interlock edge (wider natural spacing, leaving clinic entrance open!)
-  const qPositions = [42.1, 38.4, 31.8, 28.0];
-  const qSpeeds = [0, 0, 0, 0];
-  const qReleased = [false, false, false, false];
-  const Q_STOP_LINE = 42.1;
-  let qReleaseTimer = 0;
-  let qNextReleaseDur = 5.2;
+  const Q_Z_MIN = -22.0;
+  const Q_Z_MAX = 44.0;
   let qRngState = 1337;
   const qRand = () => {
     qRngState = (qRngState * 1664525 + 1013904223) >>> 0;
@@ -5553,151 +7383,834 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     return candidates[Math.floor(qRand() * candidates.length)];
   };
 
-  // Helper: smooth seamless cyclic pause-and-go progress mapped across exact [0..loopLen]
-  const evalPauseGo = (t: number, period: number, loopLen: number, pauseAt: number, pauseDur: number, startOff: number) => {
-    const cycle = ((t + startOff) % period + period) % period;
-    const driveDur = Math.max(0.1, period - pauseDur);
-    const speed = loopLen / driveDur;
-    if (cycle < pauseAt) {
-      return cycle * speed;
-    } else if (cycle < pauseAt + pauseDur) {
-      return pauseAt * speed;
+  // Authentic clinic-front partial-interlock waiting slots (`جزء منها فقط على السنترلوك`)
+  // Clinic-side wheel rides UP onto interlock (x ≈ 28.23), road-side wheel stays on asphalt (x ≈ 29.33)!
+  const CLINIC_QUEUE_SLOTS: Array<{ z: number; x: number; yaw: number }> = [
+    { z: 20.55, x: 28.78, yaw: 0.2 }, // Slot 0: south of gate & bench
+    { z: 11.0, x: 28.82, yaw: 0.16 }, // Slot 1: north of gate
+    { z: 7.4, x: 28.8, yaw: 0.18 },   // Slot 2: queued behind slot 1
+  ];
+
+  // Helper: check if a queue slot is currently occupied or claimed by another raksha
+  const isQueueSlotTaken = (slotIdx: number, ignoreIdx: number) => {
+    for (let k = 0; k < rakshaQueue.length; k++) {
+      if (k === ignoreIdx) continue;
+      if (rakshaQueue[k].queueSlot === slotIdx) return true;
     }
-    return (cycle - pauseDur) * speed;
+    return false;
   };
+
+  // Pre-allocated car agent states (replaces rigid evalNaturalLoop clock positions with real velocity/collision physics!)
+  interface CarAgent {
+    group: THREE.Group;
+    wheelPivots: THREE.Object3D[];
+    wheelR: number;
+    axis: 'z' | 'x';
+    dir: 1 | -1; // -1 northbound/westbound, +1 southbound/eastbound
+    x: number;
+    z: number;
+    laneCoord: number; // x for axis='z', z for axis='x'
+    speed: number;
+    cruiseSpeed: number;
+    pitch: number;
+    roll: number;
+    yaw: number;
+    minBound: number;
+    maxBound: number;
+    pauseTimer: number;
+    pausedThisPass: boolean;
+    pauseAtCoord: number;
+    dirtRoad: boolean;
+    halfL: number;
+    halfW: number;
+    phase: number;
+  }
+
+  const carAgents: CarAgent[] = [
+    {
+      group: hiluxEast,
+      wheelPivots: hiluxEastBuilt.wheelPivots,
+      wheelR: 0.36,
+      axis: 'z',
+      dir: -1,
+      x: 32.55,
+      z: 22.0,
+      laneCoord: 32.55,
+      speed: 7.4,
+      cruiseSpeed: 8.1,
+      pitch: 0,
+      roll: 0,
+      yaw: Math.PI,
+      minBound: -24.0,
+      maxBound: 44.0,
+      pauseTimer: 0,
+      pausedThisPass: false,
+      pauseAtCoord: 13.5,
+      dirtRoad: false,
+      halfL: 2.35,
+      halfW: 0.96,
+      phase: 0.4,
+    },
+    {
+      group: corollaEast,
+      wheelPivots: corollaEastBuilt.wheelPivots,
+      wheelR: 0.295,
+      axis: 'z',
+      dir: -1,
+      x: 32.55,
+      z: 2.0,
+      laneCoord: 32.55,
+      speed: 8.2,
+      cruiseSpeed: 8.9,
+      pitch: 0,
+      roll: 0,
+      yaw: Math.PI,
+      minBound: -24.0,
+      maxBound: 44.0,
+      pauseTimer: 0,
+      pausedThisPass: true,
+      pauseAtCoord: 10.0,
+      dirtRoad: false,
+      halfL: 2.18,
+      halfW: 0.9,
+      phase: 1.9,
+    },
+    {
+      group: hiluxCanopy,
+      wheelPivots: hiluxCanopyBuilt.wheelPivots,
+      wheelR: 0.36,
+      axis: 'z',
+      dir: -1,
+      x: 32.55,
+      z: 38.0,
+      laneCoord: 32.55,
+      speed: 6.9,
+      cruiseSpeed: 7.5,
+      pitch: 0,
+      roll: 0,
+      yaw: Math.PI,
+      minBound: -24.0,
+      maxBound: 44.0,
+      pauseTimer: 0,
+      pausedThisPass: true,
+      pauseAtCoord: 20.0,
+      dirtRoad: false,
+      halfL: 2.35,
+      halfW: 0.96,
+      phase: 3.2,
+    },
+    {
+      group: hiluxSouth,
+      wheelPivots: hiluxSouthBuilt.wheelPivots,
+      wheelR: 0.36,
+      axis: 'x',
+      dir: 1,
+      x: -2.0,
+      z: 26.55,
+      laneCoord: 26.55,
+      speed: 4.9,
+      cruiseSpeed: 5.4,
+      pitch: 0,
+      roll: 0,
+      yaw: Math.PI / 2,
+      minBound: -20.0,
+      maxBound: 46.0,
+      pauseTimer: 0,
+      pausedThisPass: false,
+      pauseAtCoord: 15.0,
+      dirtRoad: true,
+      halfL: 2.35,
+      halfW: 0.96,
+      phase: 2.5,
+    },
+    {
+      group: corollaSouth,
+      wheelPivots: corollaSouthBuilt.wheelPivots,
+      wheelR: 0.295,
+      axis: 'x',
+      dir: -1,
+      x: 38.0,
+      z: 24.74,
+      laneCoord: 24.74,
+      speed: 5.5,
+      cruiseSpeed: 6.0,
+      pitch: 0,
+      roll: 0,
+      yaw: -Math.PI / 2,
+      minBound: -20.0,
+      maxBound: 46.0,
+      pauseTimer: 0,
+      pausedThisPass: true,
+      pauseAtCoord: 12.0,
+      dirtRoad: true,
+      halfL: 2.18,
+      halfW: 0.9,
+      phase: 4.1,
+    },
+    {
+      group: corollaNorth,
+      wheelPivots: corollaNorthBuilt.wheelPivots,
+      wheelR: 0.295,
+      axis: 'x',
+      dir: 1,
+      x: -10.0,
+      z: -0.88,
+      laneCoord: -0.88,
+      speed: 6.8,
+      cruiseSpeed: 7.4,
+      pitch: 0,
+      roll: 0,
+      yaw: Math.PI / 2,
+      minBound: -20.0,
+      maxBound: 46.0,
+      pauseTimer: 0,
+      pausedThisPass: true,
+      pauseAtCoord: 8.0,
+      dirtRoad: false,
+      halfL: 2.18,
+      halfW: 0.9,
+      phase: 5.0,
+    },
+  ];
+
+  // Organic state for North-street Raksha
+  const northRakState = {
+    x: 24.0,
+    z: -2.65,
+    vx: -6.8,
+    vz: 0,
+    yaw: -Math.PI / 2,
+    speed: 6.8,
+    cruiseSpeed: 7.2,
+    pitch: 0,
+    state: 'cruising' as 'cruising' | 'pulling_off' | 'stopped' | 'pulling_in',
+    stopTimer: 0,
+    engineOn: true,
+    hasPassengers: true,
+    targetStopX: 12.6,
+    targetStopZ: -3.55,
+    stoppedThisPass: false,
+  };
+
+  // Ultra-lightweight pre-allocated dynamic dust puff pool (zero per-frame allocations, negligible CPU/GPU cost!)
+  interface DustPuff {
+    sprite: THREE.Sprite;
+    mat: THREE.SpriteMaterial;
+    active: boolean;
+    age: number;
+    life: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    baseScale: number;
+    maxOpacity: number;
+  }
+  const DUST_POOL_SIZE = 18;
+  const dustPool: DustPuff[] = [];
+  for (let di = 0; di < DUST_POOL_SIZE; di++) {
+    const dm = trackMat(
+      new THREE.SpriteMaterial({
+        map: dustPuffTex,
+        color: di % 2 === 0 ? 0xd2b58b : 0xc2a37a,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
+    );
+    const sp = new THREE.Sprite(dm);
+    sp.visible = false;
+    sp.renderOrder = 4;
+    root.add(sp);
+    dustPool.push({
+      sprite: sp,
+      mat: dm,
+      active: false,
+      age: 0,
+      life: 1.5,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      baseScale: 0.7,
+      maxOpacity: 0.28,
+    });
+  }
+  let dustCursor = 0;
+  let dustSpawnCd = 0;
+  const spawnDustPuff = (
+    px: number,
+    pz: number,
+    vx: number,
+    vz: number,
+    scale = 0.72,
+    maxOp = 0.28,
+    life = 1.6
+  ) => {
+    const p = dustPool[dustCursor];
+    dustCursor = (dustCursor + 1) % DUST_POOL_SIZE;
+    p.active = true;
+    p.age = 0;
+    p.life = life;
+    p.vx = vx;
+    p.vy = 0.14 + (dustCursor % 3) * 0.05;
+    p.vz = vz;
+    p.baseScale = scale;
+    p.maxOpacity = maxOp;
+    p.sprite.position.set(px, 0.12, pz);
+    p.sprite.scale.set(scale, scale * 0.78, 1);
+    p.mat.opacity = 0;
+    p.sprite.visible = true;
+  };
+  // Two lazy subtle wind-blown dust wisps skimming across the dirt-to-asphalt junction
+  const wispMats = [
+    trackMat(new THREE.SpriteMaterial({ map: dustPuffTex, color: 0xc8ac84, transparent: true, opacity: 0.11, depthWrite: false })),
+    trackMat(new THREE.SpriteMaterial({ map: dustPuffTex, color: 0xb99d76, transparent: true, opacity: 0.09, depthWrite: false })),
+  ];
+  const windWisps = [new THREE.Sprite(wispMats[0]), new THREE.Sprite(wispMats[1])];
+  windWisps[0].renderOrder = 4;
+  windWisps[1].renderOrder = 4;
+  root.add(windWisps[0], windWisps[1]);
 
   const updateExterior = (timeSec: number, nightBlend: number) => {
     const rawDt = lastVehTime === 0 ? 0.016 : timeSec - lastVehTime;
     lastVehTime = timeSec;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
-    // Tight, irregular waiting Raksha rank outside the clinic black-and-white curb (x ≈ 30.08, moving South +Z)
-    qReleaseTimer += dt;
-    if (qReleaseTimer > qNextReleaseDur) {
-      // Pick the actual front-most waiting Raksha near the head of the queue
-      let leadIdx = -1;
-      let leadPos = -1;
-      for (let k = 0; k < rakshaQueue.length; k++) {
-        if (!qReleased[k] && qPositions[k] >= Q_STOP_LINE - 1.2 && qPositions[k] <= Q_STOP_LINE + 0.15 && qPositions[k] > leadPos) {
-          leadPos = qPositions[k];
-          leadIdx = k;
+    // 1. Organic Southbound Rakshas on East Street — Overtaking, Rotation & Interlock Curb Climb!
+    for (let i = 0; i < rakshaQueue.length; i++) {
+      const rq = rakshaQueue[i];
+      const baseLaneX = 30.34 + rq.laneOffset;
+      const prevSpeed = rq.speed;
+      const prevRoll = rq.roll;
+
+      // Scan ahead for any stopped/slow raksha OR car in our lane, AND check passing lane safety
+      let blocker: { x: number; z: number; speed: number; halfZ: number; halfX: number } | null = null;
+      let blockerGap = 999;
+      let passLaneBlocked = false;
+      const overtakeX = 30.92; // safely west of northbound car lane (32.55 - 0.96 = 31.59)
+
+      for (let j = 0; j < rakshaQueue.length; j++) {
+        if (i === j) continue;
+        const o = rakshaQueue[j];
+        const gap = o.z - rq.z;
+        const lat = Math.abs(o.x - rq.x);
+        if (gap > -0.2 && gap < 12.0 && lat < 1.32) {
+          if (gap < blockerGap) {
+            blockerGap = gap;
+            blocker = { x: o.x, z: o.z, speed: o.speed, halfZ: 1.24, halfX: 0.64 };
+          }
+        }
+        if (gap > -3.2 && gap < 6.4 && Math.abs(o.x - overtakeX) < 1.18) {
+          passLaneBlocked = true;
         }
       }
-      if (leadIdx !== -1) {
-        qReleased[leadIdx] = true;
-        qReleaseTimer = 0;
-        qNextReleaseDur = 2.9 + qRand() * 3.8; // natural irregular departures
-        // Stagger follower reactions so they creep up one by one instead of synchronously
+      // Check cars (mainly northbound East cars near x=32.55 so we never sideswipe them while overtaking)
+      for (let c = 0; c < carAgents.length; c++) {
+        const car = carAgents[c];
+        if (car.axis === 'z') {
+          const gap = car.z - rq.z;
+          if (gap > -3.8 && gap < 6.4 && car.x - overtakeX < 1.68) {
+            passLaneBlocked = true;
+          }
+        }
+      }
+
+      // Smart queue rule: only keep 1–2 calm waiting Rakshas by the clinic; empty cruisers may pull in, busy ones pass!
+      if (rq.state === 'cruising' && rq.queueSlot === -1 && !rq.stoppedThisPass && !rq.hasPassengers) {
+        let waitingCount = 0;
         for (let k = 0; k < rakshaQueue.length; k++) {
-          if (k !== leadIdx && !qReleased[k]) {
-            rakshaQueue[k].reactDelay = 0.25 + qRand() * 0.65;
+          if (k !== i && rakshaQueue[k].queueSlot >= 0) waitingCount++;
+        }
+        if (waitingCount < 2) {
+          let bestSlot = -1;
+          let bestDist = 999;
+          for (let si = 0; si < CLINIC_QUEUE_SLOTS.length; si++) {
+            if (isQueueSlotTaken(si, i)) continue;
+            const dist = CLINIC_QUEUE_SLOTS[si].z - rq.z;
+            if (dist > 3.5 && dist < 34.0 && dist < bestDist) {
+              bestDist = dist;
+              bestSlot = si;
+            }
+          }
+          if (bestSlot >= 0) {
+            rq.queueSlot = bestSlot;
+            const slot = CLINIC_QUEUE_SLOTS[bestSlot];
+            rq.targetStopZ = slot.z + (qRand() - 0.5) * 0.16;
+            rq.targetStopX = slot.x + (qRand() - 0.5) * 0.05;
+            rq.targetYaw = slot.yaw + (qRand() - 0.5) * 0.05;
+          }
+        }
+      }
+
+      const bumpSlow = Math.abs(rq.z - 9.8) < 2.2 ? 3.8 : 99;
+      let tgtX = baseLaneX;
+      let tgtSpeed = Math.min(rq.cruiseSpeed, bumpSlow);
+
+      if (rq.state === 'cruising') {
+        tgtX = baseLaneX + Math.sin(timeSec * 0.34 + rq.idlePhase) * 0.04;
+
+        // Smooth fluid overtaking around waiting/slower rakshas well before catching up!
+        if (blocker && (blocker.speed < rq.cruiseSpeed * 0.78 || blockerGap < 9.5)) {
+          if (!passLaneBlocked) {
+            tgtX = Math.min(overtakeX, Math.max(baseLaneX + 0.35, blocker.x + 1.52));
+            tgtSpeed = Math.min(rq.cruiseSpeed * 1.08, bumpSlow);
+          } else {
+            tgtSpeed = blockerGap < 3.4 ? 0 : Math.min(tgtSpeed, Math.max(1.2, blocker.speed * 0.94));
+          }
+        }
+
+        if (rq.queueSlot >= 0 && rq.z >= rq.targetStopZ - 8.2 && rq.z < rq.targetStopZ - 0.5) {
+          rq.state = 'pulling_off';
+        }
+      } else if (rq.state === 'pulling_off') {
+        const distLeft = rq.targetStopZ - rq.z;
+        tgtX = rq.targetStopX;
+        tgtSpeed = Math.min(rq.cruiseSpeed * 0.72, Math.max(0.45, Math.sqrt(Math.max(0.1, distLeft) * 3.8)));
+        if (blocker && blockerGap < 3.0 && Math.abs(blocker.x - rq.x) < 1.05) {
+          tgtSpeed = 0;
+        }
+        if (distLeft <= 0.16) {
+          rq.state = 'stopped';
+          rq.speed = 0;
+          rq.stoppedThisPass = true;
+          rq.hasPassengers = false;
+          rq.paxGrp.visible = false;
+          rq.stopTimer = 18.0 + qRand() * 14.0; // Long natural calm waiting time by the clinic!
+          rq.engineOn = qRand() < 0.35;
+        }
+      } else if (rq.state === 'stopped') {
+        tgtX = rq.targetStopX;
+        tgtSpeed = 0;
+        rq.paxGrp.visible = false; // Driver only while waiting!
+        rq.stopTimer -= dt;
+        let mergeClear = true;
+        for (let j = 0; j < rakshaQueue.length; j++) {
+          if (i === j) continue;
+          const o = rakshaQueue[j];
+          if (o.state === 'stopped') continue;
+          if (o.z > rq.z - 6.8 && o.z < rq.z + 3.4 && o.x < 31.35) {
+            mergeClear = false;
+            break;
+          }
+        }
+        if (rq.stopTimer <= 0 && mergeClear) {
+          rq.engineOn = true;
+          rq.queueSlot = -1;
+          rq.state = 'pulling_in';
+        }
+      } else {
+        tgtX = baseLaneX;
+        tgtSpeed = Math.min(rq.cruiseSpeed, bumpSlow);
+        if (blocker && blockerGap < 4.8) {
+          if (!passLaneBlocked) {
+            tgtX = Math.min(overtakeX, blocker.x + 1.52);
+          } else {
+            tgtSpeed = 0.75;
+          }
+        }
+        if (Math.abs(rq.x - tgtX) < 0.16 && Math.abs(rq.yaw) < 0.12) {
+          rq.state = 'cruising';
+        }
+      }
+
+      const accelRate = tgtSpeed < rq.speed ? 4.2 : 2.8;
+      rq.speed = THREE.MathUtils.damp(rq.speed, tgtSpeed, accelRate, dt);
+      if (rq.state === 'stopped') {
+        rq.vx = 0;
+        rq.vz = 0;
+        rq.yaw = THREE.MathUtils.damp(rq.yaw, rq.targetYaw, 3.2, dt);
+      } else {
+        const latErr = tgtX - rq.x;
+        const steerGain = rq.state === 'pulling_off' || rq.state === 'pulling_in' ? 0.85 : 0.48;
+        const maxSteer = rq.state === 'pulling_off' ? 0.68 : 0.5;
+        const targetSteer = THREE.MathUtils.clamp(latErr * steerGain, -maxSteer, maxSteer);
+        const dirLen = Math.hypot(targetSteer, 1);
+        const desiredVx = (targetSteer / dirLen) * rq.speed;
+        const desiredVz = (1 / dirLen) * rq.speed;
+        rq.vx = THREE.MathUtils.damp(rq.vx, desiredVx, 5.6, dt);
+        rq.vz = THREE.MathUtils.damp(rq.vz, desiredVz, 6.6, dt);
+        rq.x += rq.vx * dt;
+        rq.z += rq.vz * dt;
+        if (rq.speed > 0.18) {
+          rq.yaw = THREE.MathUtils.damp(rq.yaw, Math.atan2(rq.vx, rq.vz), 5.8, dt);
+        }
+      }
+
+      // Wrap off-screen raksha cleanly once entry is clear
+      if (rq.z > Q_Z_MAX) {
+        let entryZ = Q_Z_MIN - qRand() * 9.0;
+        for (let k = 0; k < rakshaQueue.length; k++) {
+          if (k === i) continue;
+          if (Math.abs(rakshaQueue[k].z - entryZ) < 6.0) entryZ -= 6.8;
+        }
+        rq.z = entryZ;
+        rq.x = baseLaneX;
+        rq.vx = 0;
+        rq.vz = 0;
+        rq.yaw = 0;
+        rq.queueSlot = -1;
+        rq.stoppedThisPass = false;
+        const nextLiv = pickDistinctRakshaLivery(i, rq.liveryIdx);
+        rq.liveryIdx = nextLiv;
+        rq.setLivery(nextLiv);
+        rq.hasPassengers = qRand() < 0.52;
+        rq.paxGrp.visible = rq.hasPassengers;
+        rq.cruiseSpeed = 6.8 + qRand() * 2.6;
+        rq.laneOffset = (qRand() - 0.5) * 0.22;
+        rq.state = 'cruising';
+        rq.engineOn = true;
+      }
+
+      // Real suspension pitch + partial interlock curb climb (`جزء منها فقط على السنترلوك`!)
+      const accel = (rq.speed - prevSpeed) / dt;
+      const targetPitch = THREE.MathUtils.clamp(-accel * 0.0075, -0.04, 0.04);
+      rq.pitch = THREE.MathUtils.damp(rq.pitch, targetPitch, 6.5, dt);
+
+      const onCurbZone = rq.z > 0.6 && rq.z < 23.4 && !(rq.z > 13.7 && rq.z < 16.3);
+      // Partial mount: clinic-side wheel climbs UP onto interlock (x ≈ 28.23) while road-side wheel stays on asphalt!
+      const curbBlend = onCurbZone ? THREE.MathUtils.clamp((29.55 - rq.x) / 0.85, 0, 1) : 0;
+      const steerLean = rq.state === 'stopped' ? 0 : THREE.MathUtils.clamp(-rq.vx * 0.02, -0.04, 0.04);
+      const targetRoll = -0.072 * curbBlend + steerLean;
+      rq.roll = THREE.MathUtils.damp(prevRoll, targetRoll, 6.0, dt);
+
+      const speedBumpHop = Math.max(0, 1 - Math.abs(rq.z - 9.8) / 0.75) * 0.03 * Math.min(1, rq.speed / 3.5);
+      const idleJitter =
+        rq.state === 'stopped' && rq.engineOn ? Math.sin(timeSec * 34 + rq.idlePhase) * 0.0018 : 0;
+      const groundY = 0.014 + curbBlend * 0.032;
+      rq.mesh.position.set(rq.x, groundY + speedBumpHop + idleJitter, rq.z);
+      rq.mesh.rotation.y = rq.yaw;
+      rq.mesh.rotation.x = rq.pitch;
+      rq.mesh.rotation.z = rq.roll;
+      const wSpin = (rq.speed * dt) / 0.22;
+      for (let wi = 0; wi < rq.wheelPivots.length; wi++) rq.wheelPivots[wi].rotation.x += wSpin;
+    }
+
+    // Opposite-side sandy shoulder Rakshas (tilted casually off-asphalt)
+    rakshaOppNorthBuilt.group.position.y = 0.028 + Math.sin(timeSec * 29) * 0.0018;
+    rakshaOppNorthBuilt.group.rotation.z = 0.05;
+    rakshaOppSouthBuilt.group.position.y = 0.018;
+    rakshaOppSouthBuilt.group.rotation.z = 0.04;
+
+    // 2. North Street Westbound Raksha — organic pull-off + collision-aware behind/beside cars
+    const nBumpSlow = Math.abs(northRakState.x - 12.2) < 2.2 ? 2.6 : 99;
+    const prevNSpeed = northRakState.speed;
+    let nTgtZ = -2.65;
+    let nTgtSpeed = Math.min(northRakState.cruiseSpeed, nBumpSlow);
+    if (northRakState.state === 'cruising') {
+      if (!northRakState.stoppedThisPass && northRakState.x <= northRakState.targetStopX + 6.5 && northRakState.x > northRakState.targetStopX + 0.4) {
+        northRakState.state = 'pulling_off';
+      }
+    } else if (northRakState.state === 'pulling_off') {
+      const distLeft = northRakState.x - northRakState.targetStopX;
+      nTgtZ = northRakState.targetStopZ;
+      nTgtSpeed = Math.min(northRakState.cruiseSpeed * 0.72, Math.max(0.4, Math.sqrt(Math.max(0.1, distLeft) * 3.0)));
+      if (distLeft <= 0.16) {
+        northRakState.state = 'stopped';
+        northRakState.speed = 0;
+        northRakState.stoppedThisPass = true;
+        northRakState.stopTimer = 4.0 + qRand() * 8.0;
+        northRakState.engineOn = qRand() < 0.6;
+      }
+    } else if (northRakState.state === 'stopped') {
+      nTgtZ = northRakState.targetStopZ;
+      nTgtSpeed = 0;
+      northRakState.stopTimer -= dt;
+      if (northRakState.stopTimer <= 0) {
+        northRakState.engineOn = true;
+        northRakState.state = 'pulling_in';
+      }
+    } else {
+      nTgtZ = -2.65;
+      if (Math.abs(northRakState.z + 2.65) < 0.14) {
+        northRakState.state = 'cruising';
+      }
+    }
+    northRakState.speed = THREE.MathUtils.damp(
+      northRakState.speed,
+      nTgtSpeed,
+      nTgtSpeed < northRakState.speed ? 3.8 : 2.2,
+      dt
+    );
+    if (northRakState.state !== 'stopped') {
+      const latZ = THREE.MathUtils.clamp((nTgtZ - northRakState.z) * 0.6, -0.5, 0.5);
+      const lenN = Math.hypot(1, latZ);
+      northRakState.vx = THREE.MathUtils.damp(northRakState.vx, (-1 / lenN) * northRakState.speed, 5.2, dt);
+      northRakState.vz = THREE.MathUtils.damp(northRakState.vz, (latZ / lenN) * northRakState.speed, 5.2, dt);
+      northRakState.x += northRakState.vx * dt;
+      northRakState.z += northRakState.vz * dt;
+      if (northRakState.speed > 0.18) {
+        northRakState.yaw = THREE.MathUtils.damp(
+          northRakState.yaw,
+          Math.atan2(northRakState.vx, northRakState.vz),
+          5.0,
+          dt
+        );
+      }
+    }
+    if (northRakState.x < -22.0) {
+      northRakState.x = 43.0 + qRand() * 9.0;
+      northRakState.z = -2.65;
+      northRakState.yaw = -Math.PI / 2;
+      northRakState.cruiseSpeed = 6.4 + qRand() * 2.2;
+      northRakState.hasPassengers = qRand() < 0.55;
+      northRakState.stoppedThisPass = northRakState.hasPassengers || qRand() >= 0.6;
+      northRakState.targetStopX = qRand() < 0.65 ? 9.8 + qRand() * 4.4 : 18.0 + qRand() * 5.8;
+      northRakState.targetStopZ = -3.48 - qRand() * 0.18;
+      northRakState.state = 'cruising';
+    }
+    cruisingRakshaNorthBuilt.paxGrp.visible =
+      northRakState.state !== 'stopped' && northRakState.hasPassengers;
+    northRakState.pitch = THREE.MathUtils.damp(
+      northRakState.pitch,
+      THREE.MathUtils.clamp(-((northRakState.speed - prevNSpeed) / dt) * 0.012, -0.04, 0.04),
+      6.0,
+      dt
+    );
+    const nBumpHop = Math.max(0, 1 - Math.abs(northRakState.x - 12.2) / 0.7) * 0.03 * Math.min(1, northRakState.speed / 2);
+    cruisingRakshaNorth.position.set(
+      northRakState.x,
+      0.02 + nBumpHop + (northRakState.state === 'stopped' && northRakState.engineOn ? Math.sin(timeSec * 31) * 0.002 : 0),
+      northRakState.z
+    );
+    cruisingRakshaNorth.rotation.y = northRakState.yaw;
+    cruisingRakshaNorth.rotation.x = northRakState.pitch;
+    const nwSpin = (northRakState.speed * dt) / 0.22;
+    for (let wi = 0; wi < cruisingRakshaNorthBuilt.wheelPivots.length; wi++) {
+      cruisingRakshaNorthBuilt.wheelPivots[wi].rotation.x += nwSpin;
+    }
+
+    // 3. Velocity-Based White Hilux Pickups & Corolla Sedans (Real Following, Braking & Zero Clipping!)
+    for (let i = 0; i < carAgents.length; i++) {
+      const c = carAgents[i];
+      const prevCSpeed = c.speed;
+      let minGap = 999;
+      let aheadSpeed = c.cruiseSpeed;
+
+      // Check every other car in the same direction & lane for safe following gap
+      for (let j = 0; j < carAgents.length; j++) {
+        if (i === j) continue;
+        const o = carAgents[j];
+        if (c.axis !== o.axis || c.dir !== o.dir) continue;
+        const gap = c.axis === 'z' ? (o.z - c.z) * c.dir : (o.x - c.x) * c.dir;
+        const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
+        if (gap > 0 && gap < minGap && lat < 1.65) {
+          minGap = gap;
+          aheadSpeed = o.speed;
+        }
+      }
+
+      // Eastbound/northbound cars gently yield if a raksha swings slightly wide into the lane edge
+      if (c.axis === 'z') {
+        for (let r = 0; r < rakshaQueue.length; r++) {
+          const rq = rakshaQueue[r];
+          const gap = (rq.z - c.z) * c.dir;
+          if (gap > 0 && gap < 6.4 && Math.abs(rq.x - c.x) < 1.55) {
+            if (gap < minGap) {
+              minGap = gap;
+              aheadSpeed = 0.4;
+            }
+          }
+        }
+      }
+
+      let tgtSpeed = c.cruiseSpeed;
+      if (c.pauseTimer > 0) {
+        c.pauseTimer -= dt;
+        tgtSpeed = 0;
+      } else {
+        const curPos = c.axis === 'z' ? c.z : c.x;
+        if (!c.pausedThisPass && Math.abs(curPos - c.pauseAtCoord) < 0.85) {
+          c.pauseTimer = 2.0 + qRand() * 2.8;
+          c.pausedThisPass = true;
+          tgtSpeed = 0;
+        }
+      }
+
+      const safeStopGap = c.halfL * 2 + 2.1;
+      if (minGap < safeStopGap) tgtSpeed = 0;
+      else if (minGap < safeStopGap + 4.8) tgtSpeed = Math.min(tgtSpeed, Math.max(0.5, aheadSpeed * 0.92));
+
+      // Gentle speed modulation on uneven dirt road
+      if (c.dirtRoad && tgtSpeed > 0.2) {
+        tgtSpeed *= 0.88 + Math.sin(timeSec * 0.8 + c.phase) * 0.1;
+      }
+
+      const cRate = tgtSpeed < c.speed ? 3.2 : 1.35;
+      c.speed = THREE.MathUtils.damp(c.speed, tgtSpeed, cRate, dt);
+
+      if (c.axis === 'z') {
+        c.z += c.speed * c.dir * dt;
+        c.x = THREE.MathUtils.damp(c.x, c.laneCoord + Math.sin(timeSec * 0.3 + c.phase) * 0.05, 3.0, dt);
+        c.yaw = c.dir === -1 ? Math.PI : 0;
+        if (c.dir === -1 && c.z < c.minBound) {
+          let spawnZ = c.maxBound;
+          for (let j = 0; j < carAgents.length; j++) {
+            if (j === i || carAgents[j].axis !== 'z') continue;
+            if (carAgents[j].z > spawnZ - 8.5) spawnZ = Math.max(spawnZ, carAgents[j].z + 10.5);
+          }
+          c.z = spawnZ;
+          c.pausedThisPass = qRand() < 0.5;
+          c.pauseAtCoord = 4.0 + qRand() * 22.0;
+        }
+      } else {
+        c.x += c.speed * c.dir * dt;
+        const weave = c.dirtRoad ? Math.sin(c.x * 0.28 + c.phase) * 0.1 : Math.sin(timeSec * 0.25 + c.phase) * 0.04;
+        c.z = THREE.MathUtils.damp(c.z, c.laneCoord + weave, 3.2, dt);
+        c.yaw = c.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+        if ((c.dir === 1 && c.x > c.maxBound) || (c.dir === -1 && c.x < c.minBound)) {
+          c.x = c.dir === 1 ? c.minBound : c.maxBound;
+          c.pausedThisPass = qRand() < 0.55;
+          c.pauseAtCoord = 4.0 + qRand() * 20.0;
+        }
+      }
+
+      const cAccel = (c.speed - prevCSpeed) / dt;
+      c.pitch = THREE.MathUtils.damp(c.pitch, THREE.MathUtils.clamp(-cAccel * 0.008, -0.028, 0.028), 5.0, dt);
+      const bounceY = c.dirtRoad && c.speed > 0.2 ? Math.max(0, Math.sin(c.x * 1.9 + c.phase) * 0.015) : 0;
+      c.roll = c.dirtRoad && c.speed > 0.2 ? Math.cos(c.x * 1.4 + c.phase) * 0.017 : 0;
+
+      c.group.position.set(c.x, 0.02 + bounceY, c.z);
+      c.group.rotation.y = c.yaw;
+      c.group.rotation.x = c.pitch;
+      c.group.rotation.z = c.roll;
+      const wRot = (c.speed * dt) / c.wheelR;
+      for (let wi = 0; wi < c.wheelPivots.length; wi++) c.wheelPivots[wi].rotation.x += wRot;
+    }
+
+    // 4. Final Lightweight Non-Overlap Collision Resolver (guarantees zero clipping between any moving vehicles!)
+    for (let i = 0; i < rakshaQueue.length; i++) {
+      const a = rakshaQueue[i];
+      if (a.state === 'stopped') continue;
+      for (let j = 0; j < rakshaQueue.length; j++) {
+        if (i === j) continue;
+        const b = rakshaQueue[j];
+        const dx = a.x - b.x;
+        const dz = a.z - b.z;
+        const minX = 1.38;
+        const minZ = 2.68;
+        if (Math.abs(dx) < minX && Math.abs(dz) < minZ) {
+          // Allow Rakshas pulling onto/resting on the interlock sidewalk (`x >= 28.05`) without pushing them back!
+          const pushX = dx >= 0 ? minX - dx : -minX - dx;
+          a.x = Math.min(31.12, Math.max(28.05, a.x + pushX * 0.25));
+          if (Math.abs(a.x - b.x) < 1.0 && dz < 0) {
+            a.speed = THREE.MathUtils.damp(a.speed, b.speed * 0.75, 5.0, dt);
+          }
+          a.mesh.position.x = a.x;
+        }
+      }
+      // Keep moving raksha safely separated from East northbound cars & crossing cars smoothly
+      for (let c = 0; c < carAgents.length; c++) {
+        const car = carAgents[c];
+        if (car.axis === 'z') {
+          const minX = 0.68 + car.halfW + 0.14;
+          const minZ = 1.3 + car.halfL;
+          if (Math.abs(car.x - a.x) < minX && Math.abs(car.z - a.z) < minZ) {
+            a.x = Math.min(a.x, car.x - minX);
+            a.mesh.position.x = a.x;
+          }
+        } else {
+          // Smooth yield to crossing car inside East intersection (no harsh snap freeze!)
+          const minX = 0.72 + car.halfL + 1.2;
+          const minZ = 1.35 + car.halfW + 1.1;
+          if (Math.abs(car.x - a.x) < minX && Math.abs(car.z - a.z) < minZ) {
+            if (a.z < car.z) {
+              a.speed = THREE.MathUtils.damp(a.speed, 0, 7.5, dt);
+            }
           }
         }
       }
     }
-    for (let i = 0; i < rakshaQueue.length; i++) {
-      const rq = rakshaQueue[i];
-      if (rq.reactDelay > 0) rq.reactDelay = Math.max(0, rq.reactDelay - dt);
-      // Find closest Raksha directly ahead in cyclic queue order
-      let minAheadGap = Q_LEN;
-      for (let j = 0; j < rakshaQueue.length; j++) {
-        if (i === j) continue;
-        const gap = (qPositions[j] - qPositions[i] + Q_LEN) % Q_LEN;
-        if (gap > 0.05 && gap < minAheadGap) minAheadGap = gap;
+    // Lightweight smooth crossing yield between East-street cars and North/South-street cars at junctions
+    for (let i = 0; i < carAgents.length; i++) {
+      const a = carAgents[i];
+      if (a.axis !== 'x') continue;
+      for (let j = 0; j < carAgents.length; j++) {
+        const b = carAgents[j];
+        if (b.axis !== 'z') continue;
+        const minX = a.halfL + b.halfW + 1.4;
+        const minZ = a.halfW + b.halfL + 1.4;
+        if (Math.abs(a.x - b.x) < minX && Math.abs(a.z - b.z) < minZ) {
+          const bDist = (a.z - b.z) * b.dir;
+          if (bDist > 0.2) {
+            b.speed = THREE.MathUtils.damp(b.speed, 0, 7.0, dt);
+          } else {
+            a.speed = THREE.MathUtils.damp(a.speed, 0, 6.5, dt);
+          }
+        }
       }
-      const atStopLine = !qReleased[i] && qPositions[i] >= Q_STOP_LINE - 0.05 && qPositions[i] <= Q_STOP_LINE + 0.4;
-      const approachingStopLine = !qReleased[i] && qPositions[i] > Q_STOP_LINE - 1.2 && qPositions[i] < Q_STOP_LINE;
-      const tooClose = minAheadGap < rq.targetGap;
-      const slowingClose = minAheadGap < rq.targetGap + 1.0;
-      let targetSpeed = rq.cruiseSpeed;
-      if (tooClose || atStopLine || (!qReleased[i] && rq.reactDelay > 0)) {
-        targetSpeed = 0;
-      } else if (slowingClose || approachingStopLine) {
-        targetSpeed = Math.min(targetSpeed, rq.cruiseSpeed * 0.45);
+    }
+
+    // 5. Ultra-lightweight dynamic vehicle dust wakes at dirt road, intersections & sandy curb edges
+    dustSpawnCd -= dt;
+    if (dustSpawnCd <= 0) {
+      let spawned = false;
+      for (let i = 0; i < carAgents.length; i++) {
+        const c = carAgents[i];
+        if (c.speed < 1.8) continue;
+        const onSouthDirt = c.z > 23.0 && c.z < 28.4;
+        const atEastJunction = c.x > 26.5 && c.x < 35.8 && c.z > 21.8 && c.z < 29.5;
+        if (onSouthDirt || atEastJunction) {
+          const backX = c.x - Math.sin(c.yaw) * (c.halfL * 0.85);
+          const backZ = c.z - Math.cos(c.yaw) * (c.halfL * 0.85);
+          spawnDustPuff(
+            backX + (qRand() - 0.5) * 0.8,
+            backZ + (qRand() - 0.5) * 0.6,
+            -Math.sin(c.yaw) * 0.45 + 0.35,
+            -Math.cos(c.yaw) * 0.35 - 0.15,
+            0.92 + qRand() * 0.4,
+            onSouthDirt ? 0.38 : 0.3,
+            1.5 + qRand() * 0.7
+          );
+          spawned = true;
+          break;
+        }
       }
-      const accelRate = targetSpeed < qSpeeds[i] ? 5.6 : 2.6;
-      qSpeeds[i] = THREE.MathUtils.lerp(qSpeeds[i], targetSpeed, Math.min(1, dt * accelRate));
-      const prevProg = qPositions[i];
-      let nextProg = prevProg + qSpeeds[i] * dt;
-      // Hold waiting Raksha cleanly right behind the stop line (never accidentally overshoot!)
-      if (!qReleased[i] && prevProg <= Q_STOP_LINE + 0.02 && nextProg > Q_STOP_LINE) {
-        nextProg = Q_STOP_LINE;
-        qSpeeds[i] = 0;
+      if (!spawned) {
+        for (let r = 0; r < rakshaQueue.length; r++) {
+          const rq = rakshaQueue[r];
+          if (rq.speed < 2.2) continue;
+          const nearSandyEdge = rq.x < 30.15 || (rq.z > 21.5 && rq.z < 29.0);
+          if (nearSandyEdge) {
+            spawnDustPuff(
+              rq.x + (qRand() - 0.5) * 0.35,
+              rq.z - 0.95,
+              0.38 + (qRand() - 0.5) * 0.25,
+              -0.35,
+              0.62 + qRand() * 0.26,
+              rq.z > 21.5 ? 0.32 : 0.22,
+              1.25 + qRand() * 0.55
+            );
+            spawned = true;
+            break;
+          }
+        }
       }
-      if (nextProg >= Q_LEN) {
-        nextProg = nextProg % Q_LEN;
-        // Wrapped off-screen far past south end -> re-enter back of queue as a NEW Raksha with a distinct color & angle!
-        qReleased[i] = false;
-        const nextLiv = pickDistinctRakshaLivery(i, rq.liveryIdx);
-        rq.liveryIdx = nextLiv;
-        rq.setLivery(nextLiv);
-        rq.stopX = 29.32 + qRand() * 0.24; // mount slightly onto the clinic interlock curb edge
-        rq.yawJitter = 0.15 + qRand() * 0.18; // always nose angled casually outward toward the street (never straight formal parking!)
-        rq.targetGap = 3.45 + qRand() * 0.72; // natural wider street-hailing spacing
-        rq.cruiseSpeed = 2.65 + qRand() * 0.78;
+      dustSpawnCd = spawned ? 0.18 + qRand() * 0.14 : 0.24;
+    }
+    for (let di = 0; di < DUST_POOL_SIZE; di++) {
+      const p = dustPool[di];
+      if (!p.active) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.active = false;
+        p.sprite.visible = false;
+        continue;
       }
-      qPositions[i] = nextProg;
-      const zNow = Q_START + nextProg;
-      const movingBlend = Math.min(1, qSpeeds[i] / 1.4);
-      // Waiting Rakshas ride gently up onto the interlock curb edge angled toward the street; driving Rakshas pull smoothly into the lane
-      const driveX = 30.36;
-      const pullOutSwing = qReleased[i] && nextProg > Q_STOP_LINE - 0.6 && nextProg < 49.0 ? 0.12 * movingBlend : 0;
-      const targetX = THREE.MathUtils.lerp(rq.stopX, driveX, movingBlend) + pullOutSwing;
-      // Subtle curb-mount lift + gentle roll away from sidewalk when left wheels rest on the interlock lip (preventing clipping)
-      const onCurbArea = zNow > 0.6 && zNow < 23.4 && !(zNow > 13.8 && zNow < 16.2);
-      const curbMountBlend = onCurbArea ? (1 - movingBlend) * THREE.MathUtils.clamp((29.75 - targetX) / 0.45, 0, 1) : 0;
-      rq.mesh.position.x = targetX;
-      rq.mesh.position.y = 0.02 + curbMountBlend * 0.052;
-      rq.mesh.position.z = zNow;
-      rq.mesh.rotation.y = rq.yawJitter * (1 - movingBlend * 0.92) + pullOutSwing * 0.18;
-      rq.mesh.rotation.z = -0.05 * curbMountBlend;
-      const wSpin = (qSpeeds[i] * dt) / 0.22;
-      for (let wi = 0; wi < rq.wheelPivots.length; wi++) rq.wheelPivots[wi].rotation.x += wSpin;
+      const u = p.age / p.life;
+      p.sprite.position.x += p.vx * dt;
+      p.sprite.position.y += p.vy * dt * (1 - u * 0.55);
+      p.sprite.position.z += p.vz * dt;
+      const sc = p.baseScale * (0.75 + u * 1.45);
+      p.sprite.scale.set(sc, sc * 0.76, 1);
+      const fade = u < 0.22 ? u / 0.22 : (1 - u) / 0.78;
+      p.mat.opacity = fade * p.maxOpacity * (1 - nightBlend * 0.35);
     }
-
-    // Cruising North Street Raksha (Westbound -X), pauses briefly near corner shop `بقالة النيل`
-    const nRakProg = evalPauseGo(timeSec, 28, 60.0, 11.5, 3.8, 4.0);
-    cruisingRakshaNorth.position.x = 40.0 - nRakProg;
-    cruisingRakshaNorth.position.z = -2.65;
-    cruisingRakshaNorth.rotation.y = -Math.PI / 2;
-    for (let wi = 0; wi < cruisingRakshaNorthBuilt.wheelPivots.length; wi++) {
-      cruisingRakshaNorthBuilt.wheelPivots[wi].rotation.x = nRakProg / 0.22;
-    }
-
-    // East outer lane Northbound Hilux & Corolla (strictly half-loop offset so they never collide!)
-    const eCarPeriod = 30.0;
-    const hiluxEProg = evalPauseGo(timeSec, eCarPeriod, 64.0, 7.2, 2.6, 0.0);
-    hiluxEast.position.z = 42.0 - hiluxEProg;
-    hiluxEast.position.x = 32.55;
-    hiluxEast.rotation.y = Math.PI;
-    for (let wi = 0; wi < hiluxEastBuilt.wheelPivots.length; wi++) {
-      hiluxEastBuilt.wheelPivots[wi].rotation.x = hiluxEProg / 0.35;
-    }
-
-    const corollaEProg = evalPauseGo(timeSec, eCarPeriod, 64.0, 7.2, 2.6, eCarPeriod * 0.5);
-    corollaEast.position.z = 42.0 - corollaEProg;
-    corollaEast.position.x = 32.55;
-    corollaEast.rotation.y = Math.PI;
-    for (let wi = 0; wi < corollaEastBuilt.wheelPivots.length; wi++) {
-      corollaEastBuilt.wheelPivots[wi].rotation.x = corollaEProg / 0.29;
-    }
-
-    // South Street Eastbound Hilux Pickup (pauses briefly once per loop, then rolls away!)
-    const sHiluxProg = evalPauseGo(timeSec, 32.0, 62.0, 11.0, 3.0, 7.5);
-    hiluxSouth.position.x = -18.0 + sHiluxProg;
-    hiluxSouth.position.z = 26.55;
-    hiluxSouth.rotation.y = Math.PI / 2;
-    for (let wi = 0; wi < hiluxSouthBuilt.wheelPivots.length; wi++) {
-      hiluxSouthBuilt.wheelPivots[wi].rotation.x = sHiluxProg / 0.35;
-    }
-
-    // North Street Eastbound Corolla Sedan (opposite lane from westbound Raksha!)
-    const nCorProg = evalPauseGo(timeSec, 30.0, 62.0, 9.0, 2.5, 12.0);
-    corollaNorth.position.x = -18.0 + nCorProg;
-    corollaNorth.position.z = -0.88;
-    corollaNorth.rotation.y = Math.PI / 2;
-    for (let wi = 0; wi < corollaNorthBuilt.wheelPivots.length; wi++) {
-      corollaNorthBuilt.wheelPivots[wi].rotation.x = nCorProg / 0.29;
+    // Gentle lazy intersection dust wisps so the dirt-asphalt junction never looks frozen
+    for (let wi = 0; wi < 2; wi++) {
+      const ph = ((timeSec * (0.09 + wi * 0.03) + wi * 0.5) % 1);
+      windWisps[wi].position.set(27.5 + ph * 6.8, 0.18 + Math.sin(ph * Math.PI) * 0.22, 24.4 + wi * 2.3 + Math.sin(timeSec * 0.6 + wi) * 0.45);
+      const ws = 2.6 + ph * 1.6;
+      windWisps[wi].scale.set(ws, ws * 0.48, 1);
+      wispMats[wi].opacity = Math.sin(ph * Math.PI) * (0.18 - wi * 0.03) * (1 - nightBlend * 0.4);
     }
 
     const pulse = Math.sin(timeSec * 5.2);
@@ -5707,7 +8220,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     streetLampGlowMat.emissiveIntensity = 0.14 + nightBlend * 2.1;
     bollardLampMat.emissiveIntensity = 0.25 + nightBlend * 1.95;
     cyanAccentMat.emissiveIntensity = 0.5 + nightBlend * 1.35;
-    totemSignMat.emissiveIntensity = 0.36 + nightBlend * 1.15;
     shopGoodsMat.emissiveIntensity = 0.14 + nightBlend * 0.95;
   };
 

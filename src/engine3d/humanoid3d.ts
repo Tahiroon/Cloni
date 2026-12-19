@@ -733,13 +733,13 @@ function getEnhancedRealisticBodyMaps(
   const albedoTex = new THREE.CanvasTexture(cAlbedo);
   albedoTex.colorSpace = THREE.SRGBColorSpace;
   albedoTex.flipY = flipY;
-  albedoTex.anisotropy = 2;
+  albedoTex.anisotropy = 8;
   albedoTex.needsUpdate = true;
 
   const roughTex = new THREE.CanvasTexture(cRough);
   roughTex.colorSpace = THREE.NoColorSpace;
   roughTex.flipY = flipY;
-  roughTex.anisotropy = 2;
+  roughTex.anisotropy = 8;
   roughTex.needsUpdate = true;
 
   const pair = { albedo: albedoTex, roughness: roughTex };
@@ -839,13 +839,13 @@ function getSudaneseBodyMaps(
   const albedoTex = new THREE.CanvasTexture(cAlbedo);
   albedoTex.colorSpace = THREE.SRGBColorSpace;
   albedoTex.flipY = flipY;
-  albedoTex.anisotropy = 2;
+  albedoTex.anisotropy = 8;
   albedoTex.needsUpdate = true;
 
   const roughTex = new THREE.CanvasTexture(cRough);
   roughTex.colorSpace = THREE.NoColorSpace;
   roughTex.flipY = flipY;
-  roughTex.anisotropy = 2;
+  roughTex.anisotropy = 8;
   roughTex.needsUpdate = true;
 
   const pair = { albedo: albedoTex, roughness: roughTex };
@@ -959,13 +959,13 @@ function getSudaneseHeadMaps(
   const albedoTex = new THREE.CanvasTexture(cAlbedo);
   albedoTex.colorSpace = THREE.SRGBColorSpace;
   albedoTex.flipY = flipY;
-  albedoTex.anisotropy = 2;
+  albedoTex.anisotropy = 8;
   albedoTex.needsUpdate = true;
 
   const roughTex = new THREE.CanvasTexture(cRough);
   roughTex.colorSpace = THREE.NoColorSpace;
   roughTex.flipY = flipY;
-  roughTex.anisotropy = 2;
+  roughTex.anisotropy = 8;
   roughTex.needsUpdate = true;
 
   const pair = { albedo: albedoTex, roughness: roughTex };
@@ -1037,13 +1037,13 @@ function getSudaneseEmamaMaps(
   const albedoTex = new THREE.CanvasTexture(cAlbedo);
   albedoTex.colorSpace = THREE.SRGBColorSpace;
   albedoTex.flipY = flipY;
-  albedoTex.anisotropy = 2;
+  albedoTex.anisotropy = 8;
   albedoTex.needsUpdate = true;
 
   const roughTex = new THREE.CanvasTexture(cRough);
   roughTex.colorSpace = THREE.NoColorSpace;
   roughTex.flipY = flipY;
-  roughTex.anisotropy = 2;
+  roughTex.anisotropy = 8;
   roughTex.needsUpdate = true;
 
   const pair = { albedo: albedoTex, roughness: roughTex };

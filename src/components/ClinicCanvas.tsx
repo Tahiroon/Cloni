@@ -274,19 +274,75 @@ function computeDoorPushTarget(
   return THREE.MathUtils.clamp(best, 0, 1);
 }
 
-const MIN_ZOOM = 0.82;
+const MIN_ZOOM = 0.74;
 const MAX_ZOOM = 2.65;
 const DEFAULT_ZOOM = 1.0;
 const CLINIC_CENTER_X = 13.2;
 const CLINIC_CENTER_Z = 12.8;
-const PAN_MIN_X = 2.2;
-const PAN_MAX_X = 24.4;
-const PAN_MIN_Z = 3.4;
-const PAN_MAX_Z = 21.8;
-const clampPanX = (x: number, _zoom: number): number =>
-  x < PAN_MIN_X ? PAN_MIN_X : x > PAN_MAX_X ? PAN_MAX_X : x;
-const clampPanZ = (z: number, _zoom: number): number =>
-  z < PAN_MIN_Z ? PAN_MIN_Z : z > PAN_MAX_Z ? PAN_MAX_Z : z;
+const CAM_PITCH = 0.6;
+const CAM_FOV_DEG = 30;
+const CAM_FOV_RAD = (CAM_FOV_DEG * Math.PI) / 180;
+const HALF_FOV_TAN = Math.tan(CAM_FOV_RAD * 0.5);
+const getCamBaseDist = (aspect: number): number =>
+  aspect < 0.8 ? 40 : aspect > 1.55 ? 28.5 : 30;
+
+const getGroundEdges = (zoom: number, aspect: number) => {
+  const safeZoom = Math.max(MIN_ZOOM, zoom);
+  const safeAspect = Math.max(0.3, aspect);
+  const dist = getCamBaseDist(safeAspect) / safeZoom;
+  const camY = Math.sin(CAM_PITCH) * dist;
+  const camBack = Math.cos(CAM_PITCH) * dist;
+  const topAngle = Math.max(0.08, CAM_PITCH - CAM_FOV_RAD * 0.5);
+  const botAngle = Math.min(Math.PI * 0.48, CAM_PITCH + CAM_FOV_RAD * 0.5);
+  const edgeTop = camY / Math.tan(topAngle) - camBack;
+  const edgeBot = camBack - camY / Math.tan(botAngle);
+  const halfW = HALF_FOV_TAN * safeAspect * dist;
+  return { edgeTop, edgeBot, halfW };
+};
+
+// Camera-space (u, v) boundary keeping existing W/N/E limits identical while expanding ONLY
+// the Southeast corner (`الناحية الجنوبية الشرقية`) so the SE intersection shows cleanly.
+const clampPanToView = (
+  x: number,
+  z: number,
+  zoom: number,
+  yaw: number,
+  aspect: number
+): { x: number; z: number } => {
+  const refE = getGroundEdges(0.82, aspect);
+  const minE = getGroundEdges(MIN_ZOOM, aspect);
+  const curE = getGroundEdges(zoom, aspect);
+
+  const boundLeftU = Math.max(refE.halfW, 21.5);
+  const boundRightU = Math.max(refE.halfW, 21.5) + 4.4;
+  const boundTop = Math.max(refE.edgeTop, 25.5);
+  const boundBot = Math.max(minE.edgeBot, 27.2);
+
+  const minU = -Math.max(0, boundLeftU - curE.halfW);
+  const maxU = Math.max(0, boundRightU - curE.halfW);
+  const maxV = Math.max(0, boundTop - curE.edgeTop);
+  const minV = -Math.max(0, boundBot - curE.edgeBot);
+
+  const rightX = Math.cos(yaw);
+  const rightZ = -Math.sin(yaw);
+  const fwdX = -Math.sin(yaw);
+  const fwdZ = -Math.cos(yaw);
+
+  const dx = x - CLINIC_CENTER_X;
+  const dz = z - CLINIC_CENTER_Z;
+  const u = dx * rightX + dz * rightZ;
+  const v = dx * fwdX + dz * fwdZ;
+
+  const cu = u < minU ? minU : u > maxU ? maxU : u;
+  const cv = v < minV ? minV : v > maxV ? maxV : v;
+
+  return {
+    x: CLINIC_CENTER_X + rightX * cu + fwdX * cv,
+    z: CLINIC_CENTER_Z + rightZ * cu + fwdZ * cv,
+  };
+};
+const getLiveAspect = (el: HTMLElement | null): number =>
+  el && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : Math.max(0.4, window.innerWidth / Math.max(1, window.innerHeight));
 const snapFine = (v: number): number => Math.round(v * 20) / 20;
 
 export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
@@ -753,13 +809,30 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       placementDraft.catalogItem.isSolarPanel || placementDraft.catalogItem.id === 'solar_panel';
     const dist = Math.hypot(cx - camStateRef.current.targetX, cz - camStateRef.current.targetZ);
     if (isSolar || dist > 8.5) {
-      camStateRef.current.targetX = Math.max(PAN_MIN_X, Math.min(PAN_MAX_X, cx));
-      camStateRef.current.targetZ = Math.max(PAN_MIN_Z, Math.min(PAN_MAX_Z, cz));
+      const clamped = clampPanToView(
+        cx,
+        cz,
+        camStateRef.current.targetZoom,
+        camStateRef.current.targetYaw,
+        getLiveAspect(mountRef.current)
+      );
+      camStateRef.current.targetX = clamped.x;
+      camStateRef.current.targetZ = clamped.z;
     }
   }, [draftIdentityKey]);
 
   useEffect(() => {
-    camStateRef.current.targetYaw = Math.PI / 4 + orbitStep * (Math.PI / 2);
+    const nextYaw = Math.PI / 4 + orbitStep * (Math.PI / 2);
+    camStateRef.current.targetYaw = nextYaw;
+    const clamped = clampPanToView(
+      camStateRef.current.targetX,
+      camStateRef.current.targetZ,
+      camStateRef.current.targetZoom,
+      nextYaw,
+      getLiveAspect(mountRef.current)
+    );
+    camStateRef.current.targetX = clamped.x;
+    camStateRef.current.targetZ = clamped.z;
   }, [orbitStep]);
 
   useEffect(() => {
@@ -1014,10 +1087,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     const getTargetDpr = (w: number, h: number) => {
       if (isSoftwareGl) return 1;
       const rawDpr = window.devicePixelRatio || 1;
-      const area = Math.max(1, w * h);
-      const desktopCap = isLowEndDevice ? 1.25 : area > 1_250_000 ? 1.35 : 1.55;
-      const baseDpr = isMobileGpu ? Math.min(rawDpr, 1.25) : Math.min(rawDpr, desktopCap);
-      const scaled = Math.max(0.88, baseDpr * adaptiveDprScale);
+      const maxCap = 2.0;
+      const baseDpr = Math.min(rawDpr, maxCap);
+      const minFloor = Math.min(baseDpr, isMobileGpu ? 1.25 : 1.35);
+      const scaled = Math.max(minFloor, baseDpr * adaptiveDprScale);
       return Math.min(scaled, maxSurfaceSize / Math.max(1, w, h));
     };
     const dpr = getTargetDpr(initW, initH);
@@ -1025,7 +1098,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.98;
+    renderer.toneMappingExposure = 1.02;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -1036,8 +1109,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.environmentIntensity = 0.66;
-    scene.fog = new THREE.FogExp2(0xe6d2b5, 0.0022);
+    scene.environmentIntensity = 0.46;
+    scene.fog = new THREE.FogExp2(0xe6d2b5, 0.00055);
 
     let isContextLost = gl.isContextLost();
     let envTarget: THREE.WebGLRenderTarget | null = null;
@@ -1056,51 +1129,49 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     };
     rebuildEnvironmentMap();
 
-    // Calibrated Khartoum Golden-Morning Architectural Daylight Rig
-    const hemi = new THREE.HemisphereLight(0xd6e6f5, 0xc2a173, 0.72);
+    // Calibrated Crisp Khartoum Golden-Morning Architectural Daylight Rig
+    const hemi = new THREE.HemisphereLight(0xcce2fa, 0xb89362, 0.46);
     scene.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight(0xfff0d4, 1.72);
+    const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.12);
     sunLight.position.set(28, 29, 17);
     sunLight.target.position.set(13, 0, 12);
     scene.add(sunLight.target);
     if (!isSoftwareGl) {
       const shadowRes = isMobileGpu
-        ? Math.min(768, maxTexSize)
+        ? Math.min(1024, maxTexSize)
         : isLowEndDevice
-          ? Math.min(1024, maxTexSize)
-          : maxTexSize >= 2048
-            ? 1280
-            : Math.min(1024, maxTexSize);
+          ? Math.min(1536, maxTexSize)
+          : Math.min(2048, maxTexSize);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-      sunLight.shadow.radius = 1.6;
+      sunLight.shadow.radius = 1.25;
       sunLight.shadow.camera.near = 6;
-      sunLight.shadow.camera.far = 108;
+      sunLight.shadow.camera.far = 104;
       sunLight.shadow.camera.left = -30;
       sunLight.shadow.camera.right = 30;
       sunLight.shadow.camera.top = 30;
       sunLight.shadow.camera.bottom = -30;
-      sunLight.shadow.bias = -0.00028;
-      sunLight.shadow.normalBias = 0.018;
+      sunLight.shadow.bias = -0.0002;
+      sunLight.shadow.normalBias = 0.022;
     }
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0xb8d6f4, 0.38);
+    const fillLight = new THREE.DirectionalLight(0xb8d6f4, 0.22);
     fillLight.position.set(-16, 14, -12);
     scene.add(fillLight);
 
     // Low-FOV Architectural Perspective Camera (authentic 3D depth without distortion)
-    const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 220);
+    const camera = new THREE.PerspectiveCamera(30, 1, 1.0, 215);
 
     let shadowsDirty = true;
     let lastShadowUpdateMs = -1000;
     let actorsOrEquipMoving = false;
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const effectiveAniso = isMobileGpu ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
+    const effectiveAniso = isMobileGpu ? Math.min(8, maxAniso) : Math.min(16, maxAniso);
     const textures: TextureBundle = createTextureBundle(effectiveAniso, {
-      mobileOptimized: isMobileGpu || isLowEndDevice,
+      mobileOptimized: isMobileGpu && (hwCores <= 4 || devMem <= 4),
     });
     const pbrCharMaps = {
       contactShadowTex: textures.contactShadow,
@@ -2706,7 +2777,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
     // Pre-allocated PointLight Pool (wall-wash & lamp halos illuminate secondary fixtures at 0 shader cost)
     const SMART_LIGHT_POOL_SIZE = isSoftwareGl ? 2 : isMobileGpu ? 2 : 4;
-    const baseShadowIntervalMs = !isMobileGpu && !isLowEndDevice ? 85 : 150;
+    const baseShadowIntervalMs = !isMobileGpu && !isLowEndDevice ? 50 : 95;
     let shadowIntervalMs = baseShadowIntervalMs;
     const smartLightPool: THREE.PointLight[] = [];
     for (let i = 0; i < SMART_LIGHT_POOL_SIZE; i++) {
@@ -2876,9 +2947,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     const _daySun = new THREE.Color(0xfff0d4);
     const _moonSun = new THREE.Color(0xa8c8ff);
     const _duskSun = new THREE.Color(0xffb478);
-    const _dayHemiSky = new THREE.Color(0xd6e6f5);
+    const _dayHemiSky = new THREE.Color(0xcce2fa);
     const _nightHemiSky = new THREE.Color(0x3b63a8);
-    const _dayHemiGround = new THREE.Color(0xc2a173);
+    const _dayHemiGround = new THREE.Color(0xb89362);
     const _nightHemiGround = new THREE.Color(0x1e2c3d);
     const _dayFill = new THREE.Color(0xc8dcf0);
     const _nightFill = new THREE.Color(0x385a94);
@@ -2981,7 +3052,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const duskFactor = Math.sin(nightBlend * Math.PI);
 
         sunLight.color.copy(_daySun).lerp(_moonSun, nightBlend).lerp(_duskSun, duskFactor * 0.42);
-        sunLight.intensity = THREE.MathUtils.lerp(1.72, 0.66, nightBlend);
+        sunLight.intensity = THREE.MathUtils.lerp(2.12, 0.72, nightBlend);
         sunLight.position.set(
           THREE.MathUtils.lerp(28, -22, nightBlend),
           THREE.MathUtils.lerp(29, 26, nightBlend),
@@ -2990,18 +3061,18 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
         hemi.color.copy(_dayHemiSky).lerp(_nightHemiSky, nightBlend);
         hemi.groundColor.copy(_dayHemiGround).lerp(_nightHemiGround, nightBlend);
-        hemi.intensity = THREE.MathUtils.lerp(0.72, 0.52, nightBlend);
+        hemi.intensity = THREE.MathUtils.lerp(0.46, 0.44, nightBlend);
 
         fillLight.color.copy(_dayFill).lerp(_nightFill, nightBlend);
-        fillLight.intensity = 0.38;
+        fillLight.intensity = 0.22;
 
         if (scene.fog instanceof THREE.FogExp2) {
           scene.fog.color.copy(_dayFog).lerp(_nightFog, nightBlend).lerp(_duskHor, duskFactor * 0.35);
-          scene.fog.density = THREE.MathUtils.lerp(0.0022, 0.0042, nightBlend);
+          scene.fog.density = THREE.MathUtils.lerp(0.00055, 0.0022, nightBlend);
         }
 
-        scene.environmentIntensity = THREE.MathUtils.lerp(0.66, 0.30, nightBlend);
-        renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0, 1.08, nightBlend);
+        scene.environmentIntensity = THREE.MathUtils.lerp(0.46, 0.28, nightBlend);
+        renderer.toneMappingExposure = THREE.MathUtils.lerp(1.02, 1.08, nightBlend);
 
         if (worldHandle) {
           worldHandle.skyUniforms.uTopColor.value.copy(_dayTop).lerp(_nightTop, nightBlend);
@@ -3644,11 +3715,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       }
       const cs = camStateRef.current;
       // Tight framing anchored to the clinic and its four corners across phones & widescreen
-      const baseDist = aspect < 0.8 ? 40 : aspect > 1.55 ? 28.5 : 30;
+      const baseDist = getCamBaseDist(aspect);
       const dist = baseDist / cs.curZoom;
-      const pitch = 0.6;
-      const horiz = Math.cos(pitch) * dist;
-      const vert = Math.sin(pitch) * dist;
+      const horiz = Math.cos(CAM_PITCH) * dist;
+      const vert = Math.sin(CAM_PITCH) * dist;
       _fppIsoPos.set(
         cs.curX + Math.sin(cs.curYaw) * horiz,
         vert,
@@ -3660,9 +3730,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       if (b <= 0.001) {
         camera.position.copy(_fppIsoPos);
         camera.lookAt(cs.curX, 0.45, cs.curZ);
-        const targetNear = dist > 48 ? 0.9 : 0.5;
-        if (Math.abs(camera.fov - 30) > 0.02 || Math.abs(camera.near - targetNear) > 0.01) {
-          camera.fov = 30;
+        // Dynamic near plane boosts 24-bit depth buffer precision 4-5x from top-down view (eliminates z-fighting!)
+        const targetNear = dist > 42 ? 2.0 : dist > 26 ? 1.2 : 0.7;
+        if (Math.abs(camera.fov - CAM_FOV_DEG) > 0.02 || Math.abs(camera.near - targetNear) > 0.01) {
+          camera.fov = CAM_FOV_DEG;
           camera.near = targetNear;
           projDirty = true;
         }
@@ -3708,9 +3779,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         camera.position.y += Math.sin(Math.PI * s) * 0.42;
         camera.quaternion.copy(_fppIsoQuat).slerp(_fppCamQuat, s);
 
+        const isoNear = dist > 42 ? 2.0 : dist > 26 ? 1.2 : 0.7;
         const targetFppFov = THREE.MathUtils.lerp(60, 56, fb);
         const nextFov = THREE.MathUtils.lerp(30, targetFppFov, s);
-        const nextNear = THREE.MathUtils.lerp(0.5, 0.08, s);
+        const nextNear = THREE.MathUtils.lerp(isoNear, 0.08, s);
         if (Math.abs(camera.fov - nextFov) > 0.02 || Math.abs(camera.near - nextNear) > 0.002) {
           camera.fov = nextFov;
           camera.near = nextNear;
@@ -7850,7 +7922,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       }
       lastOverlaySig = ovSig;
 
-      const odpr = Math.min(1.25, getTargetDpr(w, h));
+      const odpr = getTargetDpr(w, h);
       const targetOvW = Math.max(1, Math.round(w * odpr));
       const targetOvH = Math.max(1, Math.round(h * odpr));
       if (overlay.width !== targetOvW || overlay.height !== targetOvH) {
@@ -8459,17 +8531,17 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       const dt = Math.min(0.08, Math.max(0.001, rawDt));
       lastMs = nowMs;
 
-      // Adaptive performance governor: gracefully eases DPR & shadow refresh rate under sustained GPU pressure
+      // Adaptive performance governor: only trims DPR mildly under sustained heavy GPU lag (< 26 FPS)
       if (!isSoftwareGl && rawDt > 0.004 && rawDt < 0.15) {
         perfAvgDt = perfAvgDt * 0.92 + rawDt * 0.08;
-        if (nowMs - perfWindowStartMs >= 1600) {
+        if (nowMs - perfWindowStartMs >= 2000) {
           perfWindowStartMs = nowMs;
-          if (perfAvgDt > 0.028 && adaptiveDprScale > 0.85) {
+          if (perfAvgDt > 0.038 && adaptiveDprScale > 0.85) {
             adaptiveDprScale = 0.85;
-            shadowIntervalMs = Math.round(baseShadowIntervalMs * 1.65);
+            shadowIntervalMs = Math.round(baseShadowIntervalMs * 1.45);
             renderer.setPixelRatio(getTargetDpr(containerW, containerH));
             renderer.setSize(containerW, containerH, false);
-          } else if (perfAvgDt < 0.017 && adaptiveDprScale < 1.0) {
+          } else if (perfAvgDt < 0.020 && adaptiveDprScale < 1.0) {
             adaptiveDprScale = 1.0;
             shadowIntervalMs = baseShadowIntervalMs;
             renderer.setPixelRatio(getTargetDpr(containerW, containerH));
@@ -10666,6 +10738,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           shadowsDirty = true;
         }
 
+        const liveAspect = containerW / Math.max(1, containerH);
         const ik = isoKeysRef.current;
         const isoMoveX = (ik.d ? 1 : 0) - (ik.a ? 1 : 0);
         const isoMoveZ = (ik.w ? 1 : 0) - (ik.s ? 1 : 0);
@@ -10678,13 +10751,27 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           const rightX = Math.cos(cs.curYaw);
           const rightZ = -Math.sin(cs.curYaw);
           const keyPanSpeed = ((ik.shift ? 18 : 11.5) * dt) / Math.max(0.66, cs.curZoom);
-          cs.targetX = clampPanX(cs.targetX + (rightX * nx + fwdX * nz) * keyPanSpeed, cs.targetZoom);
-          cs.targetZ = clampPanZ(cs.targetZ + (rightZ * nx + fwdZ * nz) * keyPanSpeed, cs.targetZoom);
+          const clamped = clampPanToView(
+            cs.targetX + (rightX * nx + fwdX * nz) * keyPanSpeed,
+            cs.targetZ + (rightZ * nx + fwdZ * nz) * keyPanSpeed,
+            cs.targetZoom,
+            cs.curYaw,
+            liveAspect
+          );
+          cs.targetX = clamped.x;
+          cs.targetZ = clamped.z;
           cs.panVelX = 0;
           cs.panVelZ = 0;
         } else if (Math.abs(cs.panVelX) > 0.005 || Math.abs(cs.panVelZ) > 0.005) {
-          cs.targetX = clampPanX(cs.targetX + cs.panVelX * dt, cs.targetZoom);
-          cs.targetZ = clampPanZ(cs.targetZ + cs.panVelZ * dt, cs.targetZoom);
+          const clamped = clampPanToView(
+            cs.targetX + cs.panVelX * dt,
+            cs.targetZ + cs.panVelZ * dt,
+            cs.targetZoom,
+            cs.curYaw,
+            liveAspect
+          );
+          cs.targetX = clamped.x;
+          cs.targetZ = clamped.z;
           cs.panVelX = THREE.MathUtils.damp(cs.panVelX, 0, 6.5, dt);
           cs.panVelZ = THREE.MathUtils.damp(cs.panVelZ, 0, 6.5, dt);
         } else {
@@ -10698,15 +10785,18 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             Math.min(MAX_ZOOM, prevZoom * Math.exp(((ik.plus ? 1 : 0) - (ik.minus ? 1 : 0)) * 1.1 * dt))
           );
           cs.targetZoom = nextZoom;
-          if (nextZoom < prevZoom) {
-            cs.targetX = clampPanX(cs.targetX, nextZoom);
-            cs.targetZ = clampPanZ(cs.targetZ, nextZoom);
-          }
         }
-        cs.curX = THREE.MathUtils.damp(cs.curX, cs.targetX, 9.5, dt);
-        cs.curZ = THREE.MathUtils.damp(cs.curZ, cs.targetZ, 9.5, dt);
-        cs.curZoom = THREE.MathUtils.damp(cs.curZoom, cs.targetZoom, 10, dt);
-        cs.curYaw = THREE.MathUtils.damp(cs.curYaw, cs.targetYaw, 8, dt);
+        const tClamped = clampPanToView(cs.targetX, cs.targetZ, cs.targetZoom, cs.curYaw, liveAspect);
+        cs.targetX = tClamped.x;
+        cs.targetZ = tClamped.z;
+        cs.curX = THREE.MathUtils.damp(cs.curX, cs.targetX, 11.5, dt);
+        cs.curZ = THREE.MathUtils.damp(cs.curZ, cs.targetZ, 11.5, dt);
+        cs.curZoom = THREE.MathUtils.damp(cs.curZoom, cs.targetZoom, 14, dt);
+        cs.curYaw = THREE.MathUtils.damp(cs.curYaw, cs.targetYaw, 8.5, dt);
+        // Guarantee damped camera position stays inside the exact same boundary across zoom levels
+        const cClamped = clampPanToView(cs.curX, cs.curZ, cs.curZoom, cs.curYaw, liveAspect);
+        cs.curX = cClamped.x;
+        cs.curZ = cClamped.z;
         updateCameraTransform();
 
         worldLayer.visible = true;
@@ -11022,7 +11112,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         }
 
         if (renderer.shadowMap.enabled) {
-          const isoShadowCadence = effectiveLodZoom < 0.86 ? Math.max(shadowIntervalMs, 110) : shadowIntervalMs;
+          const isoShadowCadence = effectiveLodZoom < 0.82 ? Math.max(shadowIntervalMs, 75) : shadowIntervalMs;
           if (shadowsDirty || (actorsOrEquipMoving && nowMs - lastShadowUpdateMs >= isoShadowCadence)) {
             renderer.shadowMap.needsUpdate = true;
             lastShadowUpdateMs = nowMs;
@@ -11190,7 +11280,16 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
   });
   const longPressTimerRef = useRef<number | null>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchRef = useRef<{ dist: number; startZoom: number } | null>(null);
+  const pinchRef = useRef<{
+    dist: number;
+    startZoom: number;
+    midX: number;
+    midY: number;
+    anchorWorldX: number;
+    anchorWorldZ: number;
+    startCamX: number;
+    startCamZ: number;
+  } | null>(null);
   const panVelocityRef = useRef({ lastX: 0, lastY: 0, lastT: 0, vx: 0, vz: 0 });
   const hoverRafRef = useRef<number | null>(null);
   const pendingHoverRef = useRef<{ x: number; y: number } | null>(null);
@@ -11494,7 +11593,22 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     if (pointersRef.current.size === 2) {
       const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      pinchRef.current = { dist: Math.max(10, dist), startZoom: camStateRef.current.targetZoom };
+      const midX = (pts[0].x + pts[1].x) * 0.5;
+      const midY = (pts[0].y + pts[1].y) * 0.5;
+      const curHooks = sceneHooksRef.current;
+      const midWorld = curHooks
+        ? curHooks.screenToGrid(midX, midY)
+        : { rawX: camStateRef.current.targetX, rawZ: camStateRef.current.targetZ };
+      pinchRef.current = {
+        dist: Math.max(10, dist),
+        startZoom: camStateRef.current.targetZoom,
+        midX,
+        midY,
+        anchorWorldX: midWorld.rawX,
+        anchorWorldZ: midWorld.rawZ,
+        startCamX: camStateRef.current.targetX,
+        startCamZ: camStateRef.current.targetZ,
+      };
       dragRef.current.active = false;
       dragRef.current.draggingDraft = false;
       dragRef.current.pendingDragItem = null;
@@ -11633,15 +11747,39 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     if (pointersRef.current.size === 2 && pinchRef.current) {
       clearLongPress();
       const pts = Array.from(pointersRef.current.values());
+      const pr = pinchRef.current;
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const ratio = dist / pinchRef.current.dist;
+      const midX = (pts[0].x + pts[1].x) * 0.5;
+      const midY = (pts[0].y + pts[1].y) * 0.5;
+      const ratio = dist / pr.dist;
       const nextZoom = Math.max(
         MIN_ZOOM,
-        Math.min(MAX_ZOOM, pinchRef.current.startZoom * ratio)
+        Math.min(MAX_ZOOM, pr.startZoom * ratio)
       );
-      camStateRef.current.targetZoom = nextZoom;
-      camStateRef.current.targetX = clampPanX(camStateRef.current.targetX, nextZoom);
-      camStateRef.current.targetZ = clampPanZ(camStateRef.current.targetZ, nextZoom);
+      const cs = camStateRef.current;
+      const pull = nextZoom > pr.startZoom ? Math.min(0.85, (1 - pr.startZoom / nextZoom) * 0.92) : 0;
+      const curHooks = sceneHooksRef.current;
+      let panDx = 0;
+      let panDz = 0;
+      if (curHooks) {
+        const { right, forward, scale } = curHooks.getPanVectors();
+        const mDx = midX - pr.midX;
+        const mDy = midY - pr.midY;
+        panDx = -mDx * scale * right.x + mDy * scale * 1.72 * forward.x;
+        panDz = -mDx * scale * right.z + mDy * scale * 1.72 * forward.z;
+      }
+      const nextX = pr.startCamX + (pr.anchorWorldX - pr.startCamX) * pull + panDx;
+      const nextZ = pr.startCamZ + (pr.anchorWorldZ - pr.startCamZ) * pull + panDz;
+      const clamped = clampPanToView(
+        nextX,
+        nextZ,
+        nextZoom,
+        cs.curYaw,
+        getLiveAspect(mountRef.current)
+      );
+      cs.targetZoom = nextZoom;
+      cs.targetX = clamped.x;
+      cs.targetZ = clamped.z;
       return;
     }
 
@@ -11758,8 +11896,15 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       const moveX = -dx * scale * right.x + dy * scale * 1.65 * forward.x;
       const moveZ = -dx * scale * right.z + dy * scale * 1.65 * forward.z;
       const zNow = camStateRef.current.targetZoom;
-      camStateRef.current.targetX = clampPanX(dragRef.current.camStartX + moveX, zNow);
-      camStateRef.current.targetZ = clampPanZ(dragRef.current.camStartZ + moveZ, zNow);
+      const clamped = clampPanToView(
+        dragRef.current.camStartX + moveX,
+        dragRef.current.camStartZ + moveZ,
+        zNow,
+        camStateRef.current.curYaw,
+        getLiveAspect(mountRef.current)
+      );
+      camStateRef.current.targetX = clamped.x;
+      camStateRef.current.targetZ = clamped.z;
 
       const now = performance.now();
       const dtPan = (now - panVelocityRef.current.lastT) / 1000;
@@ -11857,17 +12002,26 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     if (firstPersonPatientId) return;
     const cs = camStateRef.current;
     const curZoom = cs.targetZoom;
-    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, curZoom * Math.exp(-e.deltaY * 0.0011)));
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, curZoom * Math.exp(-e.deltaY * 0.00145)));
     if (Math.abs(nextZoom - curZoom) > 1e-4) {
       const hooks = sceneHooksRef.current;
+      const aspect = getLiveAspect(mountRef.current);
       if (hooks && nextZoom > curZoom) {
         const { rawX, rawZ } = hooks.screenToGrid(e.clientX, e.clientY);
-        const pull = (1 - curZoom / nextZoom) * 0.72;
-        cs.targetX = clampPanX(cs.targetX + (rawX - cs.targetX) * pull, nextZoom);
-        cs.targetZ = clampPanZ(cs.targetZ + (rawZ - cs.targetZ) * pull, nextZoom);
+        const pull = (1 - curZoom / nextZoom) * 0.85;
+        const clamped = clampPanToView(
+          cs.targetX + (rawX - cs.targetX) * pull,
+          cs.targetZ + (rawZ - cs.targetZ) * pull,
+          nextZoom,
+          cs.curYaw,
+          aspect
+        );
+        cs.targetX = clamped.x;
+        cs.targetZ = clamped.z;
       } else {
-        cs.targetX = clampPanX(cs.targetX, nextZoom);
-        cs.targetZ = clampPanZ(cs.targetZ, nextZoom);
+        const clamped = clampPanToView(cs.targetX, cs.targetZ, nextZoom, cs.curYaw, aspect);
+        cs.targetX = clamped.x;
+        cs.targetZ = clamped.z;
       }
       cs.targetZoom = nextZoom;
     }
@@ -11997,8 +12151,15 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               const cs = camStateRef.current;
               const nextZoom = Math.max(MIN_ZOOM, cs.targetZoom / 1.18);
               cs.targetZoom = nextZoom;
-              cs.targetX = clampPanX(cs.targetX, nextZoom);
-              cs.targetZ = clampPanZ(cs.targetZ, nextZoom);
+              const clamped = clampPanToView(
+                cs.targetX,
+                cs.targetZ,
+                nextZoom,
+                cs.curYaw,
+                getLiveAspect(mountRef.current)
+              );
+              cs.targetX = clamped.x;
+              cs.targetZ = clamped.z;
             }}
             title={language === 'ar' ? 'تصغير (-)' : 'Zoom Out (-)'}
             aria-label="Zoom Out"

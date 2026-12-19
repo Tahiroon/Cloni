@@ -104,26 +104,13 @@ export interface WorldTreeDef {
  * All positioned clear of the Rear West Solar Zone, Villa, and Entrance path.
  */
 export const WORLD_TREES: WorldTreeDef[] = [
-  // West perimeter (north & south of the clear playable SOLAR_ZONE)
+  // West & far SW outer perimeter only (clinic front & south-front perimeter cleared for store items)
   { id: 'tree_01', x: -1.0, z: 2.2, scale: 1.08, rotY: 0.4, removeCost: 80, species: 'wild_fig' },
   { id: 'tree_02', x: -3.8, z: 3.4, scale: 1.02, rotY: 1.8, removeCost: 70, species: 'acacia' },
   { id: 'tree_03', x: -3.2, z: 21.8, scale: 1.06, rotY: 3.1, removeCost: 80, species: 'acacia' },
   { id: 'tree_04', x: -0.6, z: 22.8, scale: 1.02, rotY: 0.9, removeCost: 75, species: 'wild_fig' },
-  // South sidewalk edge (kept clear of South street z=23.6..27.8)
-  { id: 'tree_05', x: 5.2, z: 22.85, scale: 0.88, rotY: 2.5, removeCost: 70, species: 'acacia' },
-  { id: 'tree_06', x: 11.4, z: 22.85, scale: 0.92, rotY: 4.2, removeCost: 80, species: 'wild_fig' },
-  { id: 'tree_15', x: 17.8, z: 22.85, scale: 0.88, rotY: 1.3, removeCost: 75, species: 'acacia' },
-  { id: 'tree_16', x: 24.4, z: 22.85, scale: 0.9, rotY: 2.2, removeCost: 80, species: 'cypress' },
-  // North sidewalk right behind clinic (kept well clear of North street z=-3.8..0.4 & opposite wall z=-5.02!)
-  { id: 'tree_07', x: 12.8, z: 1.25, scale: 0.9, rotY: 1.2, removeCost: 70, species: 'cypress' },
-  { id: 'tree_08', x: 5.2, z: 1.25, scale: 0.94, rotY: 2.1, removeCost: 85, species: 'acacia' },
-  { id: 'tree_09', x: 19.2, z: 1.25, scale: 0.92, rotY: 5.0, removeCost: 80, species: 'acacia' },
-  { id: 'tree_10', x: 24.8, z: 1.25, scale: 0.86, rotY: 3.6, removeCost: 70, species: 'wild_fig' },
-  // Wide clinic front plaza corners & outer sandy clear margins (zero wall clipping!)
-  { id: 'tree_11', x: 27.2, z: 3.6, scale: 0.86, rotY: 0.6, removeCost: 80, species: 'acacia' },
-  { id: 'tree_12', x: 27.2, z: 21.6, scale: 0.86, rotY: 2.9, removeCost: 85, species: 'wild_fig' },
-  { id: 'tree_13', x: -10.8, z: 28.8, scale: 0.96, rotY: 4.7, removeCost: 80, species: 'acacia' },
-  { id: 'tree_14', x: -14.2, z: 30.8, scale: 0.98, rotY: 1.5, removeCost: 75, species: 'cypress' },
+  { id: 'tree_13', x: -12.1, z: 29.5, scale: 0.96, rotY: 4.7, removeCost: 80, species: 'acacia' },
+  { id: 'tree_14', x: -14.8, z: 31.2, scale: 0.98, rotY: 1.5, removeCost: 75, species: 'cypress' },
 ];
 
 /**

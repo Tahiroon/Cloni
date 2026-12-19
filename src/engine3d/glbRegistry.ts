@@ -249,7 +249,7 @@ function refineGlbAssets(obj: THREE.Object3D) {
           tex.magFilter = THREE.LinearFilter;
           tex.minFilter = THREE.LinearMipmapLinearFilter;
           tex.generateMipmaps = true;
-          tex.anisotropy = Math.min(4, Math.max(1, maxGlbAnisotropy));
+          tex.anisotropy = Math.min(16, Math.max(1, maxGlbAnisotropy));
           tex.needsUpdate = true;
         }
         if ('roughness' in std) {

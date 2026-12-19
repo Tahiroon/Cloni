@@ -661,6 +661,7 @@ export function buildClinicWorld3D(
     pillarLanternMat,
     villaWinMat,
     facadeSignMat: entranceSconceMat,
+    anisotropy: textures.asphalt.anisotropy || 8,
   });
 
   const doors: ClinicDoorHandle[] = [
@@ -681,7 +682,7 @@ export function buildClinicWorld3D(
   // 4. Elevated Architectural Clinic Foundation Podium & Realistic Medical Floors (x: 2..22, z: 2..22)
   const plinth = new THREE.Mesh(
     trackGeom(new THREE.BoxGeometry(20.66, 0.24, 20.66)),
-    trackMat(makeMat({ color: 0x8e99a6, roughness: 0.84 }))
+    trackMat(makeMat({ color: 0x7b7265, roughness: 0.92 }))
   );
   plinth.position.set(12.0, 0.08, 12.0); // extends from y=-0.04 up to y=0.20
   plinth.receiveShadow = true;
@@ -689,11 +690,33 @@ export function buildClinicWorld3D(
 
   const plinthCoping = new THREE.Mesh(
     trackGeom(new THREE.BoxGeometry(20.44, 0.14, 20.44)),
-    trackMat(makeMat({ color: 0xb6c0cc, roughness: 0.72 }))
+    trackMat(makeMat({ color: 0x958b7b, roughness: 0.9 }))
   );
   plinthCoping.position.set(12.0, 0.23, 12.0); // extends up to y=0.30 seamlessly under clinic slab
   plinthCoping.receiveShadow = true;
   root.add(plinthCoping);
+
+  // Subtle street-dust splash band hugging the south clinic exterior base along the unpaved road
+  const southWallDustMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x8a7459,
+      transparent: true,
+      opacity: 0.58,
+      roughness: 0.98,
+      metalness: 0.0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  const southWallDustBand = new THREE.Mesh(
+    trackGeom(new THREE.PlaneGeometry(20.2, 0.42)),
+    southWallDustMat
+  );
+  southWallDustBand.position.set(12.0, 0.5, 22.129);
+  southWallDustBand.receiveShadow = true;
+  root.add(southWallDustBand);
 
   const clinicBuildingGroup = new THREE.Group();
   clinicBuildingGroup.position.y = CLINIC_FLOOR_ELEV;
@@ -701,7 +724,7 @@ export function buildClinicWorld3D(
 
   const slab = new THREE.Mesh(
     trackGeom(new THREE.BoxGeometry(20.28, 0.08, 20.28)),
-    trackMat(makeMat({ color: 0xc8d0da, roughness: 0.72 }))
+    trackMat(makeMat({ color: 0xa89f90, roughness: 0.88 }))
   );
   slab.position.set(12.0, -0.005, 12.0); // top at y=0.035, cleanly beneath tiled floorMesh (0.035..0.085)
   slab.receiveShadow = true;
@@ -1522,7 +1545,7 @@ export function buildClinicWorld3D(
   const leafCardGeom = trackGeom(createNeemBoughGeometry(1.48, 1.28));
   const skirtCardGeom = trackGeom(createNeemSkirtGeometry(1.28, 1.32));
   const crownCoreGeom = trackGeom(new THREE.DodecahedronGeometry(0.45, 0));
-  const soilMoundGeom = trackGeom(new THREE.BoxGeometry(1.06, 0.12, 1.06));
+  const soilMoundGeom = trackGeom(new THREE.CylinderGeometry(0.46, 0.72, 0.08, 12));
 
   interface SpeciesTemplatePart {
     mesh: THREE.Mesh;
@@ -1813,7 +1836,8 @@ export function buildClinicWorld3D(
 
     activeTrees.forEach((tree, idx) => {
       const { x: tx, z: tz, scale: sc, rotY, species } = tree;
-      _tPos.set(tx, 0.014, tz);
+      const groundBaseY = tx < -9.0 || tz > 23.0 ? -0.04 : 0.0;
+      _tPos.set(tx, groundBaseY + 0.02, tz);
       _tEuler.set(-Math.PI / 2, 0, 0);
       _tQuat.setFromEuler(_tEuler);
       const aoR = species === 'cypress' ? 1.55 * sc : species === 'acacia' ? 2.65 * sc : 2.3 * sc;
@@ -1821,7 +1845,7 @@ export function buildClinicWorld3D(
       _tMat4.compose(_tPos, _tQuat, _tScale);
       treeAoInst.setMatrixAt(idx, _tMat4);
 
-      _tPos.set(tx, 0.01, tz);
+      _tPos.set(tx, groundBaseY + 0.02, tz);
       _tEuler.set(0, rotY, 0);
       _tQuat.setFromEuler(_tEuler);
       const soilScale = species === 'cypress' ? 0.85 * sc : 1.05 * sc;
@@ -2839,7 +2863,7 @@ export function createCatalogMesh3D(
       drawLogoPlaque();
       const logoPlaqueTex = new THREE.CanvasTexture(logoPlaqueCanvas);
       logoPlaqueTex.colorSpace = THREE.SRGBColorSpace;
-      logoPlaqueTex.anisotropy = 8;
+      logoPlaqueTex.anisotropy = Math.min(16, Math.max(8, textures.asphalt.anisotropy || 8));
       logoPlaqueTex.needsUpdate = true;
       if (typeof Image !== 'undefined') {
         const brandImg = new Image();
@@ -6414,58 +6438,130 @@ export function createCatalogMesh3D(
     }
 
     case 'therason_sign': {
-      box(0.5, 0.16, 1.84, makeMat({ color: 0xb6afa3, roughness: 0.78 }), 0, 0.08, 0);
-      box(0.4, 0.17, 1.74, makeMat({ color: 0x4b3626, roughness: 0.96 }), 0, 0.09, 0);
-      const petalColors = [0xd9485f, 0xeab338, 0xb07cc6, 0xebe6dc];
-      const leafG = new THREE.ConeGeometry(0.04, 0.14, 4);
-      const petalG = new THREE.SphereGeometry(0.024, 6, 4);
-      const stemG = new THREE.CylinderGeometry(0.007, 0.009, 0.15, 5);
-      for (let i = 0; i < 6; i++) {
-        const fz = -0.68 + i * 0.27;
-        const st = new THREE.Mesh(stemG, leafGreen);
-        st.position.set(0.18, 0.21, fz);
-        inner.add(st);
-        for (let li = 0; li < 3; li++) {
-          const la = (li / 3) * Math.PI * 2 + i;
-          const lf = new THREE.Mesh(leafG, leafGreen);
-          lf.position.set(0.18 + Math.cos(la) * 0.035, 0.17, fz + Math.sin(la) * 0.035);
-          lf.rotation.z = -Math.cos(la) * 0.9;
-          lf.rotation.x = Math.sin(la) * 0.9;
-          lf.scale.set(0.8, 0.9, 0.3);
-          inner.add(lf);
+      // Realistic architectural outdoor clinic billboard matching user reference photo
+      // Aspect ratio strictly matches cropped graphic (968 x 509 = 1.902:1)
+      const panelW = 3.24; // along Z when rotation = 0 (faces +X East street & default camera)
+      const panelH = 1.70;
+      const panelCenterY = 2.86; // bottom edge y=2.01 (clear above walls & Rakshas!), top y=3.71
+      const cabinetD = 0.14;
+      const legOffsetZ = 1.32;
+      const legH = 2.95; // extends solidly behind cabinet panel into concrete piers
+
+      const legBlueMat = makeMat({
+        color: 0x0b43a2,
+        roughness: 0.34,
+        metalness: 0.58,
+        envMapIntensity: 0.85,
+      });
+      const legDarkMat = makeMat({
+        color: 0x082f73,
+        roughness: 0.42,
+        metalness: 0.65,
+      });
+      const frameAlumMat = makeMat({
+        color: 0xcbd2da,
+        roughness: 0.28,
+        metalness: 0.78,
+        envMapIntensity: 0.95,
+      });
+      const concreteFootingMat = makeMat({
+        color: 0x8e8679,
+        roughness: 0.94,
+        metalness: 0.0,
+      });
+      const cabinetBodyMat = makeMat({
+        color: 0x1a3a6c,
+        roughness: 0.46,
+        metalness: 0.45,
+      });
+
+      // Anchored concrete footing piers, bolted steel baseplates & twin tall royal-blue square steel legs
+      for (const lz of [-legOffsetZ, legOffsetZ]) {
+        const pier = box(0.32, 0.14, 0.32, concreteFootingMat, 0, 0.07, lz);
+        pier.receiveShadow = true;
+        box(0.24, 0.025, 0.24, darkSlate, 0, 0.15, lz);
+        for (const bx of [-0.085, 0.085]) {
+          for (const bz of [-0.085, 0.085]) {
+            cyl(0.012, 0.012, 0.032, frameAlumMat, bx, 0.168, lz + bz);
+          }
         }
-        const pMat = makeMat({ color: petalColors[i % petalColors.length], roughness: 0.55 });
-        for (let pi = 0; pi < 5; pi++) {
-          const pa = (pi / 5) * Math.PI * 2;
-          const pet = new THREE.Mesh(petalG, pMat);
-          pet.scale.set(1.2, 0.45, 0.85);
-          pet.position.set(0.18 + Math.cos(pa) * 0.025, 0.29, fz + Math.sin(pa) * 0.025);
-          pet.rotation.y = -pa;
-          inner.add(pet);
-        }
+        // Main royal-blue square hollow-section leg
+        const leg = box(0.125, legH, 0.125, legBlueMat, 0, 0.155 + legH / 2, lz);
+        leg.castShadow = true;
+        // Side flange rib + top steel mounting clamp behind cabinet
+        box(0.14, 0.12, 0.16, legDarkMat, 0, panelCenterY - panelH / 2 + 0.14, lz);
+        box(0.14, 0.12, 0.16, legDarkMat, 0, panelCenterY + panelH / 2 - 0.18, lz);
+        // Subtle welded cap seam near bottom of cabinet
+        box(0.155, 0.04, 0.155, legDarkMat, 0, panelCenterY - panelH / 2 - 0.02, lz);
       }
 
-      box(0.24, 0.96, 1.4, makeMat({ color: 0x1e40af, roughness: 0.35 }), 0, 0.64, 0);
+      // Slim structural horizontal cross-braces tucked neatly between legs inside cabinet depth
+      box(0.075, 0.075, legOffsetZ * 2, legDarkMat, 0, panelCenterY - panelH / 2 + 0.12, 0);
+      box(0.075, 0.075, legOffsetZ * 2, legDarkMat, 0, panelCenterY + panelH / 2 - 0.16, 0);
+
+      // Slim metallic billboard cabinet box housing both graphic faces
+      const cabinet = box(cabinetD, panelH + 0.02, panelW + 0.02, cabinetBodyMat, 0, panelCenterY, 0);
+      cabinet.castShadow = true;
+      cabinet.receiveShadow = true;
+
+      // Crisp anodized brushed-aluminum outer bezel frame molding (matches real signboard rim!)
+      const bezelT = 0.046;
+      const bezelD = cabinetD + 0.036;
+      box(bezelD, bezelT, panelW + bezelT * 2, frameAlumMat, 0, panelCenterY + panelH / 2 + bezelT / 2, 0);
+      box(bezelD, bezelT, panelW + bezelT * 2, frameAlumMat, 0, panelCenterY - panelH / 2 - bezelT / 2, 0);
+      box(bezelD, panelH + bezelT * 2, bezelT, frameAlumMat, 0, panelCenterY, panelW / 2 + bezelT / 2);
+      box(bezelD, panelH + bezelT * 2, bezelT, frameAlumMat, 0, panelCenterY, -panelW / 2 - bezelT / 2);
+
+      // Double-sided high-clarity billboard vinyl face (soft cool-white emissive avoids blowing out text at night)
       const faceMat = makeMat({
         map: textures.therasonMonument,
         emissiveMap: textures.therasonMonument,
-        emissive: 0x3b82f6,
-        emissiveIntensity: 0.35,
-        roughness: 0.25,
+        emissive: 0x6b93c8,
+        emissiveIntensity: 0.1,
+        roughness: 0.34,
+        metalness: 0.04,
       });
-      const faceFront = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.86, 1.3), faceMat);
-      faceFront.position.set(0.13, 0.64, 0);
+      const faceGeom = new THREE.PlaneGeometry(panelW, panelH);
+      // Front face (+X, facing East main road & default camera) — reads cleanly left-to-right!
+      const faceFront = new THREE.Mesh(faceGeom, faceMat);
+      faceFront.rotation.y = Math.PI / 2;
+      faceFront.position.set(cabinetD / 2 + 0.008, panelCenterY, 0);
       faceFront.userData.noCastShadow = true;
-      const faceBack = faceFront.clone();
-      faceBack.position.set(-0.13, 0.64, 0);
+      faceFront.receiveShadow = true;
+      // Back face (-X, facing courtyard / West) — also reads cleanly left-to-right!
+      const faceBack = new THREE.Mesh(faceGeom, faceMat);
+      faceBack.rotation.y = -Math.PI / 2;
+      faceBack.position.set(-(cabinetD / 2 + 0.008), panelCenterY, 0);
       faceBack.userData.noCastShadow = true;
+      faceBack.receiveShadow = true;
       inner.add(faceFront, faceBack);
-      addFloorHalo(2.3, 0x38bdf8, 0.36, 0.35, 0.026, 0);
-      addFloorHalo(2.3, 0x38bdf8, 0.36, -0.35, 0.026, 0);
+
+      // Subtle overhead billboard LED floodlight bars on twin short steel brackets (illuminates sign at night!)
+      const ledBarMat = makeMat({
+        color: 0xf8fafc,
+        emissive: 0xfff5dc,
+        emissiveIntensity: 0.15,
+        roughness: 0.2,
+      });
+      for (const side of [1, -1]) {
+        for (const fz of [-0.95, 0.95]) {
+          // Short projecting steel arm
+          box(0.28, 0.028, 0.028, legDarkMat, side * 0.16, panelCenterY + panelH / 2 + 0.08, fz);
+          // Compact downward-angled LED head
+          const head = box(0.09, 0.036, 0.26, darkSlate, side * 0.29, panelCenterY + panelH / 2 + 0.068, fz);
+          head.rotation.z = side * 0.32;
+          const strip = box(0.065, 0.016, 0.22, ledBarMat, side * 0.29, panelCenterY + panelH / 2 + 0.052, fz);
+          strip.rotation.z = side * 0.32;
+          strip.userData.noCastShadow = true;
+        }
+      }
+
+      addFloorHalo(2.8, 0x93c5fd, 0.22, 0.55, 0.026, 0);
+      addFloorHalo(2.8, 0x93c5fd, 0.22, -0.55, 0.026, 0);
       outer.userData.smartLight = {
         kind: 'sign_lamp',
-        localPos: [0, 0.85, 0],
-        emissiveMats: [faceMat],
+        localPos: [0, panelCenterY + panelH / 2, 0],
+        emissiveMats: [faceMat, ledBarMat],
         haloMats,
         haloMaxOpacities,
       } as SmartLightMeta;

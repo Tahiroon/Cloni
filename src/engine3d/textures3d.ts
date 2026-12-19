@@ -77,6 +77,9 @@ function finalizeTexture(
   tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
   tex.anisotropy = anisotropy;
   tex.needsUpdate = true;
   return tex;
@@ -138,7 +141,7 @@ export function createTextureBundle(
   maxAnisotropy = 4,
   opts?: { catalogOnly?: boolean; mobileOptimized?: boolean }
 ): TextureBundle {
-  const aniso = Math.min(8, Math.max(1, maxAnisotropy));
+  const aniso = Math.min(16, Math.max(1, maxAnisotropy));
   const catalogOnly = Boolean(opts?.catalogOnly);
   const mobileOpt = Boolean(opts?.mobileOptimized);
   let disposed = false;
@@ -1646,22 +1649,59 @@ export function createTextureBundle(
         return tex;
       })();
 
-  // 12. Illuminated blue-glow outdoor monument sign (512x260)
+  // 12. Outdoor clinic roadside billboard texture (power-of-two 1024x512 for optimal trilinear mipmaps from high altitude!)
+  // Future hook: dynamic player clinic name can be composited cleanly onto this canvas in a later phase.
   const therasonMonument = (() => {
-    const [c, ctx] = makeCanvas(512, 260);
-    const grad = ctx.createLinearGradient(0, 0, 512, 260);
-    grad.addColorStop(0, '#1d4ed8');
-    grad.addColorStop(0.5, '#2563eb');
-    grad.addColorStop(1, '#1e40af');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 260);
+    const W = 1024;
+    const H = 512;
+    const [c, ctx] = makeCanvas(W, H);
 
-    ctx.strokeStyle = '#93c5fd';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(10, 10, 492, 240);
+    // Immediate crisp fallback painted synchronously so first frame & store thumbnails are never blank
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#0747a6';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(290, 0);
+    ctx.quadraticCurveTo(254, 176, 116, 212);
+    ctx.quadraticCurveTo(48, 230, 0, 272);
+    ctx.closePath();
+    ctx.fill();
+    drawTherasonMark(ctx, 138, 116, 2.45, '#ffffff', '#16a34a');
+    ctx.fillStyle = '#0747a6';
+    ctx.fillRect(0, H - 70, W, 70);
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(322, 200, W - 360, 4);
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 92px "Cairo", "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#0747a6';
+    ctx.fillText('عيادة ثيراسون', W - 42, 86);
+    ctx.font = '700 44px "Cairo", "Segoe UI", Arial, sans-serif';
+    ctx.fillText('للعلاج الطبيعي والتأهيل', W - 46, 160);
+    ctx.direction = 'ltr';
+    ctx.textAlign = 'left';
+    ctx.font = '700 40px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('0996390283', 174, H - 35);
 
-    drawTherasonMark(ctx, 256, 126, 3.8, '#ffffff', '#4ade80');
-    return track(finalizeTexture(c, aniso, 1, 1, true, true));
+    const tex = track(finalizeTexture(c, aniso, 1, 1, true, true));
+
+    if (!catalogOnly && typeof Image !== 'undefined') {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if (disposed) return;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.clearRect(0, 0, W, H);
+        ctx.drawImage(img, 0, 0, W, H);
+        tex.needsUpdate = true;
+      };
+      img.src = '/assets/therason_billboard_face.webp';
+    }
+    return tex;
   })();
 
   // 12b. Illuminated Main Entrance Facade Sign ("THERASON CLINIC", hi-DPI print)
