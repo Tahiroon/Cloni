@@ -1,5 +1,13 @@
 import React, { useMemo } from 'react';
-import { BellRing, Clock, Stethoscope, UserCheck, Users, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  BellRing,
+  Clock,
+  Stethoscope,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
 import { SPECIALTY_META } from '../data/catalog';
 import { Language, LightingMode, PatientEntity } from '../types/clinic';
 
@@ -32,14 +40,12 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
   freeStationsCount,
   totalStationsCount,
   language,
-  lightingMode = 'day',
   onClose,
   onCallPatient,
   onAssignTreatmentPatient,
   onInspectActivePatient,
 }) => {
   const isAr = language === 'ar';
-  const isNight = lightingMode === 'night';
 
   const { readyQueue, receptionCheckingIn, inTreatmentWing } = useMemo(() => {
     const waiting: PatientEntity[] = [];
@@ -69,8 +75,13 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
       }
     }
 
-    // Prioritize settled waiting patients longest in queue first
-    waiting.sort((a, b) => (b.waitTimer || 0) - (a.waitTimer || 0));
+    // Clinical triage priority: suspected red-flag cases first, then longest waiting
+    waiting.sort((a, b) => {
+      const aUrgent = a.clinicalCase.redFlagsPresent ? 1 : 0;
+      const bUrgent = b.clinicalCase.redFlagsPresent ? 1 : 0;
+      if (aUrgent !== bUrgent) return bUrgent - aUrgent;
+      return (b.waitTimer || 0) - (a.waitTimer || 0);
+    });
 
     return {
       readyQueue: waiting,
@@ -85,7 +96,7 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 bg-slate-950/60 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 bg-[#040f24]/75 pointer-events-auto"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={onClose}
     >
@@ -93,27 +104,19 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
         dir={isAr ? 'rtl' : 'ltr'}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-lg md:max-w-2xl max-h-[82vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden ${
-          isNight
-            ? 'bg-slate-900 border-slate-700 text-slate-100'
-            : 'bg-white border-slate-200 text-slate-900'
-        }`}
+        className="w-full max-w-lg md:max-w-2xl max-h-[84vh] flex flex-col rounded-3xl border-2 border-[#f5c04f]/70 shadow-[0_24px_60px_rgba(2,10,28,0.65)] overflow-hidden bg-[#0d274d] text-white"
       >
         {/* Header */}
-        <div
-          className={`flex items-center justify-between gap-3 px-5 py-4 border-b ${
-            isNight ? 'border-slate-800 bg-slate-950/50' : 'border-slate-100 bg-slate-50/80'
-          }`}
-        >
+        <div className="flex items-center justify-between gap-3 px-5 py-4 bg-gradient-to-r from-[#071833] via-[#103263] to-[#0b4b8a] border-b border-[#f5c04f]/30">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-amber-400/20 border border-amber-300/40 text-amber-300 flex items-center justify-center shrink-0">
               <BellRing className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-black truncate">
-                {isAr ? 'تنظيم انتظار المرضى' : 'Patient Waiting Queue'}
+                {isAr ? 'فرز وانتظار المرضى' : 'Patient Triage & Queue'}
               </h2>
-              <p className={`text-xs mt-0.5 tabular-nums ${isNight ? 'text-slate-400' : 'text-slate-500'}`}>
+              <p className="text-xs mt-0.5 tabular-nums text-sky-200">
                 {isAr
                   ? `في الانتظار: ${readyQueue.length} · الأسرّة الفارغة: ${freeStationsCount} من ${totalStationsCount}`
                   : `Waiting: ${readyQueue.length} · Free Bays: ${freeStationsCount} / ${totalStationsCount}`}
@@ -125,68 +128,51 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={isAr ? 'إغلاق' : 'Close'}
-            className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
-              isNight ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-500 hover:bg-slate-100'
-            }`}
+            className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scroll">
           {/* No free bed helper notice */}
           {!hasFreeBed && readyQueue.length > 0 && (
-            <div
-              className={`rounded-2xl px-3.5 py-2.5 text-xs font-semibold border ${
-                isNight
-                  ? 'bg-amber-950/40 border-amber-500/30 text-amber-200'
-                  : 'bg-amber-50 border-amber-200 text-amber-800'
-              }`}
-            >
+            <div className="rounded-2xl px-3.5 py-2.5 text-xs font-bold border border-amber-400/45 bg-amber-950/55 text-amber-100">
               {isAr
-                ? 'جميع الأسرّة ممتلئة حالياً. لن يمكنك استدعاء مريض جديد حتى ينهي المرضى الحاليون جلساتهم.'
-                : 'All treatment beds are currently occupied. You cannot call a new patient until current patients finish their sessions.'}
+                ? 'جميع الأسرّة ممتلئة حالياً. أنهِ جلسة مريض حالي لاستدعاء التالي.'
+                : 'All treatment beds are currently occupied. Finish an active session to call the next patient.'}
             </div>
           )}
 
           {/* Waiting Patients Ready to Call */}
           <section>
             <div className="flex items-center justify-between mb-2.5">
-              <h3
-                className={`text-xs font-extrabold uppercase tracking-wide flex items-center gap-1.5 ${
-                  isNight ? 'text-slate-300' : 'text-slate-600'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5 text-sky-500" />
-                <span>{isAr ? 'المرضى المنتظرون للاستدعاء' : 'Ready for Call-In'}</span>
+              <h3 className="text-xs font-black tracking-wide flex items-center gap-1.5 text-sky-200">
+                <Users className="w-4 h-4 text-amber-300" />
+                <span>{isAr ? 'المرضى المنتظرون (الأولوية للحالات العاجلة)' : 'Ready for Call-In (Urgent First)'}</span>
               </h3>
-              <span className={`text-xs font-bold tabular-nums ${isNight ? 'text-slate-400' : 'text-slate-500'}`}>
+              <span className="text-xs font-black tabular-nums text-sky-200">
                 {readyQueue.length}
               </span>
             </div>
 
             {readyQueue.length === 0 ? (
-              <div
-                className={`rounded-2xl border border-dashed px-4 py-6 text-center text-xs ${
-                  isNight
-                    ? 'border-slate-800 text-slate-400 bg-slate-950/30'
-                    : 'border-slate-200 text-slate-500 bg-slate-50/70'
-                }`}
-              >
+              <div className="rounded-2xl border border-dashed border-white/20 px-4 py-6 text-center text-xs text-sky-100/75 bg-[#081b38]/65">
                 {receptionCheckingIn.length > 0
                   ? isAr
-                    ? 'لا يوجد مرضى جاهزون بالانتظار بعد — جاري استقبال المريض وتجهيز ملفه في الاستقبال.'
-                    : 'No seated waiting patients yet — reception is preparing incoming patient files.'
+                    ? 'جاري استقبال المريض وتجهيز ملفه في مكتب الاستقبال.'
+                    : 'Reception is currently preparing incoming patient files.'
                   : isAr
-                    ? 'قاعة الانتظار فارغة حالياً. سيصل مرضى جدد إلى الاستقبال تلقائياً.'
-                    : 'Waiting lounge is currently clear. New patients will arrive at reception shortly.'}
+                    ? 'قاعة الانتظار فارغة حالياً. سيصل مرضى جدد قريباً.'
+                    : 'Waiting lounge is currently clear. New patients will arrive shortly.'}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {readyQueue.map((p, idx) => {
                   const c = p.clinicalCase;
                   const specMeta = SPECIALTY_META[c.specialty];
+                  const hasRedFlag = Boolean(c.redFlagsPresent);
                   const seatStatus =
                     p.state === 'drinking_water' || p.state === 'walking_to_water'
                       ? isAr
@@ -198,54 +184,52 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
                           : 'Heading to lounge'
                         : p.isSeatedWait === false
                           ? isAr
-                            ? 'واقف في الاستقبال'
+                            ? 'واقف بالاستقبال'
                             : 'Standing in reception'
                           : isAr
-                            ? 'جالس في كرسي الانتظار'
-                            : 'Seated in waiting chair';
+                            ? 'جالس بالانتظار'
+                            : 'Seated in lounge';
 
                   const waitStr = formatWaitSeconds(p.waitTimer || 0, isAr);
 
                   return (
                     <div
                       key={p.id}
-                      className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 transition-colors ${
-                        isNight
-                          ? 'bg-slate-950/70 border-slate-800'
-                          : 'bg-slate-50/75 border-slate-200'
+                      className={`rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                        hasRedFlag
+                          ? 'bg-[#2a1523] border-rose-400/70'
+                          : 'bg-[#081b38]/90 border-white/12'
                       }`}
                     >
-                      <div className="flex items-start gap-3 min-w-0">
+                      <div className="flex items-start gap-2.5 min-w-0">
                         <div
                           className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black tabular-nums shrink-0 mt-0.5 ${
-                            idx === 0
-                              ? 'bg-sky-600 text-white'
-                              : isNight
-                                ? 'bg-slate-800 text-slate-300'
-                                : 'bg-slate-200/80 text-slate-700'
+                            hasRedFlag
+                              ? 'bg-rose-500 text-white'
+                              : idx === 0
+                                ? 'bg-amber-400 text-slate-950'
+                                : 'bg-white/15 text-sky-100'
                           }`}
                         >
-                          {idx + 1}
+                          {hasRedFlag ? <AlertTriangle className="w-4 h-4" /> : idx + 1}
                         </div>
 
                         <div className="min-w-0">
-                          <div className="text-sm font-black truncate">
+                          <div className="text-sm font-black truncate text-white">
                             {isAr ? c.patientNameAr : c.patientNameEn}
                           </div>
-                          <div
-                            className={`text-xs mt-0.5 truncate ${
-                              isNight ? 'text-slate-300' : 'text-slate-600'
-                            }`}
-                          >
+                          <div className="text-xs mt-0.5 truncate text-sky-200">
                             {c.age} {isAr ? 'سنة' : 'y'} ·{' '}
                             {isAr ? specMeta?.nameAr || c.specialty : specMeta?.nameEn || c.specialty}
                           </div>
-                          <div
-                            className={`text-[11px] mt-1 flex items-center gap-1.5 flex-wrap tabular-nums ${
-                              isNight ? 'text-slate-400' : 'text-slate-500'
-                            }`}
-                          >
-                            <Clock className="w-3 h-3 shrink-0 text-sky-500" />
+                          {hasRedFlag && (
+                            <div className="text-[11px] mt-1 font-black text-rose-200 flex items-center gap-1">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                              <span>{isAr ? 'فرز عاجل: يُنصح بالفحص أولاً' : 'Urgent Triage: Assess first'}</span>
+                            </div>
+                          )}
+                          <div className="text-[11px] mt-1 flex items-center gap-1.5 flex-wrap tabular-nums text-sky-100/70">
+                            <Clock className="w-3 h-3 shrink-0 text-sky-300" />
                             <span>{seatStatus}</span>
                             <span aria-hidden="true">·</span>
                             <span>{isAr ? `انتظار ${waitStr}` : `Waited ${waitStr}`}</span>
@@ -257,12 +241,12 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
                         type="button"
                         disabled={!hasFreeBed}
                         onClick={() => onCallPatient(p.id)}
-                        className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all active:scale-95 ${
+                        className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all active:scale-95 ${
                           hasFreeBed
-                            ? 'bg-sky-600 hover:bg-sky-500 text-white shadow cursor-pointer'
-                            : isNight
-                              ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                              : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                            ? hasRedFlag
+                              ? 'bg-rose-500 hover:bg-rose-400 text-white shadow cursor-pointer'
+                              : 'game-btn-gold text-slate-950 border border-amber-200 shadow cursor-pointer'
+                            : 'bg-slate-800 text-slate-400 cursor-not-allowed'
                         }`}
                       >
                         <BellRing className="w-3.5 h-3.5 shrink-0" />
@@ -278,12 +262,8 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
           {/* Reception Check-In In Progress */}
           {receptionCheckingIn.length > 0 && (
             <section>
-              <h3
-                className={`text-xs font-extrabold uppercase tracking-wide mb-2 flex items-center gap-1.5 ${
-                  isNight ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                <UserCheck className="w-3.5 h-3.5 text-teal-500" />
+              <h3 className="text-xs font-black tracking-wide mb-2 flex items-center gap-1.5 text-sky-200">
+                <UserCheck className="w-4 h-4 text-teal-300" />
                 <span>{isAr ? 'في مكتب الاستقبال (تجهيز الملف)' : 'At Reception Desk (File Check-In)'}</span>
               </h3>
               <div className="space-y-2">
@@ -292,17 +272,13 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
                   return (
                     <div
                       key={p.id}
-                      className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
-                        isNight
-                          ? 'bg-slate-950/40 border-slate-800/80 text-slate-300'
-                          : 'bg-white border-slate-200/80 text-slate-700'
-                      }`}
+                      className="rounded-2xl border border-white/12 px-3.5 py-2.5 flex items-center justify-between gap-3 bg-[#081b38]/75"
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">
+                        <div className="text-xs font-black truncate text-white">
                           {isAr ? c.patientNameAr : c.patientNameEn}
                         </div>
-                        <div className={`text-[11px] truncate ${isNight ? 'text-slate-400' : 'text-slate-500'}`}>
+                        <div className="text-[11px] truncate text-sky-100/70">
                           {p.state === 'arriving'
                             ? isAr
                               ? 'قادم إلى مكتب الاستقبال'
@@ -312,11 +288,7 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
                               : 'Receptionist is retrieving chart'}
                         </div>
                       </div>
-                      <span
-                        className={`text-[11px] font-bold shrink-0 ${
-                          isNight ? 'text-teal-400' : 'text-teal-700'
-                        }`}
-                      >
+                      <span className="text-[11px] font-black shrink-0 text-teal-300">
                         {isAr ? 'تسجيل' : 'Check-in'}
                       </span>
                     </div>
@@ -329,12 +301,8 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
           {/* Patients Currently in Treatment Rooms */}
           {inTreatmentWing.length > 0 && (
             <section>
-              <h3
-                className={`text-xs font-extrabold uppercase tracking-wide mb-2 flex items-center gap-1.5 ${
-                  isNight ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                <Stethoscope className="w-3.5 h-3.5 text-emerald-500" />
+              <h3 className="text-xs font-black tracking-wide mb-2 flex items-center gap-1.5 text-sky-200">
+                <Stethoscope className="w-4 h-4 text-emerald-300" />
                 <span>{isAr ? 'داخل قسم العلاج' : 'Inside Treatment Rooms'}</span>
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -350,11 +318,11 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
                       : p.state === 'waiting_in_treatment'
                         ? p.isSeatedWait !== false
                           ? isAr
-                            ? 'جالس في صالة العلاج — اختر له السرير أو الجهاز'
-                            : 'Seated in hall — pick bed or device'
+                            ? 'جالس بالصالة — اختر السرير أو الجهاز'
+                            : 'Seated — pick bed or device'
                           : isAr
-                            ? 'واقف في صالة العلاج — اختر له السرير أو الجهاز'
-                            : 'Standing in hall — pick bed or device'
+                            ? 'واقف بالصالة — اختر السرير أو الجهاز'
+                            : 'Standing — pick bed or device'
                         : p.state === 'walking_to_station'
                           ? isAr
                             ? 'متجه إلى الجهاز المحدد'
@@ -371,17 +339,13 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
                   return (
                     <div
                       key={p.id}
-                      className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
-                        isNight
-                          ? 'bg-slate-950/40 border-slate-800/80 text-slate-300'
-                          : 'bg-white border-slate-200/80 text-slate-700'
-                      }`}
+                      className="rounded-2xl border border-white/12 px-3.5 py-2.5 flex items-center justify-between gap-3 bg-[#081b38]/80"
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">
+                        <div className="text-xs font-black truncate text-white">
                           {isAr ? c.patientNameAr : c.patientNameEn}
                         </div>
-                        <div className={`text-[11px] truncate ${isNight ? 'text-slate-400' : 'text-slate-500'}`}>
+                        <div className="text-[11px] truncate text-sky-100/75">
                           {statusLabel}
                         </div>
                       </div>
@@ -389,7 +353,7 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
                         <button
                           type="button"
                           onClick={() => onAssignTreatmentPatient(p.id)}
-                          className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black shrink-0 cursor-pointer active:scale-95"
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-black shrink-0 cursor-pointer active:scale-95"
                         >
                           {isAr ? 'اختر الجهاز' : 'Pick Station'}
                         </button>
@@ -401,7 +365,7 @@ export const WaitingQueueModal: React.FC<WaitingQueueModalProps> = ({
                             onClose();
                             onInspectActivePatient(p.id);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black shrink-0 cursor-pointer active:scale-95"
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-black shrink-0 cursor-pointer active:scale-95"
                         >
                           {isAr ? 'ابدأ الجلسة' : 'Start Session'}
                         </button>

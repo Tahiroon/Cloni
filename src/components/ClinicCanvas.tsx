@@ -169,6 +169,7 @@ interface ClinicCanvasProps {
   firstPersonPatientId?: string | null;
   fppPosture?: FppPatientPosture;
   fppRecenterNonce?: number;
+  recenterNonce?: number;
   fppMoveInputRef?: React.MutableRefObject<{ x: number; y: number }>;
   fppActiveDevice?: FppActiveDeviceState | null;
   fppCommandRef?: React.MutableRefObject<FppDeviceCommandApi | null>;
@@ -273,27 +274,19 @@ function computeDoorPushTarget(
   return THREE.MathUtils.clamp(best, 0, 1);
 }
 
-const MIN_ZOOM = 0.66;
-const MAX_ZOOM = 2.95;
-const DEFAULT_ZOOM = 1.12;
+const MIN_ZOOM = 0.82;
+const MAX_ZOOM = 2.65;
+const DEFAULT_ZOOM = 1.0;
 const CLINIC_CENTER_X = 13.2;
 const CLINIC_CENTER_Z = 12.8;
-const PAN_MIN_X = 1.5;
-const PAN_MAX_X = 21.5;
-const PAN_MIN_Z = 4.0;
-const PAN_MAX_Z = 19.5;
-const clampPanX = (x: number, zoom: number): number => {
-  const shrink = zoom >= 1 ? 0 : Math.min(0.62, ((1 - zoom) / (1 - MIN_ZOOM)) * 0.62);
-  const minX = PAN_MIN_X + (CLINIC_CENTER_X - PAN_MIN_X) * shrink;
-  const maxX = PAN_MAX_X - (PAN_MAX_X - CLINIC_CENTER_X) * shrink;
-  return x < minX ? minX : x > maxX ? maxX : x;
-};
-const clampPanZ = (z: number, zoom: number): number => {
-  const shrink = zoom >= 1 ? 0 : Math.min(0.62, ((1 - zoom) / (1 - MIN_ZOOM)) * 0.62);
-  const minZ = PAN_MIN_Z + (CLINIC_CENTER_Z - PAN_MIN_Z) * shrink;
-  const maxZ = PAN_MAX_Z - (PAN_MAX_Z - CLINIC_CENTER_Z) * shrink;
-  return z < minZ ? minZ : z > maxZ ? maxZ : z;
-};
+const PAN_MIN_X = 2.2;
+const PAN_MAX_X = 24.4;
+const PAN_MIN_Z = 3.4;
+const PAN_MAX_Z = 21.8;
+const clampPanX = (x: number, _zoom: number): number =>
+  x < PAN_MIN_X ? PAN_MIN_X : x > PAN_MAX_X ? PAN_MAX_X : x;
+const clampPanZ = (z: number, _zoom: number): number =>
+  z < PAN_MIN_Z ? PAN_MIN_Z : z > PAN_MAX_Z ? PAN_MAX_Z : z;
 const snapFine = (v: number): number => Math.round(v * 20) / 20;
 
 export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
@@ -314,6 +307,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
   firstPersonPatientId = null,
   fppPosture,
   fppRecenterNonce = 0,
+  recenterNonce = 0,
   fppMoveInputRef,
   fppActiveDevice = null,
   fppCommandRef,
@@ -781,6 +775,16 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
   }, [fppRecenterNonce, firstPersonPatientId]);
 
   useEffect(() => {
+    if (!recenterNonce) return;
+    camStateRef.current.panVelX = 0;
+    camStateRef.current.panVelZ = 0;
+    camStateRef.current.targetX = CLINIC_CENTER_X;
+    camStateRef.current.targetZ = CLINIC_CENTER_Z;
+    camStateRef.current.targetZoom = DEFAULT_ZOOM;
+    camStateRef.current.targetYaw = Math.PI / 4 + orbitStep * (Math.PI / 2);
+  }, [recenterNonce, orbitStep]);
+
+  useEffect(() => {
     fppKeysRef.current = { w: false, a: false, s: false, d: false, shift: false };
     if (!firstPersonPatientId) return;
     const updateKey = (e: KeyboardEvent, down: boolean) => {
@@ -1011,9 +1015,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       if (isSoftwareGl) return 1;
       const rawDpr = window.devicePixelRatio || 1;
       const area = Math.max(1, w * h);
-      const desktopCap = isLowEndDevice ? 1.15 : area > 1_250_000 ? 1.2 : 1.35;
-      const baseDpr = isMobileGpu ? Math.min(rawDpr, 1.05) : Math.min(rawDpr, desktopCap);
-      const scaled = Math.max(0.82, baseDpr * adaptiveDprScale);
+      const desktopCap = isLowEndDevice ? 1.25 : area > 1_250_000 ? 1.35 : 1.55;
+      const baseDpr = isMobileGpu ? Math.min(rawDpr, 1.25) : Math.min(rawDpr, desktopCap);
+      const scaled = Math.max(0.88, baseDpr * adaptiveDprScale);
       return Math.min(scaled, maxSurfaceSize / Math.max(1, w, h));
     };
     const dpr = getTargetDpr(initW, initH);
@@ -1032,7 +1036,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.environmentIntensity = 0.62;
+    scene.environmentIntensity = 0.66;
+    scene.fog = new THREE.FogExp2(0xe6d2b5, 0.0022);
 
     let isContextLost = gl.isContextLost();
     let envTarget: THREE.WebGLRenderTarget | null = null;
@@ -1051,12 +1056,12 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     };
     rebuildEnvironmentMap();
 
-    // Calibrated Architectural Daylight Rig (crisp shadows, warm-cool fill & natural contrast)
-    const hemi = new THREE.HemisphereLight(0xcbe2f6, 0x566440, 0.66);
+    // Calibrated Khartoum Golden-Morning Architectural Daylight Rig
+    const hemi = new THREE.HemisphereLight(0xd6e6f5, 0xc2a173, 0.72);
     scene.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight(0xfff3e2, 1.58);
-    sunLight.position.set(25, 32, 18);
+    const sunLight = new THREE.DirectionalLight(0xfff0d4, 1.72);
+    sunLight.position.set(28, 29, 17);
     sunLight.target.position.set(13, 0, 12);
     scene.add(sunLight.target);
     if (!isSoftwareGl) {
@@ -1071,11 +1076,11 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       sunLight.shadow.mapSize.set(shadowRes, shadowRes);
       sunLight.shadow.radius = 1.6;
       sunLight.shadow.camera.near = 6;
-      sunLight.shadow.camera.far = 90;
-      sunLight.shadow.camera.left = -18;
-      sunLight.shadow.camera.right = 18;
-      sunLight.shadow.camera.top = 18;
-      sunLight.shadow.camera.bottom = -18;
+      sunLight.shadow.camera.far = 108;
+      sunLight.shadow.camera.left = -30;
+      sunLight.shadow.camera.right = 30;
+      sunLight.shadow.camera.top = 30;
+      sunLight.shadow.camera.bottom = -30;
       sunLight.shadow.bias = -0.00028;
       sunLight.shadow.normalBias = 0.018;
     }
@@ -1093,7 +1098,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     let actorsOrEquipMoving = false;
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const effectiveAniso = isMobileGpu ? Math.min(2, maxAniso) : Math.min(4, maxAniso);
+    const effectiveAniso = isMobileGpu ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
     const textures: TextureBundle = createTextureBundle(effectiveAniso, {
       mobileOptimized: isMobileGpu || isLowEndDevice,
     });
@@ -2863,20 +2868,22 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     let cachedNightCamX = -999;
     let cachedNightCamZ = -999;
     let cachedNightCounts = -1;
-    const _dayTop = new THREE.Color(0x4b7cb3);
+    const _dayTop = new THREE.Color(0x4e8ed4);
     const _nightTop = new THREE.Color(0x0c1b3a);
-    const _dayHor = new THREE.Color(0xd2e0ec);
-    const _nightHor = new THREE.Color(0x1a325c);
-    const _duskHor = new THREE.Color(0xe8a882);
-    const _daySun = new THREE.Color(0xfff1dc);
+    const _dayHor = new THREE.Color(0xe9d3b4);
+    const _nightHor = new THREE.Color(0x16294a);
+    const _duskHor = new THREE.Color(0xe8a16f);
+    const _daySun = new THREE.Color(0xfff0d4);
     const _moonSun = new THREE.Color(0xa8c8ff);
     const _duskSun = new THREE.Color(0xffb478);
-    const _dayHemiSky = new THREE.Color(0xc6dcf0);
+    const _dayHemiSky = new THREE.Color(0xd6e6f5);
     const _nightHemiSky = new THREE.Color(0x3b63a8);
-    const _dayHemiGround = new THREE.Color(0x4b5c34);
+    const _dayHemiGround = new THREE.Color(0xc2a173);
     const _nightHemiGround = new THREE.Color(0x1e2c3d);
-    const _dayFill = new THREE.Color(0xb8d4f2);
+    const _dayFill = new THREE.Color(0xc8dcf0);
     const _nightFill = new THREE.Color(0x385a94);
+    const _dayFog = new THREE.Color(0xe6d2b5);
+    const _nightFog = new THREE.Color(0x16294a);
     const _lightWorldPos = new THREE.Vector3();
     const _tmpLightColor = new THREE.Color();
 
@@ -2974,22 +2981,27 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const duskFactor = Math.sin(nightBlend * Math.PI);
 
         sunLight.color.copy(_daySun).lerp(_moonSun, nightBlend).lerp(_duskSun, duskFactor * 0.42);
-        sunLight.intensity = THREE.MathUtils.lerp(1.58, 0.66, nightBlend);
+        sunLight.intensity = THREE.MathUtils.lerp(1.72, 0.66, nightBlend);
         sunLight.position.set(
-          THREE.MathUtils.lerp(25, -22, nightBlend),
-          THREE.MathUtils.lerp(32, 26, nightBlend),
-          THREE.MathUtils.lerp(18, -18, nightBlend)
+          THREE.MathUtils.lerp(28, -22, nightBlend),
+          THREE.MathUtils.lerp(29, 26, nightBlend),
+          THREE.MathUtils.lerp(17, -18, nightBlend)
         );
 
         hemi.color.copy(_dayHemiSky).lerp(_nightHemiSky, nightBlend);
         hemi.groundColor.copy(_dayHemiGround).lerp(_nightHemiGround, nightBlend);
-        hemi.intensity = THREE.MathUtils.lerp(0.66, 0.52, nightBlend);
+        hemi.intensity = THREE.MathUtils.lerp(0.72, 0.52, nightBlend);
 
         fillLight.color.copy(_dayFill).lerp(_nightFill, nightBlend);
         fillLight.intensity = 0.38;
 
-        scene.environmentIntensity = THREE.MathUtils.lerp(0.62, 0.30, nightBlend);
-        renderer.toneMappingExposure = THREE.MathUtils.lerp(0.98, 1.08, nightBlend);
+        if (scene.fog instanceof THREE.FogExp2) {
+          scene.fog.color.copy(_dayFog).lerp(_nightFog, nightBlend).lerp(_duskHor, duskFactor * 0.35);
+          scene.fog.density = THREE.MathUtils.lerp(0.0022, 0.0042, nightBlend);
+        }
+
+        scene.environmentIntensity = THREE.MathUtils.lerp(0.66, 0.30, nightBlend);
+        renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0, 1.08, nightBlend);
 
         if (worldHandle) {
           worldHandle.skyUniforms.uTopColor.value.copy(_dayTop).lerp(_nightTop, nightBlend);
@@ -3631,8 +3643,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         projDirty = true;
       }
       const cs = camStateRef.current;
-      // Tighter architectural framing on phones, expansive panoramic framing on widescreen desktop/laptop
-      const baseDist = aspect < 0.8 ? 41 : aspect > 1.55 ? 28.5 : 30;
+      // Tight framing anchored to the clinic and its four corners across phones & widescreen
+      const baseDist = aspect < 0.8 ? 40 : aspect > 1.55 ? 28.5 : 30;
       const dist = baseDist / cs.curZoom;
       const pitch = 0.6;
       const horiz = Math.cos(pitch) * dist;
@@ -3648,7 +3660,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       if (b <= 0.001) {
         camera.position.copy(_fppIsoPos);
         camera.lookAt(cs.curX, 0.45, cs.curZ);
-        const targetNear = dist > 44 ? 0.85 : 0.5;
+        const targetNear = dist > 48 ? 0.9 : 0.5;
         if (Math.abs(camera.fov - 30) > 0.02 || Math.abs(camera.near - targetNear) > 0.01) {
           camera.fov = 30;
           camera.near = targetNear;
@@ -8030,31 +8042,87 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         ctx.restore();
       }
 
-      // 1. Fixed Compact Locked Wing Badges (small, crisp, constant screen-space dimensions)
+      // 1. Locked Wing Badges (royal-navy & warm-gold game plaque matching reference art)
       for (const room of curRooms) {
         if (room.unlocked) continue;
         const cx = (room.minX + room.maxX + 1) / 2;
         const cz = (room.minY + room.maxY + 1) / 2;
-        const sp = projectToScreen(cx, 1.85 + CLINIC_FLOOR_ELEV, cz);
+        const sp = projectToScreen(cx, 1.9 + CLINIC_FLOOR_ELEV, cz);
+        const bw = 104;
+        const bh = 44;
+        const bx = sp.x - bw / 2;
+        const by = sp.y - bh / 2;
 
         ctx.save();
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 1.4;
+        // Grounded soft drop shadow
+        ctx.shadowColor = 'rgba(4, 18, 42, 0.48)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 4;
+
+        // Deep royal-navy gradient plaque
+        const bgGrad = ctx.createLinearGradient(bx, by, bx, by + bh);
+        bgGrad.addColorStop(0, 'rgba(13, 39, 77, 0.96)');
+        bgGrad.addColorStop(1, 'rgba(8, 22, 48, 0.96)');
+        ctx.fillStyle = bgGrad;
+        ctx.strokeStyle = '#f5c04f';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.roundRect(sp.x - 36, sp.y - 14, 72, 28, 8);
+        ctx.roundRect(bx, by, bw, bh, 12);
         ctx.fill();
+        ctx.shadowColor = 'transparent';
         ctx.stroke();
 
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
+        // Subtle inner highlight bevel
+        ctx.strokeStyle = 'rgba(255, 244, 214, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx + 2.5, by + 2.5, bw - 5, bh - 5, 9.5);
+        ctx.stroke();
+
+        // Drawn golden coin emblem (left side of top row)
+        const coinX = sp.x - 28;
+        const coinY = sp.y - 8;
+        const coinGrad = ctx.createRadialGradient(coinX - 2, coinY - 2, 1, coinX, coinY, 8.5);
+        coinGrad.addColorStop(0, '#fff0a6');
+        coinGrad.addColorStop(0.55, '#f5b82e');
+        coinGrad.addColorStop(1, '#c47d0e');
+        ctx.fillStyle = coinGrad;
+        ctx.beginPath();
+        ctx.arc(coinX, coinY, 8.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff6cf';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.fillStyle = '#7c4a03';
+        ctx.font = '800 8px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`🔒 ${room.unlockCost}`, sp.x, sp.y - 4.5);
+        ctx.fillText('$', coinX, coinY + 0.5);
 
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '700 8.5px "Cairo", sans-serif';
-        ctx.fillText(lang === 'ar' ? 'اضغط للفتح' : 'Tap to Open', sp.x, sp.y + 6.5);
+        // Cost number (bold tabular)
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 14px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${room.unlockCost}`, sp.x + 2, sp.y - 7.5);
+
+        // Crisp drawn padlock glyph (right side of top row)
+        const lx = sp.x + 31;
+        const ly = sp.y - 8.5;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(lx, ly - 2.5, 3.2, Math.PI, 0, false);
+        ctx.stroke();
+        ctx.fillStyle = '#f1f5f9';
+        ctx.beginPath();
+        ctx.roundRect(lx - 4.4, ly - 1.5, 8.8, 7.2, 1.8);
+        ctx.fill();
+
+        // Action label
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '700 10px "Cairo", sans-serif';
+        ctx.fillText(lang === 'ar' ? 'اضغط للفتح' : 'Tap to Open', sp.x, sp.y + 10.5);
         ctx.restore();
       }
 
@@ -10677,7 +10745,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           updateFoliageWindTime(textures, tSec);
         }
 
-        const showItemMicro = effectiveLodZoom >= 0.98;
+        const showItemMicro = effectiveLodZoom >= 0.5;
         if (showItemMicro !== lastShowItemMicro) {
           lastShowItemMicro = showItemMicro;
           itemsLayer.traverse((obj) => {
@@ -10950,6 +11018,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           }
           const unlockedSet = getUnlockedRoomsSet(latestRef.current.rooms);
           updateDoors3D(worldHandle.doors, doorActorsScratch, unlockedSet, dt);
+          worldHandle.updateExterior?.(tSec, nightBlend);
         }
 
         if (renderer.shadowMap.enabled) {
@@ -11796,10 +11865,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const pull = (1 - curZoom / nextZoom) * 0.72;
         cs.targetX = clampPanX(cs.targetX + (rawX - cs.targetX) * pull, nextZoom);
         cs.targetZ = clampPanZ(cs.targetZ + (rawZ - cs.targetZ) * pull, nextZoom);
-      } else if (nextZoom < curZoom) {
-        const recenterPull = nextZoom < 1.05 ? Math.min(0.45, (1 - nextZoom / curZoom) * 1.1) : 0;
-        cs.targetX = clampPanX(cs.targetX + (CLINIC_CENTER_X - cs.targetX) * recenterPull, nextZoom);
-        cs.targetZ = clampPanZ(cs.targetZ + (CLINIC_CENTER_Z - cs.targetZ) * recenterPull, nextZoom);
+      } else {
+        cs.targetX = clampPanX(cs.targetX, nextZoom);
+        cs.targetZ = clampPanZ(cs.targetZ, nextZoom);
       }
       cs.targetZoom = nextZoom;
     }
@@ -11929,8 +11997,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               const cs = camStateRef.current;
               const nextZoom = Math.max(MIN_ZOOM, cs.targetZoom / 1.18);
               cs.targetZoom = nextZoom;
-              cs.targetX = clampPanX(cs.targetX + (CLINIC_CENTER_X - cs.targetX) * 0.28, nextZoom);
-              cs.targetZ = clampPanZ(cs.targetZ + (CLINIC_CENTER_Z - cs.targetZ) * 0.28, nextZoom);
+              cs.targetX = clampPanX(cs.targetX, nextZoom);
+              cs.targetZ = clampPanZ(cs.targetZ, nextZoom);
             }}
             title={language === 'ar' ? 'تصغير (-)' : 'Zoom Out (-)'}
             aria-label="Zoom Out"

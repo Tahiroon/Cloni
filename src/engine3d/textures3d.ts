@@ -36,6 +36,7 @@ export interface TextureBundle {
   contactShadow: THREE.CanvasTexture;
   therasonWall: THREE.CanvasTexture;
   poweredByWall: THREE.CanvasTexture;
+  poweredByWallBump: THREE.CanvasTexture;
   therasonMonument: THREE.CanvasTexture;
   therasonFacadeSign: THREE.CanvasTexture;
   anatomyPoster: THREE.CanvasTexture;
@@ -81,13 +82,13 @@ function finalizeTexture(
   return tex;
 }
 
-function drawTherasonMark(
+export function drawTherasonMark(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   scale: number,
-  color: string,
-  accentColor = '#22c55e'
+  color = '#ffffff',
+  accentColor = '#16c762'
 ) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -95,37 +96,41 @@ function drawTherasonMark(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Articulated L-joint biomechanics icon matching the Therason emblem
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 4.6;
-  ctx.beginPath();
-  ctx.moveTo(-10, -14);
-  ctx.lineTo(-10, 6);
-  ctx.lineTo(10, 6);
-  ctx.stroke();
-
-  // Subtle dashed ROM arc
+  // Exact official Therason logo:
+  // 1) Soft sky-blue curved dashed ROM arc arching gently upward from left pivot to right target
   ctx.save();
-  ctx.setLineDash([3, 3]);
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = 'rgba(191, 219, 254, 0.92)';
+  ctx.lineWidth = 2.0;
+  ctx.setLineDash([3.2, 3.0]);
   ctx.beginPath();
-  ctx.arc(-10, 6, 14, -Math.PI / 2, 0);
+  ctx.moveTo(-11, 7.5);
+  ctx.quadraticCurveTo(0, 1.5, 11, 7.5);
   ctx.stroke();
   ctx.restore();
 
-  // Joint nodes
+  // 2) Vertical white capsule arm rising cleanly from left pivot joint
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(-12.5, 8);
+  ctx.lineTo(-12.5, -13.5);
+  ctx.stroke();
+
+  // 3) Solid white pivot circle at bottom-left
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(-10, 6, 4.2, 0, Math.PI * 2);
+  ctx.arc(-12.5, 8.2, 4.9, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = accentColor;
-  ctx.lineWidth = 3.2;
-  ctx.fillStyle = '#0f172a';
+  // 4) White outer ring framing vibrant emerald-green circle at bottom-right
+  ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(11, 6, 4.5, 0, Math.PI * 2);
+  ctx.arc(12.2, 8.2, 6.2, 0, Math.PI * 2);
   ctx.fill();
-  ctx.stroke();
+  ctx.fillStyle = accentColor;
+  ctx.beginPath();
+  ctx.arc(12.2, 8.2, 4.1, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1441,15 +1446,15 @@ export function createTextureBundle(
       ctx.lineWidth = 3;
       ctx.strokeRect(34, 34, W - 68, H - 68);
 
-      // Left emblem badge backdrop & crisp white/emerald biomechanical mark
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      // Left official royal-blue emblem badge with exact Therason mark
+      ctx.fillStyle = '#1d63ed';
       ctx.beginPath();
-      ctx.arc(248, 276, 128, 0, Math.PI * 2);
+      ctx.roundRect(108, 138, 280, 280, 56);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.lineWidth = 6;
       ctx.stroke();
-      drawTherasonMark(ctx, 252, 278, 5.1, '#ffffff', '#4ade80');
+      drawTherasonMark(ctx, 248, 286, 6.2, '#ffffff', '#16c762');
 
       // High-contrast crisp THERASON title (weight 800 matches loaded Google Font)
       ctx.direction = 'ltr';
@@ -1512,90 +1517,134 @@ export function createTextureBundle(
     return tex;
   })();
 
-  // 11b. West Wall Direct Architectural Lettering ("Powered by طـــاهـر محمد", 1024x184 transparent overlay)
+  // 11b. West Wall Carved/Engraved Bas-Relief Inscription ("POWERED BY | طــاهـر محمد")
+  // Rendered with transparent background + inner chisel shadows + sunlit bottom-right lip + paired bumpMap
+  const W_ENG = 2048;
+  const H_ENG = 384;
+  const drawEngravedGlyphLayout = (
+    targetCtx: CanvasRenderingContext2D,
+    mode: 'color' | 'bump'
+  ) => {
+    const prefixText = 'POWERED BY';
+    const nameText = 'ط\u0640\u0640اه\u0640ر محمد';
+    const midY = H_ENG * 0.51;
+
+    targetCtx.font = '700 46px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+    const prefixW = targetCtx.measureText(prefixText).width;
+    targetCtx.font = '800 176px "Cairo", "Tahoma", Arial, sans-serif';
+    const nameW = targetCtx.measureText(nameText).width;
+
+    const divGap = 54;
+    const totalW = prefixW + divGap + nameW;
+    const startX = (W_ENG - totalW) * 0.5;
+    const rightAnchor = startX + totalW;
+    const divX = startX + prefixW + divGap * 0.5;
+
+    const stampTextPass = (
+      dx: number,
+      dy: number,
+      fillStyle: string,
+      alpha = 1,
+      strokeStyle?: string,
+      lineWidth = 0
+    ) => {
+      targetCtx.save();
+      targetCtx.globalAlpha = alpha;
+      targetCtx.textBaseline = 'middle';
+      targetCtx.fillStyle = fillStyle;
+      if (strokeStyle && lineWidth > 0) {
+        targetCtx.strokeStyle = strokeStyle;
+        targetCtx.lineWidth = lineWidth;
+        targetCtx.lineJoin = 'round';
+      }
+
+      // Left English prefix
+      targetCtx.direction = 'ltr';
+      targetCtx.textAlign = 'left';
+      targetCtx.font = '700 46px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+      if (strokeStyle && lineWidth > 0) targetCtx.strokeText(prefixText, startX + dx, midY + 4 + dy);
+      targetCtx.fillText(prefixText, startX + dx, midY + 4 + dy);
+
+      // Chiseled vertical separator groove
+      targetCtx.fillRect(divX - 2 + dx, 118 + dy, 4, H_ENG - 236);
+
+      // Thin recessed architectural underline spanning cleanly under the Arabic name
+      targetCtx.fillRect(divX + 26 + dx, H_ENG - 68 + dy, nameW - 10, 4);
+
+      // Right dominant bold Arabic name
+      targetCtx.direction = 'rtl';
+      targetCtx.textAlign = 'right';
+      targetCtx.font = '800 176px "Cairo", "Tahoma", Arial, sans-serif';
+      if (strokeStyle && lineWidth > 0) targetCtx.strokeText(nameText, rightAnchor + dx, midY - 6 + dy);
+      targetCtx.fillText(nameText, rightAnchor + dx, midY - 6 + dy);
+      targetCtx.restore();
+    };
+
+    if (mode === 'bump') {
+      // Flat raised wall plaster = bright (228), carved recessed letters = deep dark groove (32)
+      targetCtx.fillStyle = '#e4e4e4';
+      targetCtx.fillRect(0, 0, W_ENG, H_ENG);
+      stampTextPass(0, 0, '#787878', 0.65, '#969696', 8); // chamfered outer bevel
+      stampTextPass(0, 0, '#1e1e1e', 1.0); // deep inner carved floor
+      return;
+    }
+
+    targetCtx.clearRect(0, 0, W_ENG, H_ENG);
+    // 1) Sunlit bottom-right lower chisel lip catching clinic light
+    stampTextPass(4, 4, 'rgba(255, 253, 248, 0.92)', 1);
+    // 2) Subtle soft plaster depression halo around edges
+    stampTextPass(-1, -1, 'rgba(30, 44, 62, 0.24)', 1, 'rgba(30, 44, 62, 0.22)', 8);
+    // 3) Deep upper-left shadow wall inside each carved groove
+    stampTextPass(-3, -4, 'rgba(11, 24, 40, 0.78)', 1);
+    // 4) Recessed mineral-slate plaster engraving body (reads crisply from distance while staying matte & carved!)
+    stampTextPass(0, 0, '#1e3650', 0.92);
+    // 5) Subtle soft upper inner ambient crease inside the bottom of the carve
+    stampTextPass(2, 2, 'rgba(218, 224, 232, 0.16)', 1);
+  };
+
+  let bumpTexRef: THREE.CanvasTexture | null = null;
+  let bumpCanvasRef: HTMLCanvasElement | null = null;
+  let bumpCtxRef: CanvasRenderingContext2D | null = null;
+
+  const poweredByWallBump = catalogOnly
+    ? dummyTex
+    : (() => {
+        const [c, ctx] = makeCanvas(W_ENG, H_ENG);
+        bumpCanvasRef = c;
+        bumpCtxRef = ctx;
+        drawEngravedGlyphLayout(ctx, 'bump');
+        const tex = track(finalizeTexture(c, aniso, 1, 1, false, true));
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = true;
+        bumpTexRef = tex;
+        return tex;
+      })();
+
   const poweredByWall = catalogOnly
     ? dummyTex
     : (() => {
-    const W = 2048;
-    const H = 368;
-    const [c, ctx] = makeCanvas(1024, 184);
+        const [c, ctx] = makeCanvas(W_ENG, H_ENG);
+        drawEngravedGlyphLayout(ctx, 'color');
+        const tex = track(finalizeTexture(c, aniso, 1, 1, true, true));
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = true;
 
-    const drawPoweredByWall = () => {
-      ctx.save();
-      ctx.scale(0.5, 0.5);
-      ctx.clearRect(0, 0, W, H);
+        if (typeof document !== 'undefined' && document.fonts?.ready) {
+          document.fonts.ready.then(() => {
+            if (disposed) return;
+            drawEngravedGlyphLayout(ctx, 'color');
+            tex.needsUpdate = true;
+            if (bumpCtxRef && bumpTexRef && bumpCanvasRef) {
+              drawEngravedGlyphLayout(bumpCtxRef, 'bump');
+              bumpTexRef.needsUpdate = true;
+            }
+          });
+        }
 
-      // Measure both runs cleanly so mixed English + Arabic renders cleanly without BiDi reordering
-      const prefixText = 'Powered by';
-      const nameText = 'ط\u0640\u0640\u0640اه\u0640ر محمد';
-      const gap = 46;
-
-      ctx.font = '700 80px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-      const prefixW = ctx.measureText(prefixText).width;
-
-      ctx.font = '800 142px "Cairo", "Tahoma", Arial, sans-serif';
-      const nameW = ctx.measureText(nameText).width;
-
-      const totalW = prefixW + gap + nameW;
-      const startX = (W - totalW) * 0.5;
-      const centerY = H * 0.46;
-
-      // Lightweight crisp offset relief shadow (zero software canvas blur cost)
-      ctx.direction = 'ltr';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.font = '700 80px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-      ctx.fillStyle = 'rgba(11, 34, 62, 0.16)';
-      ctx.fillText(prefixText, startX + 3, centerY + 14);
-      ctx.fillStyle = '#0369a1';
-      ctx.fillText(prefixText, startX, centerY + 10);
-
-      // 2) "طـــاهـر محمد" on the right in bold high-contrast deep navy
-      ctx.direction = 'rtl';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      ctx.font = '800 142px "Cairo", "Tahoma", Arial, sans-serif';
-      ctx.fillStyle = 'rgba(11, 34, 62, 0.16)';
-      ctx.fillText(nameText, startX + totalW + 3, centerY + 2);
-      ctx.fillStyle = '#0b223e';
-      ctx.fillText(nameText, startX + totalW, centerY - 2);
-      const ruleW = Math.min(totalW + 80, W - 260);
-      const ruleX = (W - ruleW) * 0.5;
-      const ruleY = H - 72;
-      const ruleGrad = ctx.createLinearGradient(ruleX, 0, ruleX + ruleW, 0);
-      ruleGrad.addColorStop(0, 'rgba(2, 132, 199, 0)');
-      ruleGrad.addColorStop(0.18, 'rgba(2, 132, 199, 0.72)');
-      ruleGrad.addColorStop(0.5, '#0b223e');
-      ruleGrad.addColorStop(0.82, 'rgba(2, 132, 199, 0.72)');
-      ruleGrad.addColorStop(1, 'rgba(2, 132, 199, 0)');
-      ctx.fillStyle = ruleGrad;
-      ctx.fillRect(ruleX, ruleY, ruleW, 4);
-
-      // Tiny architectural diamond accent centered on the hairline
-      ctx.save();
-      ctx.translate(W * 0.5, ruleY + 2);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#0284c7';
-      ctx.fillRect(-6, -6, 12, 12);
-      ctx.restore();
-
-      ctx.restore();
-    };
-
-    drawPoweredByWall();
-    const tex = track(finalizeTexture(c, aniso, 1, 1, true, true));
-    tex.generateMipmaps = true;
-
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      document.fonts.ready.then(() => {
-        if (disposed) return;
-        drawPoweredByWall();
-        tex.needsUpdate = true;
-      });
-    }
-
-    return tex;
-  })();
+        return tex;
+      })();
 
   // 12. Illuminated blue-glow outdoor monument sign (512x260)
   const therasonMonument = (() => {
@@ -2688,6 +2737,7 @@ export function createTextureBundle(
     contactShadow,
     therasonWall,
     poweredByWall,
+    poweredByWallBump,
     therasonMonument,
     therasonFacadeSign,
     anatomyPoster,

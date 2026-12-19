@@ -501,6 +501,7 @@ export default function App() {
   const [editMode, setEditMode] = useState(false);
   const [placementDraft, setPlacementDraft] = useState<PlacementDraft | null>(null);
   const [orbitStep, setOrbitStep] = useState(0);
+  const [recenterNonce, setRecenterNonce] = useState(0);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const treatmentTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const receptionCheckedInIdsRef = useRef<Set<string>>(new Set());
@@ -4381,6 +4382,11 @@ export default function App() {
     setOrbitStep((s) => s + delta);
   }, []);
 
+  const handleRecenterCamera = useCallback(() => {
+    soundFx.tap();
+    setRecenterNonce((n) => n + 1);
+  }, []);
+
   const handleToggleLightingMode = useCallback(() => {
     soundFx.tap();
     setClinic((prev) => ({
@@ -4898,7 +4904,7 @@ export default function App() {
   return (
     <main
       className={`relative w-screen h-[100dvh] overflow-hidden transition-colors duration-500 ${
-        lightingMode === 'night' ? 'bg-[#050a18]' : 'bg-[#5aa332]'
+        lightingMode === 'night' ? 'bg-[#050a18]' : 'bg-[#d9be98]'
       }`}
     >
       {/* 2.5D Isometric Clinic Canvas (mounts right after splash frame 0 paints) */}
@@ -4913,6 +4919,7 @@ export default function App() {
           floatingFeedbacks={floatingFeedbacks}
           firstPersonPatientId={visitingFriend ? null : firstPersonPatientId}
           orbitStep={orbitStep}
+          recenterNonce={recenterNonce}
           onOrbitStepDelta={handleOrbitStepDelta}
           shortcutsBlocked={
             isoShortcutsBlocked ||
@@ -4986,6 +4993,7 @@ export default function App() {
             onOpenFriends={handleOpenFriends}
             onOpenSettings={handleOpenSettings}
             onOpenPlayerProfile={handleOpenPlayerProfile}
+            onToggleLightingMode={handleToggleLightingMode}
             onExitFriendVisit={handleExitFriendVisit}
           />
 
@@ -5004,6 +5012,7 @@ export default function App() {
             onOpenWaitingQueue={!visitingFriend ? handleOpenWaitingQueue : undefined}
             onOpenFriends={handleOpenFriends}
             onToggleLightingMode={handleToggleLightingMode}
+            onRecenterCamera={handleRecenterCamera}
           />
         </>
       )}
