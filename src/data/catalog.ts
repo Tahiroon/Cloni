@@ -1386,7 +1386,7 @@ export interface PlayerOutfitDef {
   pantsColor: string;
 }
 
-export const PLAYER_DEFAULT_SKIN = '#8c583a';
+export const PLAYER_DEFAULT_SKIN = '#be8760';
 
 export const PLAYER_OUTFITS: PlayerOutfitDef[] = [
   {
@@ -1529,7 +1529,7 @@ const INITIAL_STAFF: StaffMember[] = [
     targetX: 14,
     targetY: 12,
     path: [],
-    skinTone: '#a66e49',
+    skinTone: '#cc9872',
     hairColor: '#18100c',
     scrubColor: '#0f766e',
     facing: 0,

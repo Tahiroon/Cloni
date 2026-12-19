@@ -140,20 +140,94 @@ function isSoftwareRenderer(): boolean {
   }
 }
 
+export const CURRENT_APP_BUILD = '2026-12-19-v7';
+const APP_BUILD_STORAGE_KEY = 'therason_app_build_v';
+const RELOAD_GUARD_KEY = 'therason_reloaded_for_v';
+
 let smartCacheInitStarted = false;
 
 /**
- * Registers the browser-first Service Worker and requests persistent storage
- * so mobile & desktop browsers retain GLB models, thumbnails, and clinic saves.
+ * Registers the lightweight Service Worker with updateViaCache: 'none',
+ * automatically purges stale legacy caches when the build version advances,
+ * and performs at most ONE safe reload when a newer worker supersedes an old one.
  */
 export function initSmartBrowserCache(): void {
   if (smartCacheInitStarted || typeof window === 'undefined') return;
   smartCacheInitStarted = true;
 
+  try {
+    const prevBuild = localStorage.getItem(APP_BUILD_STORAGE_KEY);
+    if (prevBuild !== CURRENT_APP_BUILD) {
+      localStorage.setItem(APP_BUILD_STORAGE_KEY, CURRENT_APP_BUILD);
+      if ('caches' in window && window.caches) {
+        void window.caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter(
+                  (k) =>
+                    (k.startsWith('therason-clinic-shell-') && k !== 'therason-clinic-shell-v7') ||
+                    (k.startsWith('therason-clinic-assets-') && k !== 'therason-clinic-assets-v7') ||
+                    k === 'therason-clinic-fonts-v1'
+                )
+                .map((k) => window.caches.delete(k).catch(() => false))
+            )
+          )
+          .catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore restricted storage errors
+  }
+
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
-      // Graceful fallback when running in restricted embeds
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    const triggerSafeReload = () => {
+      try {
+        if (sessionStorage.getItem(RELOAD_GUARD_KEY) === CURRENT_APP_BUILD) return;
+        sessionStorage.setItem(RELOAD_GUARD_KEY, CURRENT_APP_BUILD);
+      } catch {
+        return;
+      }
+      window.location.reload();
+    };
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      const data = event.data as { type?: string; version?: string } | null;
+      if (data?.type === 'THERASON_SW_UPDATED' && data.version && hadController) {
+        if (data.version !== CURRENT_APP_BUILD) {
+          triggerSafeReload();
+        }
+      }
     });
+
+    if (hadController) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        triggerSafeReload();
+      });
+    }
+
+    navigator.serviceWorker
+      .register(`/sw.js?v=${CURRENT_APP_BUILD}`, { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              worker.postMessage({ type: 'SKIP_WAITING' });
+            }
+          });
+        });
+        void reg.update().catch(() => {});
+      })
+      .catch(() => {
+        // Graceful fallback when running in restricted embeds
+      });
   }
 
   const storage = navigator.storage as (StorageManager & { persisted?: () => Promise<boolean> }) | undefined;
@@ -174,12 +248,15 @@ let thumbsPrewarmPromise: Promise<void> | null = null;
 /**
  * Hydrates persisted WebP thumbnails from IndexedDB first, then pre-renders any missing
  * core clinic items cleanly in small frame slices and releases the temporary WebGL session.
+ * Skipped on mobile devices to keep boot instant and GPU memory light.
  */
 export function prewarmCoreCatalogThumbs(): Promise<void> {
   if (thumbsPrewarmPromise) return thumbsPrewarmPromise;
   thumbsPrewarmPromise = (async () => {
     await hydrateThumbCacheFromIdb();
-    if (!glbRegistry.coreReady || isSoftwareRenderer()) {
+    const isMobile =
+      typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isMobile || !glbRegistry.coreReady || isSoftwareRenderer()) {
       thumbsPrewarmPromise = null;
       return;
     }
@@ -211,9 +288,7 @@ export function prewarmCoreCatalogThumbs(): Promise<void> {
     const missing = getMissingCatalogThumbSpecs(specs);
     if (missing.length === 0) return;
 
-    const isMobile =
-      typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const stepSize = isMobile ? 1 : 2;
+    const stepSize = 2;
     try {
       for (let i = 0; i < missing.length; i += stepSize) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));

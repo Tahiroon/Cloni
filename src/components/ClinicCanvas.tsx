@@ -43,6 +43,7 @@ import {
   hashActorId,
   HumanoidRig,
   isRocketboxReadyForAppearance,
+  setHumanoidMobileMode,
 } from '../engine3d/humanoid3d';
 import {
   BalanceStationRigMeta,
@@ -1071,9 +1072,11 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         ? ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8)
         : 8;
     const isLowEndDevice = isMobileGpu || hwCores <= 4 || devMem <= 4;
+    const isLowMemMobile = isMobileGpu && (hwCores <= 4 || devMem <= 4);
+    setHumanoidMobileMode(isMobileGpu);
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: !isSoftwareGl && !isLowMemMobile,
+      powerPreference: isMobileGpu ? 'default' : 'high-performance',
     });
     const gl = renderer.getContext();
 
@@ -1089,9 +1092,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     const getTargetDpr = (w: number, h: number) => {
       if (isSoftwareGl) return 1;
       const rawDpr = window.devicePixelRatio || 1;
-      const maxCap = 2.0;
+      const maxCap = isMobileGpu ? (isLowMemMobile ? 1.15 : 1.35) : 1.75;
       const baseDpr = Math.min(rawDpr, maxCap);
-      const minFloor = Math.min(baseDpr, isMobileGpu ? 1.25 : 1.35);
+      const minFloor = Math.min(baseDpr, isMobileGpu ? 0.72 : 1.0);
       const scaled = Math.max(minFloor, baseDpr * adaptiveDprScale);
       return Math.min(scaled, maxSurfaceSize / Math.max(1, w, h));
     };
@@ -1100,9 +1103,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = isLowMemMobile ? THREE.BasicShadowMap : THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
     renderer.domElement.style.display = 'block';
@@ -1141,13 +1144,13 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     scene.add(sunLight.target);
     if (!isSoftwareGl) {
       const shadowRes = isMobileGpu
-        ? Math.min(1024, maxTexSize)
+        ? Math.min(512, maxTexSize)
         : isLowEndDevice
-          ? Math.min(1536, maxTexSize)
+          ? Math.min(1024, maxTexSize)
           : Math.min(2048, maxTexSize);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-      sunLight.shadow.radius = 2.0;
+      sunLight.shadow.radius = isMobileGpu ? 1.0 : 2.0;
       sunLight.shadow.camera.near = 6;
       sunLight.shadow.camera.far = 104;
       sunLight.shadow.camera.left = -30;
@@ -1171,9 +1174,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     let actorsOrEquipMoving = false;
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const effectiveAniso = isMobileGpu ? Math.min(8, maxAniso) : Math.min(16, maxAniso);
+    const effectiveAniso = isMobileGpu ? Math.min(2, maxAniso) : Math.min(8, maxAniso);
     const textures: TextureBundle = createTextureBundle(effectiveAniso, {
-      mobileOptimized: isMobileGpu && (hwCores <= 4 || devMem <= 4),
+      mobileOptimized: isMobileGpu,
     });
     const pbrCharMaps = {
       contactShadowTex: textures.contactShadow,
@@ -2779,7 +2782,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
     // Pre-allocated PointLight Pool (wall-wash & lamp halos illuminate secondary fixtures at 0 shader cost)
     const SMART_LIGHT_POOL_SIZE = isSoftwareGl ? 2 : isMobileGpu ? 2 : 4;
-    const baseShadowIntervalMs = !isMobileGpu && !isLowEndDevice ? 50 : 95;
+    const baseShadowIntervalMs = isMobileGpu ? 220 : isLowEndDevice ? 110 : 50;
     let shadowIntervalMs = baseShadowIntervalMs;
     const smartLightPool: THREE.PointLight[] = [];
     for (let i = 0; i < SMART_LIGHT_POOL_SIZE; i++) {
@@ -3585,7 +3588,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         shadowsDirty = true;
         initStepRafId = requestAnimationFrame(() => {
           if (disposed) return;
-          if (!isSoftwareGl && !isContextLost && !gl.isContextLost()) {
+          if (!isSoftwareGl && !isMobileGpu && !isContextLost && !gl.isContextLost()) {
             const wasBackdropVis = fppBackdrop.group.visible;
             const wasHandsVis = fppHands.group.visible;
             fppBackdrop.group.visible = true;
@@ -8484,18 +8487,19 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       const dt = Math.min(0.08, Math.max(0.001, rawDt));
       lastMs = nowMs;
 
-      // Adaptive performance governor: only trims DPR mildly under sustained heavy GPU lag (< 26 FPS)
+      // Adaptive performance governor: steps DPR down smoothly on phones under heavy GPU load
       if (!isSoftwareGl && rawDt > 0.004 && rawDt < 0.15) {
         perfAvgDt = perfAvgDt * 0.92 + rawDt * 0.08;
-        if (nowMs - perfWindowStartMs >= 2000) {
+        if (nowMs - perfWindowStartMs >= 1600) {
           perfWindowStartMs = nowMs;
-          if (perfAvgDt > 0.038 && adaptiveDprScale > 0.85) {
-            adaptiveDprScale = 0.85;
-            shadowIntervalMs = Math.round(baseShadowIntervalMs * 1.45);
+          const minScale = isMobileGpu ? 0.72 : 0.85;
+          if (perfAvgDt > 0.036 && adaptiveDprScale > minScale) {
+            adaptiveDprScale = Math.max(minScale, adaptiveDprScale - 0.14);
+            shadowIntervalMs = Math.round(baseShadowIntervalMs * 1.5);
             renderer.setPixelRatio(getTargetDpr(containerW, containerH));
             renderer.setSize(containerW, containerH, false);
-          } else if (perfAvgDt < 0.020 && adaptiveDprScale < 1.0) {
-            adaptiveDprScale = 1.0;
+          } else if (perfAvgDt < 0.019 && adaptiveDprScale < 1.0) {
+            adaptiveDprScale = Math.min(1.0, adaptiveDprScale + 0.1);
             shadowIntervalMs = baseShadowIntervalMs;
             renderer.setPixelRatio(getTargetDpr(containerW, containerH));
             renderer.setSize(containerW, containerH, false);

@@ -83,6 +83,8 @@ interface RocketboxState {
   baseRoll: number;
   idleModeTimer: number;
   idleModeName: string;
+  mixerAccumDt: number;
+  morphSkipTick: number;
 }
 
 export interface HumanoidRig {
@@ -223,12 +225,21 @@ function getGeoms(): SharedGeoms {
   return cachedGeoms;
 }
 
-const RICH_SKIN_PALETTE = ['#b57b52', '#9d643f', '#844e2e', '#6f3e24', '#5b311b', '#492514'];
+let humanoidMobileMode =
+  typeof navigator !== 'undefined' &&
+  (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && typeof window !== 'undefined' && window.innerWidth < 1024));
+
+export function setHumanoidMobileMode(mobile: boolean): void {
+  humanoidMobileMode = mobile;
+}
+
+const RICH_SKIN_PALETTE = ['#d9ad8a', '#cc9872', '#be8760', '#af7650', '#9d6642', '#8c5838'];
 function resolveSkinHex(raw: string, seed = 0): string {
   if (!raw) return RICH_SKIN_PALETTE[seed % RICH_SKIN_PALETTE.length];
   const c = new THREE.Color(raw);
   const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
-  if (lum > 0.72 || lum < 0.05) {
+  if (lum > 0.78 || lum < 0.08) {
     return RICH_SKIN_PALETTE[Math.abs(seed) % RICH_SKIN_PALETTE.length];
   }
   return raw;
@@ -249,14 +260,14 @@ interface SkinTonePreset {
   warm: [number, number, number];
 }
 
-// Natural Sudanese & East African skin-tone spectrum (light caramel -> rich brown -> deep ebony brown)
+// Lighter, natural warm skin-tone spectrum closer to original character textures (natural -> light wheat -> soft Sudanese brown)
 const RB_SKIN_PRESETS: SkinTonePreset[] = [
-  { darken: 0.88, gamma: 1.32, warm: [1.04, 0.96, 0.88] }, // warm light brown
-  { darken: 0.80, gamma: 1.50, warm: [1.05, 0.95, 0.86] }, // golden caramel brown
-  { darken: 0.72, gamma: 1.68, warm: [1.06, 0.95, 0.84] }, // medium Sudanese brown
-  { darken: 0.64, gamma: 1.88, warm: [1.07, 0.94, 0.82] }, // rich warm brown
-  { darken: 0.56, gamma: 2.08, warm: [1.08, 0.94, 0.81] }, // deep chestnut brown
-  { darken: 0.48, gamma: 2.28, warm: [1.06, 0.92, 0.80] }, // deep ebony brown
+  { darken: 1.0, gamma: 1.0, warm: [1.02, 0.99, 0.96] },   // natural original warm tone
+  { darken: 0.96, gamma: 1.05, warm: [1.03, 0.98, 0.94] }, // light warm wheat
+  { darken: 0.91, gamma: 1.12, warm: [1.04, 0.97, 0.92] }, // golden caramel brown
+  { darken: 0.86, gamma: 1.2, warm: [1.05, 0.96, 0.89] },  // soft Sudanese brown
+  { darken: 0.8, gamma: 1.28, warm: [1.05, 0.95, 0.87] },  // medium warm brown
+  { darken: 0.74, gamma: 1.36, warm: [1.04, 0.94, 0.85] }, // warm chestnut brown
 ];
 
 // Modest, dignified wardrobe palettes
@@ -300,14 +311,15 @@ function pickSkinPresetForAppearance(appearance: HumanoidAppearance, seed: numbe
   if (appearance.skinTone) {
     const c = new THREE.Color(appearance.skinTone);
     const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
-    if (lum < 0.22) return RB_SKIN_PRESETS[5];
-    if (lum < 0.34) return RB_SKIN_PRESETS[4];
-    if (lum < 0.46) return RB_SKIN_PRESETS[3];
-    if (lum < 0.58) return RB_SKIN_PRESETS[2];
-    if (lum < 0.68) return RB_SKIN_PRESETS[h % 3 === 0 ? 1 : 2];
+    if (lum < 0.14) return RB_SKIN_PRESETS[5];
+    if (lum < 0.24) return RB_SKIN_PRESETS[4];
+    if (lum < 0.36) return RB_SKIN_PRESETS[3];
+    if (lum < 0.5) return RB_SKIN_PRESETS[2];
+    if (lum < 0.62) return RB_SKIN_PRESETS[1];
+    return RB_SKIN_PRESETS[0];
   }
-  // Spread across natural brown-to-dark-brown spectrum (bias slightly warmer/darker)
-  const weighted = [0, 1, 2, 2, 3, 3, 4, 4, 5];
+  // Favor lighter natural original tones to soft Sudanese brown
+  const weighted = [0, 0, 1, 1, 2, 2, 3, 4];
   return RB_SKIN_PRESETS[weighted[h % weighted.length]];
 }
 
@@ -357,7 +369,7 @@ function applyRocketboxToneShader(
   }
 ) {
   const { part, skin, clothColor, clothStrength, isWhiteGarment, tintCloth } = opts;
-  const cacheKey = `rb-smart-tone-${part}-v1`;
+  const cacheKey = `rb-smart-tone-${part}-v2`;
   const minLum = part === 'head' ? 0.12 : 0.22;
   const doCloth = tintCloth && part !== 'head' ? 1.0 : 0.0;
   const whiteFlag = isWhiteGarment ? 1.0 : 0.0;
@@ -391,40 +403,40 @@ uniform float uUpperBand;
       '#include <map_fragment>',
       `#include <map_fragment>
 {
-  vec3 rbSrgb = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+  // Fast mobile-friendly sRGB approximation (eliminates 3x slow pow() calls per pixel)
+  vec3 rbSrgb = sqrt(max(diffuseColor.rgb, vec3(0.0)));
   float rbLum = dot(rbSrgb, vec3(0.299, 0.587, 0.114));
   float rbRG = rbSrgb.r - rbSrgb.g;
   float rbRB = rbSrgb.r - rbSrgb.b;
   float rbGB = rbSrgb.g - rbSrgb.b;
 
-  // Accurate human skin mask: strictly excludes white eyeballs/teeth, grey/white scarves, blue/green clothes & black hair
+  // Accurate human skin mask: strictly excludes sclera, teeth, hair, scarves, blue/green uniforms
   float rbSkinHue = smoothstep(0.015, 0.055, rbRG) * smoothstep(0.095, 0.165, rbRB) * smoothstep(-0.02, 0.03, rbGB);
   float rbSkinLum = smoothstep(uSkinMinLum - 0.05, uSkinMinLum + 0.07, rbLum) * smoothstep(0.92, 0.80, rbLum);
   float rbSkinMask = rbSkinHue * rbSkinLum;
 
-  // Anchor darkening on brightness so already-dark avatars stay rich brown (never crushed pitch-black)
-  float rbNeed = smoothstep(0.18, 0.72, rbLum);
-  vec3 rbDarkSkin = pow(max(rbSrgb, vec3(0.001)), vec3(mix(1.0, uSkinGamma, rbNeed))) * mix(1.0, uSkinDarken, rbNeed) * mix(vec3(1.0), uSkinWarm, rbNeed);
+  // Gentle natural warm tone shift toward light/medium Sudanese brown & original texture
+  float rbNeed = smoothstep(0.22, 0.78, rbLum);
+  float rbG = clamp((uSkinGamma - 1.0) * 0.65 * rbNeed, 0.0, 0.42);
+  vec3 rbDarkSkin = mix(rbSrgb, rbSrgb * rbSrgb, rbG) * mix(1.0, uSkinDarken, rbNeed) * mix(vec3(1.0), uSkinWarm, rbNeed);
   vec3 rbOut = mix(rbSrgb, rbDarkSkin, rbSkinMask);
 
-  // Patient clothing recolor (non-skin fabric pixels on *_body only; never affects staff uniforms or *_head eyes)
+  // Patient clothing recolor (non-skin fabric pixels on *_body only)
   if (uDoCloth > 0.5) {
     float rbClothMask = (1.0 - rbSkinMask) * smoothstep(0.035, 0.11, rbLum);
     vec3 rbClothTarget = mix(
-      uClothColor * clamp(rbLum * 2.15, 0.12, 1.38),
-      rbSrgb * uClothColor * 1.04,
+      uClothColor * clamp(rbLum * 2.15, 0.14, 1.38),
+      rbSrgb * uClothColor * 1.05,
       uWhiteGarment
     );
-    // Keep very light/white shoes or trims gently toned on casual wear
     float rbBand = mix(1.0, smoothstep(0.96, 0.82, rbLum), 1.0 - uWhiteGarment);
     rbOut = mix(rbOut, rbClothTarget, rbClothMask * uClothStrength * rbBand);
     if (uUpperBand < 0.5) {
-      // Combined niqab/khimar material: preserve crisp inner eye region pixels
       rbOut = mix(rbSrgb, rbOut, smoothstep(0.03, 0.09, rbLum));
     }
   }
 
-  diffuseColor.rgb = pow(max(rbOut, vec3(0.0)), vec3(2.2));
+  diffuseColor.rgb = rbOut * rbOut;
 }
 `
     );
@@ -718,8 +730,9 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
     }
     if ((obj as THREE.Mesh).isMesh) {
       const m = obj as THREE.Mesh;
-      m.castShadow = true;
-      m.receiveShadow = true;
+      // On mobile skip dynamic shadow map passes on heavy SkinnedMeshes (contact shadow disc grounds them cleanly & keeps faces bright)
+      m.castShadow = !humanoidMobileMode;
+      m.receiveShadow = !humanoidMobileMode;
 
       // Clone material per actor (sharing textures/geometries) so every patient has unique skin & outfit tones
       const patchMat = (srcMat: THREE.Material): THREE.Material => {
@@ -830,6 +843,8 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
       baseRoll: 0,
       idleModeTimer: 3.5 + (seed % 7) * 1.4,
       idleModeName: defaultClip || 'idle_breathe',
+      mixerAccumDt: 0,
+      morphSkipTick: seed % 4,
     },
   };
 }
@@ -1031,37 +1046,52 @@ function animateRocketboxHumanoid(
     rig.bodyPivot.position.set(0, 0, 0);
   }
 
-  rb.mixer.update(dt);
+  // Throttle idle/seated background character skeletal updates on mobile (~18 Hz) while keeping walking/FPP at full rate
+  const isHighPriorityActor =
+    isFppSession || isSelected || wb > 0.12 || activeGait || activeParallelBars || activeBike || handshakeBlend > 0.05 || stimAmp > 0.08;
+  rb.mixerAccumDt += dt;
+  const minMixerInterval = humanoidMobileMode && !isHighPriorityActor ? 0.055 : 0;
+  if (rb.mixerAccumDt >= minMixerInterval) {
+    rb.mixer.update(Math.min(0.12, rb.mixerAccumDt));
+    rb.mixerAccumDt = 0;
+  }
 
-  // Layer ARKit facial blendshapes (real blinking, warm greeting smile, discomfort frown, lip speech)
-  if (rb.morphMeshes.length > 0) {
-    const blinkCycle = (t * 0.38 + phaseOff * 1.9) % 1;
-    const blinkVal =
-      blinkCycle > 0.94 && blinkCycle < 0.985
-        ? Math.sin(((blinkCycle - 0.94) / 0.045) * Math.PI)
+  // Layer ARKit facial blendshapes (skip heavy per-vertex morph math for distant/background actors on mobile)
+  const updateMorphs =
+    rb.morphMeshes.length > 0 &&
+    (!humanoidMobileMode || isFppSession || isSelected || isSpeaking || handshakeBlend > 0.05 || stimAmp > 0.1);
+  if (updateMorphs) {
+    rb.morphSkipTick = (rb.morphSkipTick + 1) & 3;
+    const doMorphNow = isFppSession || isSpeaking || !humanoidMobileMode || rb.morphSkipTick === 0;
+    if (doMorphNow) {
+      const blinkCycle = (t * 0.38 + phaseOff * 1.9) % 1;
+      const blinkVal =
+        blinkCycle > 0.94 && blinkCycle < 0.985
+          ? Math.sin(((blinkCycle - 0.94) / 0.045) * Math.PI)
+          : 0;
+      const discomfort =
+        Math.min(1, vasPain / 10) * (hasRelief ? 0.22 : 0.68) + stimAmp * 0.42;
+      const smileVal = THREE.MathUtils.clamp(
+        handshakeSmile * 0.9 + (hasRelief ? 0.26 : 0) - discomfort * 0.28,
+        0,
+        0.95
+      );
+      const frownVal = THREE.MathUtils.clamp(discomfort * 0.62 - handshakeSmile * 0.45, 0, 0.78);
+      const talkOpen = isSpeaking
+        ? Math.max(0, Math.sin(t * 13.5 + phaseOff)) * 0.42
         : 0;
-    const discomfort =
-      Math.min(1, vasPain / 10) * (hasRelief ? 0.22 : 0.68) + stimAmp * 0.42;
-    const smileVal = THREE.MathUtils.clamp(
-      handshakeSmile * 0.9 + (hasRelief ? 0.26 : 0) - discomfort * 0.28,
-      0,
-      0.95
-    );
-    const frownVal = THREE.MathUtils.clamp(discomfort * 0.62 - handshakeSmile * 0.45, 0, 0.78);
-    const talkOpen = isSpeaking
-      ? Math.max(0, Math.sin(t * 13.5 + phaseOff)) * 0.42
-      : 0;
 
-    setMorph(rb.morphMeshes, 'AK_09_EyeBlinkLeft', blinkVal);
-    setMorph(rb.morphMeshes, 'AK_10_EyeBlinkRight', blinkVal);
-    setMorph(rb.morphMeshes, 'AK_44_MouthSmileLeft', smileVal);
-    setMorph(rb.morphMeshes, 'AK_45_MouthSmileRight', smileVal);
-    setMorph(rb.morphMeshes, 'AK_01_BrowDownLeft', frownVal * 0.78);
-    setMorph(rb.morphMeshes, 'AK_02_BrowDownRight', frownVal * 0.78);
-    setMorph(rb.morphMeshes, 'AK_30_MouthFrownLeft', frownVal * 0.65);
-    setMorph(rb.morphMeshes, 'AK_31_MouthFrownRight', frownVal * 0.65);
-    setMorph(rb.morphMeshes, 'AK_25_JawOpen', talkOpen);
-    setMorph(rb.morphMeshes, 'AA_VI_10_aa', talkOpen * 0.7);
+      setMorph(rb.morphMeshes, 'AK_09_EyeBlinkLeft', blinkVal);
+      setMorph(rb.morphMeshes, 'AK_10_EyeBlinkRight', blinkVal);
+      setMorph(rb.morphMeshes, 'AK_44_MouthSmileLeft', smileVal);
+      setMorph(rb.morphMeshes, 'AK_45_MouthSmileRight', smileVal);
+      setMorph(rb.morphMeshes, 'AK_01_BrowDownLeft', frownVal * 0.78);
+      setMorph(rb.morphMeshes, 'AK_02_BrowDownRight', frownVal * 0.78);
+      setMorph(rb.morphMeshes, 'AK_30_MouthFrownLeft', frownVal * 0.65);
+      setMorph(rb.morphMeshes, 'AK_31_MouthFrownRight', frownVal * 0.65);
+      setMorph(rb.morphMeshes, 'AK_25_JawOpen', talkOpen);
+      setMorph(rb.morphMeshes, 'AA_VI_10_aa', talkOpen * 0.7);
+    }
   }
 
   // Natural axis-agnostic head posture & eye-contact layered cleanly on top of Bip01 bones

@@ -3,6 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
     <title>THERASON CLINIC — عيادة ثيراسون للعلاج الطبيعي</title>
     <meta name="description" content="2.5D Isometric Physiotherapy Clinic Management & Clinical Reasoning Simulator for PT students." />
     <meta property="og:title" content="THERASON CLINIC" />
@@ -54,6 +57,38 @@
         </div>
       </div>
     </div>
+    <script>
+      (function () {
+        var BUILD_V = '2026-12-19-v7';
+        try {
+          var prev = localStorage.getItem('therason_app_build_v');
+          if (prev !== BUILD_V) {
+            localStorage.setItem('therason_app_build_v', BUILD_V);
+            if ('caches' in window && window.caches) {
+              caches.keys().then(function (keys) {
+                for (var i = 0; i < keys.length; i++) {
+                  var k = keys[i];
+                  if (
+                    k.indexOf('therason-clinic-shell-') === 0 && k !== 'therason-clinic-shell-v7' ||
+                    k.indexOf('therason-clinic-assets-') === 0 && k !== 'therason-clinic-assets-v7' ||
+                    k === 'therason-clinic-fonts-v1'
+                  ) {
+                    caches.delete(k);
+                  }
+                }
+              }).catch(function () {});
+            }
+            if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                for (var i = 0; i < regs.length; i++) {
+                  regs[i].update().catch(function () {});
+                }
+              }).catch(function () {});
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

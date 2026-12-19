@@ -166,20 +166,42 @@ export const GameLoadingScreen: React.FC<GameLoadingScreenProps> = ({
   const isWarmCacheBoot = glbInfo.cacheHits >= Math.max(8, Math.floor(glbInfo.coreTotal * 0.65));
   const minDwellDone = isWarmCacheBoot ? warmDwellDone : coldDwellDone;
 
+  const isMobileBoot = useMemo(
+    () =>
+      typeof navigator !== 'undefined' &&
+      /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent),
+    []
+  );
+
   // Real weighted priority-first boot progress target (0..1) across core, full avatars/hands, scene & thumbs
   const realTargetProgress = useMemo(() => {
-    const idbWeight = hydrated ? 0.05 : 0.02;
-    const fontWeight = fontsReady ? 0.03 : 0.01;
-    const artWeight = artReady ? 0.03 : 0.01;
-    const coreGlbWeight = glbInfo.coreProgress * 0.42;
-    const fullGlbWeight = (effectiveAllGlbReady ? 1 : glbInfo.progress) * 0.28;
-    const sceneWeight = effectiveSceneReady ? 0.14 : glbInfo.coreReady ? 0.05 : 0;
-    const thumbWeight = thumbsPrewarmed ? 0.05 : thumbsHydrated ? 0.02 : 0.01;
+    const idbWeight = hydrated ? 0.08 : 0.02;
+    const fontWeight = fontsReady ? 0.05 : 0.01;
+    const artWeight = artReady ? 0.05 : 0.01;
+    const coreGlbWeight = glbInfo.coreProgress * (isMobileBoot ? 0.56 : 0.42);
+    const fullGlbWeight = isMobileBoot
+      ? 0
+      : (effectiveAllGlbReady ? 1 : glbInfo.progress) * 0.24;
+    const sceneWeight = effectiveSceneReady
+      ? isMobileBoot
+        ? 0.22
+        : 0.14
+      : glbInfo.coreReady
+        ? 0.08
+        : 0;
+    const thumbWeight = isMobileBoot
+      ? 0.04
+      : thumbsPrewarmed
+        ? 0.06
+        : thumbsHydrated
+          ? 0.02
+          : 0.01;
     return Math.min(
       1,
       idbWeight + fontWeight + artWeight + coreGlbWeight + fullGlbWeight + sceneWeight + thumbWeight
     );
   }, [
+    isMobileBoot,
     hydrated,
     fontsReady,
     artReady,
@@ -194,13 +216,11 @@ export const GameLoadingScreen: React.FC<GameLoadingScreenProps> = ({
 
   const allWorkDone =
     hydrated &&
-    thumbsHydrated &&
-    thumbsPrewarmed &&
     fontsReady &&
     glbInfo.coreReady &&
-    effectiveAllGlbReady &&
     effectiveSceneReady &&
-    minDwellDone;
+    minDwellDone &&
+    (isMobileBoot ? true : thumbsHydrated && thumbsPrewarmed && effectiveAllGlbReady);
 
   // Monotonic damped real progress bar animation driving GPU scaleX without layout reflows
   useEffect(() => {

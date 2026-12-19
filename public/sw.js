@@ -1,29 +1,13 @@
-// THERASON CLINIC — Smart Browser-First Cache Service Worker
-const ASSET_CACHE = 'therason-clinic-assets-v5';
-const FONT_CACHE = 'therason-clinic-fonts-v1';
-const SHELL_CACHE = 'therason-clinic-shell-v4';
+// THERASON CLINIC — Lightweight Smart-Update Service Worker
+const SW_VERSION = '2026-12-19-v7';
+const ASSET_CACHE = 'therason-clinic-assets-v7';
+const FONT_CACHE = 'therason-clinic-fonts-v2';
+const SHELL_CACHE = 'therason-clinic-shell-v7';
 
+// Keep install precache tiny (only splash art) so mobile first-open never freezes downloading MBs of GLBs
 const PRECACHE_ASSETS = [
   '/assets/aistudio/splash_cover.webp',
   '/assets/aistudio/splash_backdrop.webp',
-  '/models/med/Textures/colormap.png',
-  '/models/furn/desk.glb',
-  '/models/furn/chair_desk.glb',
-  '/models/furn/monitor.glb',
-  '/models/furn/coffee_table.glb',
-  '/models/furn/bookshelf.glb',
-  '/models/furn/plant_1.glb',
-  '/models/furn/plant_ficus.glb',
-  '/models/med/wheelchair.glb',
-  '/models/kenney_furn/desk_corner.glb',
-  '/models/kenney_furn/lamp_wall.glb',
-  '/models/kenney_furn/med_cabinet.glb',
-  '/models/furn/trashcan.glb',
-  '/models/furn/lamp_floor.glb',
-  '/models/furn/lamp_desk.glb',
-  '/models/nature/bush_1.glb',
-  '/models/nature/bush_2.glb',
-  '/models/nature/grass_clump.glb',
 ];
 
 self.addEventListener('install', (event) => {
@@ -36,7 +20,7 @@ self.addEventListener('install', (event) => {
             const hit = await cache.match(assetUrl);
             if (hit) return;
             const res = await fetch(assetUrl, { cache: 'default' });
-            if (await isValidAssetResponse(assetUrl, res, false)) {
+            if (res && res.ok && res.status === 200) {
               await cache.put(assetUrl, res);
             }
           } catch {
@@ -51,18 +35,34 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   const allowed = new Set([ASSET_CACHE, FONT_CACHE, SHELL_CACHE]);
   event.waitUntil(
-    Promise.all([
-      caches.keys().then((keys) =>
-        Promise.all(keys.filter((k) => !allowed.has(k)).map((k) => caches.delete(k)))
-      ),
-      self.clients.claim(),
-    ])
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => !allowed.has(k)).map((k) => caches.delete(k)));
+      await self.clients.claim();
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clients) {
+        client.postMessage({ type: 'THERASON_SW_UPDATED', version: SW_VERSION });
+      }
+    })()
   );
+});
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
+  if (data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  } else if (data.type === 'PURGE_ALL_CACHES') {
+    event.waitUntil(
+      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+    );
+  }
 });
 
 function shouldBypass(url) {
   const p = url.pathname;
   if (
+    p === '/sw.js' ||
     p.startsWith('/api/') ||
     p.startsWith('/src/') ||
     p.startsWith('/@') ||
@@ -81,14 +81,12 @@ async function isValidAssetResponse(pathname, res, isFromCache = false) {
   const ct = (res.headers.get('Content-Type') || '').toLowerCase();
   if (ct.includes('text/html')) return false;
 
-  // Fast-path: cached entries already validated when stored avoid cloning/reading multi-MB buffers
   if (isFromCache && res.headers.get('X-Therason-Valid') === '1') {
     return true;
   }
 
   if (pathname.endsWith('.glb')) {
     try {
-      // Inspect only the first 4 bytes when readable stream is available instead of buffering MBs
       if (res.body && typeof res.clone().body?.getReader === 'function') {
         const reader = res.clone().body.getReader();
         const head = new Uint8Array(4);
@@ -138,7 +136,10 @@ async function cacheFirst(request, cacheName) {
     networkRes = await fetch(new Request(request.url, { cache: 'reload' }));
   }
   if (await isValidAssetResponse(pathname, networkRes, false)) {
-    const cacheKey = pathname.startsWith('/models/') || pathname.startsWith('/assets/aistudio/') ? pathname : request;
+    const cacheKey =
+      pathname.startsWith('/models/') || pathname.startsWith('/assets/aistudio/')
+        ? pathname
+        : request;
     const headers = new Headers(networkRes.headers);
     headers.set('X-Therason-Valid', '1');
     networkRes
@@ -157,6 +158,21 @@ async function cacheFirst(request, cacheName) {
       .catch(() => {});
   }
   return networkRes;
+}
+
+async function networkFirstHtml(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  try {
+    const fresh = await fetch(request, { cache: 'no-store' });
+    if (fresh && fresh.ok && fresh.status === 200) {
+      cache.put(request, fresh.clone()).catch(() => {});
+      return fresh;
+    }
+  } catch {
+    // Offline fallback below
+  }
+  const cached = (await cache.match(request)) || (await cache.match('/'));
+  return cached || Response.error();
 }
 
 async function staleWhileRevalidate(request, cacheName, event) {
@@ -204,7 +220,7 @@ self.addEventListener('fetch', (event) => {
 
   const pathname = url.pathname;
 
-  // Heavy 3D GLBs, textures & key-art: Cache-First backed by shared CacheStorage
+  // Heavy 3D GLBs, textures & key-art: Cache-First on demand
   if (
     pathname.startsWith('/models/') ||
     pathname.endsWith('.glb') ||
@@ -220,8 +236,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell HTML navigation: fast Stale-While-Revalidate for instant mobile boot
-  if (req.mode === 'navigate' || pathname === '/') {
-    event.respondWith(staleWhileRevalidate(req, SHELL_CACHE, event));
+  // App shell HTML navigation: Network-First so returning users ALWAYS get the newest update immediately
+  if (req.mode === 'navigate' || pathname === '/' || pathname.endsWith('.html')) {
+    event.respondWith(networkFirstHtml(req, SHELL_CACHE));
   }
 });

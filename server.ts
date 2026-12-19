@@ -275,6 +275,16 @@ Write concise, encouraging, high-yield clinical mentor feedback in 2-3 sentences
 });
 
 async function startServer() {
+  // Never cache the Service Worker or versioned HTML shell so returning users receive updates immediately
+  app.use((req, res, next) => {
+    if (req.path === '/sw.js' || req.path === '/' || req.path.endsWith('.html')) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+    next();
+  });
+
   // Encourage browser & SW caching for static 3D GLB assets and splash artwork
   app.use(['/models', '/assets/aistudio'], (_req, res, next) => {
     res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
@@ -294,8 +304,10 @@ async function startServer() {
       express.static(distPath, {
         maxAge: '1d',
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith('.html')) {
-            res.setHeader('Cache-Control', 'no-cache');
+          if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
           } else if (/\.(glb|webp|png|js|css|woff2)$/i.test(filePath)) {
             res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
           }
@@ -303,6 +315,7 @@ async function startServer() {
       })
     );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

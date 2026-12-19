@@ -40,14 +40,20 @@ interface GlbRegistry {
   onAssetLoaded: (cb: (key: string) => void) => () => void;
 }
 
-const ASSET_CACHE_NAME = 'therason-clinic-assets-v6';
+const ASSET_CACHE_NAME = 'therason-clinic-assets-v7';
 const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v1',
   'therason-clinic-assets-v2',
   'therason-clinic-assets-v3',
   'therason-clinic-assets-v4',
   'therason-clinic-assets-v5',
+  'therason-clinic-assets-v6',
 ];
+
+const IS_MOBILE_DEVICE =
+  typeof navigator !== 'undefined' &&
+  (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && typeof window !== 'undefined' && window.innerWidth < 1024));
 
 // Tier 1 (Priority Core): Small clinic furniture, nature, animation packs & primary Rocketbox avatars
 const CORE_MODEL_PATHS: Record<string, string> = {
@@ -80,21 +86,26 @@ const CORE_MODEL_PATHS: Record<string, string> = {
   rb_boy_1: '/models/rocketbox/Male_Child_02.glb',
 };
 
-// Tier 2 (Deferred Streaming): FPP hands + additional diverse Rocketbox avatars (men, women, elders, children, staff)
-const EXTENDED_MODEL_PATHS: Record<string, string> = {
-  hand_left: '/models/chars/hand_left.glb',
-  hand_right: '/models/chars/hand_right.glb',
-  rb_male_young_1: '/models/rocketbox/Male_Adult_04.glb',
-  rb_male_young_2: '/models/rocketbox/Male_Adult_12.glb',
-  rb_male_casual: '/models/rocketbox/Male_Adult_18.glb',
-  rb_female_abaya: '/models/rocketbox/Female_Adult_10.glb',
-  rb_female_niqab: '/models/rocketbox/Female_Adult_16.glb',
-  rb_female_elder: '/models/rocketbox/Female_Adult_09.glb',
-  rb_boy_2: '/models/rocketbox/Male_Child_01.glb',
-  rb_girl_hijab: '/models/rocketbox/Female_Child_02.glb',
-  rb_doc_elder: '/models/rocketbox/Medical_Male_03.glb',
-  rb_scrubs_female: '/models/rocketbox/Medical_Female_01.glb',
-};
+// Tier 2 (Deferred Streaming): FPP hands + additional diverse Rocketbox avatars (skipped extra characters on mobile to save ~5MB download & huge RAM)
+const EXTENDED_MODEL_PATHS: Record<string, string> = IS_MOBILE_DEVICE
+  ? {
+      hand_left: '/models/chars/hand_left.glb',
+      hand_right: '/models/chars/hand_right.glb',
+    }
+  : {
+      hand_left: '/models/chars/hand_left.glb',
+      hand_right: '/models/chars/hand_right.glb',
+      rb_male_young_1: '/models/rocketbox/Male_Adult_04.glb',
+      rb_male_young_2: '/models/rocketbox/Male_Adult_12.glb',
+      rb_male_casual: '/models/rocketbox/Male_Adult_18.glb',
+      rb_female_abaya: '/models/rocketbox/Female_Adult_10.glb',
+      rb_female_niqab: '/models/rocketbox/Female_Adult_16.glb',
+      rb_female_elder: '/models/rocketbox/Female_Adult_09.glb',
+      rb_boy_2: '/models/rocketbox/Male_Child_01.glb',
+      rb_girl_hijab: '/models/rocketbox/Female_Child_02.glb',
+      rb_doc_elder: '/models/rocketbox/Medical_Male_03.glb',
+      rb_scrubs_female: '/models/rocketbox/Medical_Female_01.glb',
+    };
 
 const EXTRA_TEXTURE_ASSETS: Array<{ key: string; url: string; contentType: string }> = [
   {
@@ -235,11 +246,21 @@ function computeTemplateBounds(template: THREE.Object3D, rotY = 0): CachedBounds
 
 function refineGlbAssets(obj: THREE.Object3D, key = '') {
   const isRocketbox = key.startsWith('rb_');
+  const isLightProp =
+    key.startsWith('bush_') ||
+    key === 'grass_clump' ||
+    key === 'furn_trashcan' ||
+    key === 'furn_lamp_desk' ||
+    key === 'furn_lamp_wall' ||
+    key === 'furn_plant1' ||
+    key === 'furn_monitor';
+  const anisoCap = IS_MOBILE_DEVICE ? 2 : 8;
   obj.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {
       const m = child as THREE.Mesh;
-      m.castShadow = true;
-      m.receiveShadow = true;
+      // On mobile skip shadow casting on characters (they have contact shadow discs) & small props
+      m.castShadow = IS_MOBILE_DEVICE ? !(isRocketbox || isLightProp) : !isLightProp;
+      m.receiveShadow = IS_MOBILE_DEVICE ? !(isRocketbox || isLightProp) : true;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
         m.frustumCulled = false;
       }
@@ -262,18 +283,20 @@ function refineGlbAssets(obj: THREE.Object3D, key = '') {
         for (const tex of texSlots) {
           if (!tex) continue;
           tex.magFilter = THREE.LinearFilter;
-          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.minFilter = IS_MOBILE_DEVICE
+            ? THREE.LinearMipmapNearestFilter
+            : THREE.LinearMipmapLinearFilter;
           tex.generateMipmaps = true;
-          tex.anisotropy = Math.min(16, Math.max(1, maxGlbAnisotropy));
+          tex.anisotropy = Math.min(anisoCap, Math.max(1, maxGlbAnisotropy));
           tex.needsUpdate = true;
         }
         if ('roughness' in std) {
           if (isRocketbox) {
             // Rocketbox glTFs already ship calibrated PBR skin/fabric/hair roughness maps
-            std.envMapIntensity = 0.52;
+            std.envMapIntensity = IS_MOBILE_DEVICE ? 0.62 : 0.56;
             continue;
           }
-          std.envMapIntensity = std.map ? 0.44 : 0.56;
+          std.envMapIntensity = std.map ? 0.48 : 0.56;
           if (std.roughness > 0.94) {
             std.roughness = 0.85;
           } else if (std.metalness < 0.1 && std.roughness < 0.24) {
@@ -655,13 +678,14 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
     );
 
     // 2. Priority Tier 1 (Essential clinic furniture, world nature & core characters)
-    const isMobileDevice =
-      typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    await runTier(coreEntries, isMobileDevice ? 3 : 6, cache, true);
+    await runTier(coreEntries, IS_MOBILE_DEVICE ? 2 : 6, cache, true);
 
     // 3. Yield briefly so initial 3D clinic renders smoothly, then stream Tier 2 assets cleanly
     await yieldToUiFrame();
-    await runTier(extendedEntries, isMobileDevice ? 2 : 3, cache, true);
+    if (IS_MOBILE_DEVICE) {
+      await new Promise<void>((r) => setTimeout(r, 180));
+    }
+    await runTier(extendedEntries, IS_MOBILE_DEVICE ? 1 : 3, cache, true);
 
     // 4. Automatically recover any failed GLB (e.g. during server reload or transient drop)
     if (failedModelQueue.size > 0) {
