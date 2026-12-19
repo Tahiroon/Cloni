@@ -3,7 +3,6 @@ import {
   CLINIC_FLOOR_ELEV,
   RECEPTION_CHAIR_LOCAL_X,
   RECEPTION_CHAIR_LOCAL_Z,
-  SOLAR_ZONE,
   WORLD_TREES,
   WorldTreeDef,
   WorldTreeSpecies,
@@ -509,16 +508,6 @@ export function buildClinicWorld3D(
         diffuseColor.rgb = mix(diffuseColor.rgb, soilColor, bareEarth * 0.68);`
       );
   };
-  const asphaltMat = trackMat(
-    makeMat({
-      map: textures.asphalt,
-      bumpMap: textures.asphaltBump,
-      bumpScale: 0.026,
-      roughness: 0.95,
-      metalness: 0.0,
-    })
-  );
-  const sidewalkMat = trackMat(makeMat({ map: textures.sidewalk, roughness: 0.88, metalness: 0.01 }));
   const paverMat = trackMat(
     makeMat({
       map: textures.courtyardPaver,
@@ -528,7 +517,6 @@ export function buildClinicWorld3D(
       metalness: 0.02,
     })
   );
-  const curbMat = trackMat(makeMat({ color: 0xb6afa3, roughness: 0.78 }));
   const stuccoWhiteMat = trackMat(
     makeMat({
       map: textures.plasterAlbedo,
@@ -1202,49 +1190,30 @@ export function buildClinicWorld3D(
   addPilaster(22, 10, 0.28, 1.9);
   addPilaster(12, 22, 0.28, 1.15);
 
-  // Warm walnut vertical-slat feature wall backdrop + Mounted Reception Brand Logo
-  const slatBacking = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.036, 1.78, 3.05)),
-    darkMullionMat
-  );
-  slatBacking.position.set(12.11, 0.98, 18.6);
-  clinicBuildingGroup.add(slatBacking);
-  for (let sz = 17.16; sz <= 20.04; sz += 0.145) {
-    const slat = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.048, 1.72, 0.068)),
-      woodSlatMat
-    );
-    slat.position.set(12.126, 0.98, sz);
-    clinicBuildingGroup.add(slat);
-  }
-
-  const wallLogoFrame = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.046, 0.82, 2.68)),
-    darkMullionMat
-  );
-  wallLogoFrame.position.set(12.142, 1.43, 18.6);
-  clinicBuildingGroup.add(wallLogoFrame);
-
+  // Clean Reception Brand Emblem + "Powered by طاهر محمد" directly on the middle plaster wall (no wood slats or sign frame)
   const wallLogo = new THREE.Mesh(
-    trackGeom(new THREE.PlaneGeometry(2.56, 0.72)),
+    trackGeom(new THREE.PlaneGeometry(2.64, 0.74)),
     trackMat(
       makeMat({
         map: textures.therasonWall,
         emissiveMap: textures.therasonWall,
         emissive: 0xffffff,
-        emissiveIntensity: 0.34,
-        roughness: 0.45,
+        emissiveIntensity: 0.18,
+        transparent: true,
+        alphaTest: 0.02,
+        depthWrite: false,
+        roughness: 0.58,
         metalness: 0.04,
         polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     )
   );
   wallLogo.castShadow = false;
   wallLogo.receiveShadow = false;
   wallLogo.rotation.y = Math.PI / 2;
-  wallLogo.position.set(12.17, 1.43, 18.6);
+  wallLogo.position.set(12.114, 1.36, 18.6);
   clinicBuildingGroup.add(wallLogo);
 
   const wallCert = new THREE.Mesh(
@@ -1473,7 +1442,7 @@ export function buildClinicWorld3D(
       map: textures.therasonFacadeSign,
       emissiveMap: textures.therasonFacadeSign,
       emissive: 0xffffff,
-      emissiveIntensity: 0.36,
+      emissiveIntensity: 0.46,
       roughness: 0.44,
       metalness: 0.04,
       polygonOffset: true,
@@ -1583,9 +1552,6 @@ export function buildClinicWorld3D(
 
   const buildSpeciesTemplate = (species: WorldTreeSpecies): THREE.Group => {
     const t = new THREE.Group();
-    const isBirch = species === 'birch';
-    const bMat = isBirch ? birchBarkMat : barkMat;
-    const bKind: SpeciesTemplatePart['kind'] = isBirch ? 'birchBark' : 'bark';
 
     const addPart = (
       geom: THREE.BufferGeometry,
@@ -2842,25 +2808,35 @@ export function createCatalogMesh3D(
       logoPlaqueCanvas.height = 256;
       const lctx = logoPlaqueCanvas.getContext('2d')!;
       const drawLogoPlaque = (img?: HTMLImageElement) => {
-        lctx.fillStyle = '#1d63ed';
+        const bg = lctx.createLinearGradient(0, 0, 0, 256);
+        bg.addColorStop(0, '#0f3f9c');
+        bg.addColorStop(1, '#1d63ed');
+        lctx.fillStyle = bg;
         lctx.fillRect(0, 0, 512, 256);
         lctx.strokeStyle = '#93c5fd';
         lctx.lineWidth = 10;
         lctx.strokeRect(8, 8, 496, 240);
         if (img && img.complete && img.naturalWidth > 0) {
-          // Draw exact uploaded logo mark cleanly on left side
-          lctx.drawImage(img, 24, 24, 208, 208);
+          lctx.save();
+          lctx.beginPath();
+          lctx.roundRect(184, 22, 144, 144, 24);
+          lctx.clip();
+          lctx.drawImage(img, 184, 22, 144, 144);
+          lctx.restore();
+          lctx.strokeStyle = 'rgba(255,255,255,0.5)';
+          lctx.lineWidth = 3;
+          lctx.beginPath();
+          lctx.roundRect(184, 22, 144, 144, 24);
+          lctx.stroke();
         } else {
-          drawTherasonMark(lctx, 128, 134, 4.6, '#ffffff', '#16c762');
+          drawTherasonMark(lctx, 256, 94, 3.6, '#ffffff', '#16c762');
         }
-        lctx.fillStyle = '#ffffff';
-        lctx.font = '800 54px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        lctx.textAlign = 'left';
+        lctx.fillStyle = '#e0f2fe';
+        lctx.font = '700 32px "Cairo", "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        lctx.textAlign = 'center';
         lctx.textBaseline = 'middle';
-        lctx.fillText('THERASON', 240, 114);
-        lctx.fillStyle = '#bbf7d0';
-        lctx.font = '700 28px "Cairo", sans-serif';
-        lctx.fillText('علاج طبيعي', 246, 168);
+        lctx.direction = 'ltr';
+        lctx.fillText('Powered by طاهر محمد', 256, 208);
       };
       drawLogoPlaque();
       const logoPlaqueTex = new THREE.CanvasTexture(logoPlaqueCanvas);

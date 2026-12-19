@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export interface GlbProgressInfo {
   loaded: number;
@@ -24,6 +23,8 @@ interface GlbRegistry {
   progress: number;
   getProgressInfo: () => GlbProgressInfo;
   getModel: (key: string) => THREE.Object3D | null;
+  hasModel: (key: string) => boolean;
+  getAnimations: (key: string) => THREE.AnimationClip[];
   cloneNormalized: (
     key: string,
     opts: {
@@ -33,22 +34,22 @@ interface GlbRegistry {
       rotY?: number;
     }
   ) => THREE.Group | null;
-  cloneSkinned: (key: string, targetHeight: number) => THREE.Group | null;
   onCoreReady: (cb: () => void) => () => void;
   onReady: (cb: () => void) => () => void;
   onProgress: (cb: (info: GlbProgressInfo) => void) => () => void;
   onAssetLoaded: (cb: (key: string) => void) => () => void;
 }
 
-const ASSET_CACHE_NAME = 'therason-clinic-assets-v5';
+const ASSET_CACHE_NAME = 'therason-clinic-assets-v6';
 const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v1',
   'therason-clinic-assets-v2',
   'therason-clinic-assets-v3',
   'therason-clinic-assets-v4',
+  'therason-clinic-assets-v5',
 ];
 
-// Tier 1 (Priority Core): Small clinic furniture, world nature, textures & primary avatars
+// Tier 1 (Priority Core): Small clinic furniture, nature, animation packs & primary Rocketbox avatars
 const CORE_MODEL_PATHS: Record<string, string> = {
   furn_desk: '/models/furn/desk.glb',
   furn_chair_desk: '/models/furn/chair_desk.glb',
@@ -67,17 +68,32 @@ const CORE_MODEL_PATHS: Record<string, string> = {
   bush_1: '/models/nature/bush_1.glb',
   bush_2: '/models/nature/bush_2.glb',
   grass_clump: '/models/nature/grass_clump.glb',
-  char_woman_suit: '/models/chars/woman_suit.glb',
-  char_man2: '/models/chars/man_casual2.glb',
-  char_suit: '/models/chars/man_suit.glb',
+  // Rocketbox shared skeletal animations (25 clips each: idle, breathe, walk, stroll, sit, talk, wave, drink, work_table)
+  rb_anims_male: '/models/rocketbox/anims/male.glb',
+  rb_anims_female: '/models/rocketbox/anims/female.glb',
+  // Primary clinic cast (immediately available after boot)
+  rb_doc_male: '/models/rocketbox/Medical_Male_01.glb',
+  rb_doc_female: '/models/rocketbox/Medical_Female_02.glb',
+  rb_male_jalabiya: '/models/rocketbox/Male_Adult_15.glb',
+  rb_female_hijab: '/models/rocketbox/Female_Adult_06.glb',
+  rb_male_elder: '/models/rocketbox/Male_Adult_03.glb',
+  rb_boy_1: '/models/rocketbox/Male_Child_02.glb',
 };
 
-// Tier 2 (Deferred High-Detail): FPP clinician hands & heavy scanned patients streamed right after Tier 1
+// Tier 2 (Deferred Streaming): FPP hands + additional diverse Rocketbox avatars (men, women, elders, children, staff)
 const EXTENDED_MODEL_PATHS: Record<string, string> = {
   hand_left: '/models/chars/hand_left.glb',
   hand_right: '/models/chars/hand_right.glb',
-  char_sudanese_man_1: '/models/chars/patient_sudanese_1.glb',
-  char_patient_realistic_1: '/models/chars/patient_scanned_1.glb',
+  rb_male_young_1: '/models/rocketbox/Male_Adult_04.glb',
+  rb_male_young_2: '/models/rocketbox/Male_Adult_12.glb',
+  rb_male_casual: '/models/rocketbox/Male_Adult_18.glb',
+  rb_female_abaya: '/models/rocketbox/Female_Adult_10.glb',
+  rb_female_niqab: '/models/rocketbox/Female_Adult_16.glb',
+  rb_female_elder: '/models/rocketbox/Female_Adult_09.glb',
+  rb_boy_2: '/models/rocketbox/Male_Child_01.glb',
+  rb_girl_hijab: '/models/rocketbox/Female_Child_02.glb',
+  rb_doc_elder: '/models/rocketbox/Medical_Male_03.glb',
+  rb_scrubs_female: '/models/rocketbox/Medical_Female_01.glb',
 };
 
 const EXTRA_TEXTURE_ASSETS: Array<{ key: string; url: string; contentType: string }> = [
@@ -95,8 +111,8 @@ interface CachedBounds {
 }
 
 const loadedTemplates = new Map<string, THREE.Object3D>();
+const loadedAnimations = new Map<string, THREE.AnimationClip[]>();
 const normalizedBoundsCache = new Map<string, CachedBounds>();
-const skinnedBoundsCache = new Map<string, CachedBounds>();
 const coreListeners = new Set<() => void>();
 const listeners = new Set<() => void>();
 const progressListeners = new Set<(info: GlbProgressInfo) => void>();
@@ -129,8 +145,6 @@ const fileBytesTotal = new Map<string, number>();
 let maxGlbAnisotropy = 8;
 
 const _tmpBox = new THREE.Box3();
-const _tmpSize = new THREE.Vector3();
-const _tmpCenter = new THREE.Vector3();
 
 function buildProgressSnapshot(): GlbProgressInfo {
   let sumRatio = 0;
@@ -219,7 +233,8 @@ function computeTemplateBounds(template: THREE.Object3D, rotY = 0): CachedBounds
   return { size, center, minY };
 }
 
-function refineGlbAssets(obj: THREE.Object3D) {
+function refineGlbAssets(obj: THREE.Object3D, key = '') {
+  const isRocketbox = key.startsWith('rb_');
   obj.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {
       const m = child as THREE.Mesh;
@@ -253,6 +268,11 @@ function refineGlbAssets(obj: THREE.Object3D) {
           tex.needsUpdate = true;
         }
         if ('roughness' in std) {
+          if (isRocketbox) {
+            // Rocketbox glTFs already ship calibrated PBR skin/fabric/hair roughness maps
+            std.envMapIntensity = 0.52;
+            continue;
+          }
           std.envMapIntensity = std.map ? 0.44 : 0.56;
           if (std.roughness > 0.94) {
             std.roughness = 0.85;
@@ -302,28 +322,6 @@ export async function openAssetCache(): Promise<Cache | null> {
     }
   } catch {
     // Cache Storage unavailable (e.g. restricted context)
-  }
-  return null;
-}
-
-export async function getCachedAssetBlobUrl(url: string): Promise<string | null> {
-  const cache = await openAssetCache();
-  if (!cache) return null;
-  try {
-    const cached = await cache.match(url);
-    if (cached && cached.ok) {
-      const ct = (cached.headers.get('Content-Type') || '').toLowerCase();
-      if (ct.includes('text/html')) {
-        await cache.delete(url).catch(() => {});
-        return null;
-      }
-      const blob = await cached.blob();
-      if (blob.size > 0 && typeof URL !== 'undefined') {
-        return URL.createObjectURL(blob);
-      }
-    }
-  } catch {
-    // Ignore cache read failures
   }
   return null;
 }
@@ -473,25 +471,11 @@ function getBaseResourceDir(url: string): string {
 }
 
 function prewarmModelBounds(key: string, sceneObj: THREE.Object3D) {
+  if (key.startsWith('hand_') || key.startsWith('rb_')) return;
   try {
-    if (key.startsWith('char_') || key.startsWith('hand_')) {
-      if (!skinnedBoundsCache.has(key)) {
-        const probe = SkeletonUtils.clone(sceneObj);
-        probe.updateMatrixWorld(true);
-        _tmpBox.setFromObject(probe);
-        _tmpBox.getSize(_tmpSize);
-        _tmpBox.getCenter(_tmpCenter);
-        skinnedBoundsCache.set(key, {
-          size: _tmpSize.clone(),
-          center: _tmpCenter.clone(),
-          minY: _tmpBox.min.y,
-        });
-      }
-    } else {
-      const cacheKey = `${key}_${(0).toFixed(4)}`;
-      if (!normalizedBoundsCache.has(cacheKey)) {
-        normalizedBoundsCache.set(cacheKey, computeTemplateBounds(sceneObj, 0));
-      }
+    const cacheKey = `${key}_${(0).toFixed(4)}`;
+    if (!normalizedBoundsCache.has(cacheKey)) {
+      normalizedBoundsCache.set(cacheKey, computeTemplateBounds(sceneObj, 0));
     }
   } catch {
     // Non-fatal bounds warmup guard
@@ -543,11 +527,11 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
   };
 
   const parseBuffer = (buf: ArrayBuffer, url: string) =>
-    new Promise<THREE.Object3D>((resolve, reject) => {
+    new Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }>((resolve, reject) => {
       loader.parse(
         buf,
         getBaseResourceDir(url),
-        (gltf) => resolve(gltf.scene),
+        (gltf) => resolve({ scene: gltf.scene, animations: gltf.animations || [] }),
         (err) => reject(err || new Error(`Parse failed for ${url}`))
       );
     });
@@ -564,13 +548,18 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
         if (yieldOnHeavy && buf.byteLength > 55_000) {
           await yieldToUiFrame();
         }
-        const sceneObj = await parseBuffer(buf, url);
+        const parsed = await parseBuffer(buf, url);
         if (yieldOnHeavy && buf.byteLength > 140_000) {
           await yieldToUiFrame();
         }
-        refineGlbAssets(sceneObj);
-        loadedTemplates.set(key, sceneObj);
-        prewarmModelBounds(key, sceneObj);
+        if (parsed.animations.length > 0) {
+          loadedAnimations.set(key, parsed.animations);
+        }
+        if (!key.startsWith('rb_anims_')) {
+          refineGlbAssets(parsed.scene, key);
+          loadedTemplates.set(key, parsed.scene);
+          prewarmModelBounds(key, parsed.scene);
+        }
         if (yieldOnHeavy && buf.byteLength > 300_000) {
           await yieldToUiFrame();
         }
@@ -615,10 +604,15 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
       for (const [key, url] of pending) {
         try {
           const buf = await fetchAndCacheBinary(key, url, 'model/gltf-binary', cache, true);
-          const sceneObj = await parseBuffer(buf, url);
-          refineGlbAssets(sceneObj);
-          loadedTemplates.set(key, sceneObj);
-          prewarmModelBounds(key, sceneObj);
+          const parsed = await parseBuffer(buf, url);
+          if (parsed.animations.length > 0) {
+            loadedAnimations.set(key, parsed.animations);
+          }
+          if (!key.startsWith('rb_anims_')) {
+            refineGlbAssets(parsed.scene, key);
+            loadedTemplates.set(key, parsed.scene);
+            prewarmModelBounds(key, parsed.scene);
+          }
           failedModelQueue.delete(key);
           assetLoadedListeners.forEach((cb) => cb(key));
         } catch {
@@ -692,6 +686,12 @@ export const glbRegistry: GlbRegistry = {
   getModel(key: string) {
     return loadedTemplates.get(key) || null;
   },
+  hasModel(key: string) {
+    return loadedTemplates.has(key);
+  },
+  getAnimations(key: string) {
+    return loadedAnimations.get(key) || [];
+  },
   cloneNormalized(key, opts) {
     const template = loadedTemplates.get(key);
     if (!template) return null;
@@ -741,39 +741,6 @@ export const glbRegistry: GlbRegistry = {
 
     const wrapper = new THREE.Group();
     wrapper.add(rotHolder);
-    return wrapper;
-  },
-  cloneSkinned(key, targetHeight) {
-    const template = loadedTemplates.get(key);
-    if (!template) return null;
-
-    let bounds = skinnedBoundsCache.get(key);
-    if (!bounds) {
-      const probe = SkeletonUtils.clone(template);
-      probe.updateMatrixWorld(true);
-      _tmpBox.setFromObject(probe);
-      _tmpBox.getSize(_tmpSize);
-      _tmpBox.getCenter(_tmpCenter);
-      bounds = {
-        size: _tmpSize.clone(),
-        center: _tmpCenter.clone(),
-        minY: _tmpBox.min.y,
-      };
-      skinnedBoundsCache.set(key, bounds);
-    }
-    if (bounds.size.y < 1e-5) return null;
-
-    const clone = SkeletonUtils.clone(template);
-    const scale = targetHeight / bounds.size.y;
-    clone.scale.multiplyScalar(scale);
-    clone.position.set(
-      -bounds.center.x * scale,
-      -bounds.minY * scale,
-      -bounds.center.z * scale
-    );
-
-    const wrapper = new THREE.Group();
-    wrapper.add(clone);
     return wrapper;
   },
   onCoreReady(cb) {

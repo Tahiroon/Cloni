@@ -1489,92 +1489,87 @@ export function createTextureBundle(
     const H = 576;
     const [c, ctx] = makeCanvas(mobileOpt ? 1024 : W, mobileOpt ? 288 : H);
 
-    const drawTherasonWall = () => {
+    const drawTherasonWall = (img?: HTMLImageElement) => {
       ctx.save();
       if (mobileOpt) ctx.scale(0.5, 0.5);
       ctx.clearRect(0, 0, W, H);
 
-      // Deep architectural midnight-navy panel so crisp white lettering pops cleanly off pale clinic plaster
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, '#0a1f3d');
-      bgGrad.addColorStop(0.55, '#0f2b52');
-      bgGrad.addColorStop(1, '#091b36');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
-
-      // Subtle architectural bevel border & bright cyan medical inner rule
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(18, 18, W - 36, H - 36);
-
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(34, 34, W - 68, H - 68);
-
-      // Left official royal-blue emblem badge with exact Therason mark
+      // Transparent background — centered emblem logo + Powered by طاهر محمد ONLY (no signboard box or borders)
+      const bSize = 310;
+      const bx = (W - bSize) * 0.5;
+      const by = 40;
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 8;
       ctx.fillStyle = '#1d63ed';
       ctx.beginPath();
-      ctx.roundRect(108, 138, 280, 280, 56);
+      ctx.roundRect(bx, by, bSize, bSize, 62);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-      ctx.lineWidth = 6;
+      ctx.restore();
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(bx + 10, by + 10, bSize - 20, bSize - 20, 52);
+        ctx.clip();
+        ctx.drawImage(img, bx + 10, by + 10, bSize - 20, bSize - 20);
+        ctx.restore();
+      } else {
+        drawTherasonMark(ctx, W * 0.5, by + bSize * 0.52, 6.6, '#ffffff', '#16c762');
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bSize, bSize, 62);
       ctx.stroke();
-      drawTherasonMark(ctx, 248, 286, 6.2, '#ffffff', '#16c762');
 
-      // High-contrast crisp THERASON title (weight 800 matches loaded Google Font)
-      ctx.direction = 'ltr';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.font = '800 176px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-      const word = 'THERASON';
-      const letterGap = 18;
-      let cursorX = 432;
-      const titleY = 224;
-      for (let i = 0; i < word.length; i++) {
-        const ch = word[i];
-        // Crisp dark relief shadow (zero blur) + pure white foreground stroke & fill
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.65)';
-        ctx.fillText(ch, cursorX + 4, titleY + 5);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(ch, cursorX, titleY);
-        cursorX += ctx.measureText(ch).width + letterGap;
-      }
-
-      // Accent gradient divider line between title and subtitle
-      const divGrad = ctx.createLinearGradient(432, 0, Math.max(cursorX - letterGap, 1820), 0);
-      divGrad.addColorStop(0, '#38bdf8');
-      divGrad.addColorStop(0.55, '#22c55e');
-      divGrad.addColorStop(1, 'rgba(56, 189, 248, 0.25)');
+      // Subtle accent underline
+      const divGrad = ctx.createLinearGradient(640, 0, W - 640, 0);
+      divGrad.addColorStop(0, 'rgba(2, 132, 199, 0.08)');
+      divGrad.addColorStop(0.5, '#0284c7');
+      divGrad.addColorStop(1, 'rgba(29, 78, 216, 0.08)');
       ctx.fillStyle = divGrad;
-      ctx.fillRect(432, 336, 1460, 8);
+      ctx.fillRect(640, 388, W - 1280, 6);
 
-      // Crisp, high-legibility clinical subtitle
-      ctx.font = '700 50px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-      const subText = 'CLINICAL REHAB & SPORTS CARE';
-      let subX = 436;
-      const subY = 414;
-      for (let i = 0; i < subText.length; i++) {
-        const sch = subText[i];
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.5)';
-        ctx.fillText(sch, subX + 2, subY + 2);
-        ctx.fillStyle = '#bae6fd';
-        ctx.fillText(sch, subX, subY);
-        subX += ctx.measureText(sch).width + 3;
-      }
+      // Crisp dark-blue credit line directly on light plaster wall
+      ctx.direction = 'ltr';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '800 98px "Cairo", "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
+      ctx.fillText('Powered by طاهر محمد', W * 0.5 + 2, 474 + 4);
+      const nameGrad = ctx.createLinearGradient(W * 0.5 - 520, 420, W * 0.5 + 520, 530);
+      nameGrad.addColorStop(0, '#0c4a6e');
+      nameGrad.addColorStop(0.5, '#0369a1');
+      nameGrad.addColorStop(1, '#1e3a8a');
+      ctx.fillStyle = nameGrad;
+      ctx.fillText('Powered by طاهر محمد', W * 0.5, 474);
 
       ctx.restore();
     };
 
+    let loadedWallLogoImg: HTMLImageElement | undefined;
     drawTherasonWall();
     const tex = track(finalizeTexture(c, aniso, 1, 1, true, true));
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = true;
 
+    if (typeof Image !== 'undefined') {
+      const wImg = new Image();
+      wImg.onload = () => {
+        if (disposed) return;
+        loadedWallLogoImg = wImg;
+        drawTherasonWall(loadedWallLogoImg);
+        tex.needsUpdate = true;
+      };
+      wImg.src = '/assets/aistudio/IMG_20261218_233603_122_330a8c6f.jpg';
+    }
+
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       document.fonts.ready.then(() => {
         if (disposed) return;
-        drawTherasonWall();
+        drawTherasonWall(loadedWallLogoImg);
         tex.needsUpdate = true;
       });
     }
@@ -2231,6 +2226,7 @@ export function createTextureBundle(
     const targetH = mobileOpt ? 216 : 288;
     const [c, ctx] = makeCanvas(targetW, targetH);
 
+    let loadedLogoImg: HTMLImageElement | undefined;
     const drawFacadeSign = () => {
       ctx.save();
       ctx.scale(targetW / W, targetH / H);
@@ -2246,42 +2242,43 @@ export function createTextureBundle(
       ctx.lineWidth = 12;
       ctx.strokeRect(12, 12, W - 24, H - 24);
 
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      // Centered logo emblem ONLY (no THERASON / clinic title text)
+      const bSize = 212;
+      const bx = (W - bSize) * 0.5;
+      const by = 44;
+      ctx.fillStyle = '#1d63ed';
       ctx.beginPath();
-      ctx.arc(215, 216, 108, 0, Math.PI * 2);
+      ctx.roundRect(bx, by, bSize, bSize, 40);
       ctx.fill();
-      drawTherasonMark(ctx, 220, 218, 4.5, '#ffffff', '#4ade80');
-
-      ctx.direction = 'ltr';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-
-      ctx.font = '800 140px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-      const title = 'THERASON';
-      let tx = 382;
-      for (let i = 0; i < title.length; i++) {
-        const ch = title[i];
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.6)';
-        ctx.fillText(ch, tx + 3, 166);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(ch, tx, 162);
-        tx += ctx.measureText(ch).width + 12;
+      if (loadedLogoImg && loadedLogoImg.complete && loadedLogoImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(bx + 8, by + 8, bSize - 16, bSize - 16, 34);
+        ctx.clip();
+        ctx.drawImage(loadedLogoImg, bx + 8, by + 8, bSize - 16, bSize - 16);
+        ctx.restore();
+      } else {
+        drawTherasonMark(ctx, W * 0.5, by + bSize * 0.52, 4.6, '#ffffff', '#4ade80');
       }
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.72)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bSize, bSize, 40);
+      ctx.stroke();
 
+      // Subtle cyan divider
       ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(384, 248, 990, 6);
+      ctx.fillRect(390, 286, W - 780, 5);
 
-      ctx.font = '700 72px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-      const sub = 'PHYSIOTHERAPY CLINIC';
-      let sx = 388;
-      for (let i = 0; i < sub.length; i++) {
-        const sch = sub[i];
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.5)';
-        ctx.fillText(sch, sx + 2, 322);
-        ctx.fillStyle = '#bae6fd';
-        ctx.fillText(sch, sx, 320);
-        sx += ctx.measureText(sch).width + 5;
-      }
+      // Credit underneath logo
+      ctx.direction = 'ltr';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '700 84px "Cairo", "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+      ctx.fillText('Powered by طاهر محمد', W * 0.5 + 3, 356 + 3);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillText('Powered by طاهر محمد', W * 0.5, 356);
       ctx.restore();
     };
 
@@ -2290,6 +2287,17 @@ export function createTextureBundle(
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = true;
+
+    if (typeof Image !== 'undefined') {
+      const fImg = new Image();
+      fImg.onload = () => {
+        if (disposed) return;
+        loadedLogoImg = fImg;
+        drawFacadeSign();
+        tex.needsUpdate = true;
+      };
+      fImg.src = '/assets/aistudio/IMG_20261218_233603_122_330a8c6f.jpg';
+    }
 
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       document.fonts.ready.then(() => {

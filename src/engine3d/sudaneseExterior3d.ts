@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { SOLAR_ZONE } from '../engine/isometricMath';
-import { glbRegistry } from './glbRegistry';
 import { TextureBundle } from './textures3d';
 
 export interface SudaneseExteriorOptions {
@@ -1404,18 +1403,6 @@ function createSudaneseRedBrickTexture(): THREE.CanvasTexture {
   return configureTex(c, 2, 2, true, false);
 }
 
-/** Worn faded road paint texture (chipped stripes, never sterile bright plastic lines!) */
-function createWornPaintTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeTexCanvas(256, 64);
-  ctx.fillStyle = '#ddd6c7';
-  ctx.fillRect(0, 0, 256, 64);
-  for (let i = 0; i < 420; i++) {
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(68, 62, 56, 0.55)' : 'rgba(130, 118, 100, 0.35)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 64, 2 + Math.random() * 14, 2 + Math.random() * 9);
-  }
-  return configureTex(c, 1, 1, true, true);
-}
-
 /** Sun-faded Khartoum yellow & black speed bump (مطبة) texture */
 function createSpeedBumpTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeTexCanvas(256, 64);
@@ -1742,65 +1729,6 @@ function createInterlockSidewalkTexture(): THREE.CanvasTexture {
   return configureTex(c, 1, 1, true, false);
 }
 
-/** Accessible / Ambulance blue parking bay decal */
-function createAccessibleBayTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeTexCanvas(256, 512);
-  ctx.fillStyle = '#0e69b8';
-  ctx.fillRect(0, 0, 256, 512);
-  ctx.strokeStyle = '#f5f2ea';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(14, 14, 228, 484);
-
-  // Subtle wheelchair emblem + ambulance cross
-  ctx.fillStyle = '#f5f2ea';
-  ctx.beginPath();
-  ctx.arc(128, 178, 20, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#f5f2ea';
-  ctx.lineWidth = 15;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(128, 204);
-  ctx.lineTo(128, 268);
-  ctx.lineTo(176, 268);
-  ctx.lineTo(192, 326);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(114, 290, 42, 0.25, Math.PI * 1.48);
-  ctx.stroke();
-
-  // Cross emblem on bottom half
-  ctx.fillStyle = 'rgba(245,242,234,0.88)';
-  ctx.fillRect(114, 386, 28, 72);
-  ctx.fillRect(92, 408, 72, 28);
-  return configureTex(c, 1, 1, true, true);
-}
-
-/** Illuminated clinic monument totem sign */
-function createClinicTotemTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeTexCanvas(512, 256);
-  const bg = ctx.createLinearGradient(0, 0, 0, 256);
-  bg.addColorStop(0, '#072244');
-  bg.addColorStop(1, '#0c3b70');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 256);
-
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(12, 12, 488, 232);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '800 66px "Plus Jakarta Sans", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('THERASON', 256, 108);
-
-  ctx.fillStyle = '#7dd3fc';
-  ctx.font = '700 40px "Cairo", sans-serif';
-  ctx.fillText('عيادة علاج طبيعي', 256, 178);
-  return configureTex(c, 1, 1, true, true);
-}
-
 /** Authentic weathered Sudanese corner grocery signboard (بقالة النيل • رصيد • غاز • ثلج) */
 function createShopSignTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeTexCanvas(512, 160);
@@ -1900,23 +1828,6 @@ function createShopGoodsTexture(): THREE.CanvasTexture {
       idx++;
     }
   }
-  return configureTex(c, 1, 1, true, true);
-}
-
-/** Ambulance side livery */
-function createAmbulanceBadgeTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeTexCanvas(256, 128);
-  ctx.fillStyle = '#f4f2ec';
-  ctx.fillRect(0, 0, 256, 128);
-  ctx.fillStyle = '#dc2626';
-  ctx.fillRect(0, 86, 256, 24);
-  ctx.fillStyle = '#dc2626';
-  ctx.fillRect(42, 18, 20, 56);
-  ctx.fillRect(24, 36, 56, 20);
-  ctx.fillStyle = '#0f294a';
-  ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('AMBULANCE', 102, 60);
   return configureTex(c, 1, 1, true, true);
 }
 
@@ -2539,7 +2450,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     darkMullionMat,
     aluminumTrimMat,
     woodSlatMat,
-    entranceSconceMat,
     pillarLanternMat,
     anisotropy,
   } = opts;
@@ -2594,21 +2504,16 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const neemFoliageTex = trackedTex(createNeemFoliageTexture());
   const usharLeafTex = trackedTex(createUsharLeafTexture());
   const breezeBlockTex = trackedTex(createSudaneseBreezeBlockTexture());
-  const wornPaintTex = trackedTex(createWornPaintTexture());
   const speedBumpTex = trackedTex(createSpeedBumpTexture());
   const redBrickTex = trackedTex(createSudaneseRedBrickTexture());
   const engineLouverTex = trackedTex(createEngineLouverTexture());
   const rakshaDashTex = trackedTex(createRakshaDashTexture());
-
   const sidewalkTex = trackedTex(createInterlockSidewalkTexture());
-  const bayTex = trackedTex(createAccessibleBayTexture());
-  const totemTex = trackedTex(createClinicTotemTexture());
   const shopSignTex = trackedTex(createShopSignTexture());
   const shopSignAltTex = trackedTex(createShopSignAltTexture());
   const shopPlacardTex = trackedTex(createShopPlacardTexture('ثلج • بارد', 'رصيد • غاز', '#0f4c5c', '#fde047'));
   const shopPlacardAltTex = trackedTex(createShopPlacardTexture('مياه • خبز', 'شاي • سكر', '#7f1d1d', '#fde68a'));
   const shopGoodsTex = trackedTex(createShopGoodsTexture());
-  const ambulanceSideTex = trackedTex(createAmbulanceBadgeTexture());
   const rakshaNoseGrilleTex = trackedTex(createRakshaNoseGrilleTexture());
   const rakshaSeatLeopardTex = trackedTex(createRakshaSeatTexture('leopard'));
   const rakshaSeatBlackTex = trackedTex(createRakshaSeatTexture('black_quilt'));
@@ -2641,7 +2546,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const plateRakshaTex2 = trackedTex(createRakshaGreenPlateTexture('5183'));
   const plateRakshaTex3 = trackedTex(createRakshaGreenPlateTexture('3749'));
   const plateRakshaTex4 = trackedTex(createRakshaGreenPlateTexture('8294'));
-  const plateRakshaGreenTex = plateRakshaTex;
   // Authentic Sudanese Khartoum car plates (`خ 4` private, `خ 3` commercial/taxi, `خ 2` utility/work)
   const plateCarTex = trackedTex(createLicensePlateTexture('28419', 'خ 4', '#fbf8f1', '#0c4a6e'));
   const plateCarTex2 = trackedTex(createLicensePlateTexture('54107', 'خ 3', '#fbf8f1', '#9a3412'));
@@ -2786,24 +2690,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const curbBlackMat = trackMat(makeMat({ color: 0x262626, roughness: 0.92, metalness: 0.01 }));
   const curbWhiteMat = trackMat(makeMat({ color: 0xcfc6b6, roughness: 0.94, metalness: 0.0 }));
   const curbCreamMat = trackMat(makeMat({ color: 0xc6baa6, roughness: 0.94, metalness: 0.0 }));
-  const stripeWhiteMat = trackMat(
-    makeMat({
-      map: wornPaintTex,
-      roughness: 0.9,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    })
-  );
-  const bayBlueMat = trackMat(
-    makeMat({
-      map: bayTex,
-      roughness: 0.78,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    })
-  );
 
   // Authentic weathered Sudanese plastered villa palette (multi-tone realism, zero cartoon pastels!)
   const villaCreamMat = trackMat(
@@ -2907,10 +2793,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const shopGoodsMat = trackMat(
     makeMat({ map: shopGoodsTex, emissive: 0xffe4b5, emissiveIntensity: 0.14, roughness: 0.72 })
   );
-  const totemSignMat = trackMat(
-    makeMat({ map: totemTex, emissive: 0x0ea5e9, emissiveIntensity: 0.36, roughness: 0.35 })
-  );
-  const ambulanceSideMat = trackMat(makeMat({ map: ambulanceSideTex, roughness: 0.32, metalness: 0.12 }));
 
   // Photo-accurate Raksha paint materials (weathered paint maps so every Raksha differs in color AND condition!)
   const rakshaYellowPaintTex = trackedTex(createVehiclePaintTexture('#f0a818', 0.14));
@@ -2955,9 +2837,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   );
   const wheelRakshaFaceMat = trackMat(makeMat({ map: wheelRakshaTex, roughness: 0.44, metalness: 0.42 }));
   const wheelRakshaPlainFaceMat = trackMat(makeMat({ map: wheelRakshaPlainTex, roughness: 0.62, metalness: 0.3 }));
-  const rakshaGreenPlateMat = trackMat(
-    makeMat({ map: plateRakshaGreenTex, roughness: 0.36, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
-  );
 
   // Diverse fleet: classic Yellow (clean & dusty), Black, Emerald Green, Maroon, Navy, Teal — matching reference photo!
   const rakshaLiveries: Array<{
@@ -3051,7 +2930,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     })
   );
   const chevronTapeMat = trackMat(makeMat({ map: chevronTapeTex, roughness: 0.36, metalness: 0.12 }));
-  const redCrossMat = trackMat(makeMat({ color: 0xdc2626, roughness: 0.34, metalness: 0.08 }));
   const beaconRedMat = trackMat(
     makeMat({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.35, roughness: 0.22 })
   );
@@ -3083,25 +2961,19 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     makePlateMat(plateRakshaTex3),
     makePlateMat(plateRakshaTex4),
   ];
-  const plateRakshaMat = plateRakshaMats[0];
   const plateCarMat = makePlateMat(plateCarTex);
   const plateCarMat2 = makePlateMat(plateCarTex2);
   const plateCarMat3 = makePlateMat(plateCarTex3);
   const plateAmbMat = makePlateMat(plateAmbTex);
-  const bikeBlueMat = trackMat(makeMat({ color: 0x0284c7, roughness: 0.36, metalness: 0.55 }));
   const streetLampGlowMat = trackMat(
     makeMat({ color: 0xfff3d0, emissive: 0xf59e0b, emissiveIntensity: 0.18, roughness: 0.28 })
   );
   const utilityConcreteMat = trackMat(makeMat({ color: 0xa89d8b, roughness: 0.9 }));
-  const palmTrunkMat = trackMat(
-    makeMat({ color: 0x826344, bumpMap: textures.barkBump, bumpScale: 0.045, roughness: 0.92 })
-  );
   const shrubLeafMat = trackMat(makeMat({ color: 0x366d32, roughness: 0.85 }));
   const bougMagentaMat = trackMat(makeMat({ color: 0xc82b6e, roughness: 0.78 }));
   const bougCoralMat = trackMat(makeMat({ color: 0xe05d4e, roughness: 0.78 }));
   const bougPinkMat = trackMat(makeMat({ color: 0xe56ba2, roughness: 0.78 }));
   const solarPadConcreteMat = trackMat(makeMat({ map: solarSlabTex, color: 0xe6dccb, roughness: 0.96, metalness: 0.0 }));
-  const solarRailMat = trackMat(makeMat({ color: 0x8b95a3, roughness: 0.38, metalness: 0.74 }));
   const sugarSackMat = trackMat(makeMat({ map: sugarSackTex, roughness: 0.92, metalness: 0.0 }));
   const onionSackMat = trackMat(makeMat({ map: onionSackTex, roughness: 0.86, metalness: 0.0 }));
   const charcoalSackMat = trackMat(makeMat({ color: 0x1e1d1c, roughness: 0.95, metalness: 0.02 }));
@@ -4653,7 +4525,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   // =========================================================================
   const lobeG = trackGeom(new THREE.DodecahedronGeometry(0.28, 1));
   const flowerG = trackGeom(new THREE.DodecahedronGeometry(0.11, 0));
-  const soilMat = trackMat(makeMat({ color: 0x563c27, roughness: 0.96 }));
   const terracottaPotMat = trackMat(makeMat({ color: 0xb6603b, roughness: 0.88 }));
   const bollardLampMat = trackMat(
     makeMat({ color: 0xffe8b0, emissive: 0xfbbf24, emissiveIntensity: 0.35, roughness: 0.25 })
@@ -6489,8 +6360,10 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       };
       wheelGeomCache.set(key, wgCache);
     }
+    const steerPivot = new THREE.Group();
+    steerPivot.position.set(x, y, z);
+    steerPivot.rotation.order = 'YXZ';
     const wg = new THREE.Group();
-    wg.position.set(x, y, z);
     const tread = new THREE.Mesh(wgCache.tireG, tireMat);
     tread.castShadow = true;
     tread.receiveShadow = true;
@@ -6502,8 +6375,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     faceOutL.position.x = -width * 0.502;
     const hub = new THREE.Mesh(wgCache.hubG, rimMat);
     wg.add(tread, faceOutR, faceOutL, hub);
-    parent.add(wg);
-    return { pivot: wg, faceR: faceOutR, faceL: faceOutL };
+    steerPivot.add(wg);
+    parent.add(steerPivot);
+    return { steerPivot, pivot: wg, faceR: faceOutR, faceL: faceOutL };
   };
 
   // Sculpted Raksha lower bulbous front apron & leg-shield (plump rounded Bajaj RE curve matching reference photo!)
@@ -6849,22 +6723,36 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     trackMat(makeMat({ color: 0x472c18, roughness: 0.86 })),
   ];
   const occShirtMats = [
-    trackMat(makeMat({ color: 0xe6dfd2, roughness: 0.88 })), // cream jalabiya
+    trackMat(makeMat({ color: 0xece5d8, roughness: 0.88 })), // cream jalabiya
     trackMat(makeMat({ color: 0x2563eb, roughness: 0.84 })), // blue shirt
     trackMat(makeMat({ color: 0x374151, roughness: 0.86 })), // dark slate
     trackMat(makeMat({ color: 0x9a3412, roughness: 0.85 })), // rust terracotta
     trackMat(makeMat({ color: 0x166534, roughness: 0.85 })), // emerald shirt
+    trackMat(makeMat({ color: 0x8b1e3f, roughness: 0.86 })), // Sudanese thobe maroon
+    trackMat(makeMat({ color: 0x0e7490, roughness: 0.85 })), // Nile teal
+    trackMat(makeMat({ color: 0xb45309, roughness: 0.86 })), // warm ochre
   ];
+  const occHeadwrapMats = [
+    trackMat(makeMat({ color: 0xf4efe6, roughness: 0.9 })),  // white emma/turban
+    trackMat(makeMat({ color: 0x1e293b, roughness: 0.9 })),  // dark hijab
+    trackMat(makeMat({ color: 0x7c2d12, roughness: 0.88 })), // henna/rust scarf
+    trackMat(makeMat({ color: 0x0f766e, roughness: 0.88 })), // teal scarf
+    trackMat(makeMat({ color: 0x3f2e24, roughness: 0.9 })),  // dark hair/cap
+  ];
+  const occBagMat = trackMat(makeMat({ color: 0x4b3621, roughness: 0.88 }));
   const occPantsMat = trackMat(makeMat({ color: 0x1e293b, roughness: 0.9 }));
-  const buildSeatedPerson = (shirtIdx: number, skinIdx: number, isDriver = false) => {
+  const occTurbanG = trackGeom(new THREE.TorusGeometry(0.088, 0.036, 7, 12).rotateX(Math.PI / 2));
+  const occScarfDrapeG = trackGeom(new THREE.BoxGeometry(0.22, 0.2, 0.14));
+  const occBagG = trackGeom(new THREE.BoxGeometry(0.18, 0.13, 0.12));
+  const buildSeatedPerson = (shirtIdx: number, skinIdx: number, isDriver = false, variant = 0) => {
     const p = new THREE.Group();
-    const skin = occSkinMats[skinIdx % occSkinMats.length];
-    const shirt = occShirtMats[shirtIdx % occShirtMats.length];
-    const legs = new THREE.Mesh(occLegsG, occPantsMat);
+    const skin = occSkinMats[Math.abs(skinIdx) % occSkinMats.length];
+    const shirt = occShirtMats[Math.abs(shirtIdx) % occShirtMats.length];
+    const legs = new THREE.Mesh(occLegsG, variant % 4 === 2 ? shirt : occPantsMat);
     legs.position.set(0, 0.05, 0.08);
     const torso = new THREE.Mesh(occTorsoG, shirt);
     torso.position.set(0, 0.26, -0.02);
-    torso.rotation.x = isDriver ? 0.16 : -0.05;
+    torso.rotation.x = isDriver ? 0.16 : -0.06;
     const head = new THREE.Mesh(occHeadG, skin);
     head.position.set(0, 0.51, isDriver ? 0.02 : -0.03);
     p.add(legs, torso, head);
@@ -6880,9 +6768,41 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         p.add(arm);
       }
     } else {
-      const wrap = new THREE.Mesh(occCapG, shirt);
-      wrap.position.set(0, 0.575, -0.03);
-      p.add(wrap);
+      const style = Math.abs(variant) % 4;
+      const wrapMat = occHeadwrapMats[(Math.abs(shirtIdx) + Math.abs(variant)) % occHeadwrapMats.length];
+      if (style === 0) {
+        // Sudanese emma/turban
+        const turb = new THREE.Mesh(occTurbanG, occHeadwrapMats[0]);
+        turb.position.set(0, 0.56, -0.03);
+        p.add(turb);
+      } else if (style === 1) {
+        // Draped scarf / hijab / thobe shoulder wrap
+        const scarf = new THREE.Mesh(occScarfDrapeG, wrapMat);
+        scarf.position.set(0, 0.45, -0.05);
+        const cap = new THREE.Mesh(occCapG, wrapMat);
+        cap.scale.set(1.08, 1.12, 1.08);
+        cap.position.set(0, 0.56, -0.03);
+        p.add(scarf, cap);
+      } else {
+        const cap = new THREE.Mesh(occCapG, style === 2 ? wrapMat : occHeadwrapMats[4]);
+        cap.position.set(0, 0.575, -0.03);
+        p.add(cap);
+      }
+      // Subtle folded arms resting on lap + occasional shopping bag/parcel
+      for (const sx of [-1, 1]) {
+        const arm = new THREE.Mesh(occArmG, shirt);
+        arm.scale.set(0.9, 0.78, 0.9);
+        arm.rotation.x = Math.PI / 2 - 0.55;
+        arm.rotation.z = sx * 0.24;
+        arm.position.set(sx * 0.135, 0.24, 0.07);
+        p.add(arm);
+      }
+      if (style === 1 || style === 3) {
+        const bag = new THREE.Mesh(occBagG, occBagMat);
+        bag.position.set(0, 0.15, 0.12);
+        bag.rotation.y = (style === 1 ? 1 : -1) * 0.2;
+        p.add(bag);
+      }
     }
     return p;
   };
@@ -6905,13 +6825,17 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     sh.position.set(0, 0.008, -0.02);
     r.add(sh);
 
-    // 3 sculpted wheels (front pushed cleanly forward at z = +0.94 with glossy chrome hubcap bosses!)
-    for (const [wx, wz] of [
-      [0, 0.94],
-      [-0.55, -0.64],
-      [0.55, -0.64],
-    ]) {
-      const w = addSculptedWheel(r, wx, 0.22, wz, 0.22, 0.148, initLiv.wheelFace);
+    // Steerable front fork assembly (front wheel + fender + fork + shock rotate together!)
+    const frontForkSteer = new THREE.Group();
+    frontForkSteer.position.set(0, 0, 0.94);
+    frontForkSteer.rotation.order = 'YXZ';
+    r.add(frontForkSteer);
+
+    // 3 sculpted wheels (front mounted inside frontForkSteer at local z = 0 with glossy chrome hubcap bosses!)
+    for (let wi = 0; wi < 3; wi++) {
+      const [wx, wz] = wi === 0 ? [0, 0] : wi === 1 ? [-0.55, -0.64] : [0.55, -0.64];
+      const wParent = wi === 0 ? frontForkSteer : r;
+      const w = addSculptedWheel(wParent, wx, 0.22, wz, 0.22, 0.148, initLiv.wheelFace);
       for (const sx of [-1, 1]) {
         const cap = new THREE.Mesh(rWheelCapG, chromeMat);
         cap.scale.set(0.55, 1, 1);
@@ -6922,18 +6846,21 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       wheelFaces.push(w.faceR, w.faceL);
     }
 
-    // Front wheel trailing-link fork + shock + body-colored wrap fender + CHUNKIER BLACK TEARDROP HEADLIGHT POD!
+    // Front wheel trailing-link fork + shock + body-colored wrap fender (turn WITH the front tire!)
     const frontFender = new THREE.Mesh(rFrontFenderG, initLiv.body);
     frontFender.rotation.z = Math.PI / 2;
-    frontFender.position.set(0, 0.22, 0.94);
+    frontFender.position.set(0, 0.22, 0);
     frontFender.castShadow = true;
     paintMeshes.push(frontFender);
     const fork = new THREE.Mesh(rForkG, chromeMat);
-    fork.position.set(0, 0.44, 0.80);
+    fork.position.set(0, 0.44, -0.14);
     fork.rotation.x = 0.28;
     const shockCoil = new THREE.Mesh(rShockG, rakshaPlasticBlackMat);
-    shockCoil.position.set(0.055, 0.34, 0.86);
+    shockCoil.position.set(0.055, 0.34, -0.08);
     shockCoil.rotation.x = 0.24;
+    frontForkSteer.add(frontFender, fork, shockCoil);
+
+    // Body-mounted black teardrop headlight pod on nose apron
     const hlPod = new THREE.Mesh(rHeadlightPodGeom, rakshaPlasticBlackMat);
     hlPod.position.set(0, 0.505, 0.945);
     hlPod.castShadow = true;
@@ -6943,7 +6870,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const headlight = new THREE.Mesh(rHeadlightG, headlightMat);
     headlight.rotation.x = Math.PI / 2;
     headlight.position.set(0, 0.505, 1.11);
-    r.add(frontFender, fork, shockCoil, hlPod, bezel, headlight);
+    r.add(hlPod, bezel, headlight);
 
     // Flared body-colored rear wheel arches + dark wheel-well cavity + pressed horizontal side stiffening ribs + rubber flaps!
     for (const sx of [-0.57, 0.57]) {
@@ -7055,15 +6982,20 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const steerCol = new THREE.Mesh(rSteerColG, rakshaPlasticBlackMat);
     steerCol.position.set(0, 0.85, 0.40);
     steerCol.rotation.x = -0.35;
+    const handlebarSteer = new THREE.Group();
+    handlebarSteer.position.set(0, 0.99, 0.36);
+    handlebarSteer.rotation.order = 'YXZ';
     const hBar = new THREE.Mesh(rHBarG, chromeMat);
     hBar.rotation.z = Math.PI / 2;
-    hBar.position.set(0, 0.99, 0.31);
+    hBar.position.set(0, 0, -0.05);
+    handlebarSteer.add(hBar);
     for (const gx of [-0.26, 0.26]) {
       const grip = new THREE.Mesh(rGripG, tireMat);
       grip.rotation.z = Math.PI / 2;
-      grip.position.set(gx, 0.99, 0.31);
-      r.add(grip);
+      grip.position.set(gx, 0, -0.05);
+      handlebarSteer.add(grip);
     }
+    r.add(handlebarSteer);
     const pedestal = new THREE.Mesh(rPedestalG, rakshaPlasticBlackMat);
     pedestal.scale.set(1.06, 1, 0.92);
     pedestal.position.set(0, 0.46, 0.08);
@@ -7091,7 +7023,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     grabBar.rotation.z = Math.PI / 2;
     grabBar.position.set(0, 0.94, -0.16);
     seatMeshes.push(drvSeat, drvBack, paxBench, paxBack);
-    r.add(dash, dashDial, steerCol, hBar, pedestal, pedRing, drvSeat, drvBack, drvHoop, paxBench, paxBack, grabBar);
+    r.add(dash, dashDial, steerCol, pedestal, pedRing, drvSeat, drvBack, drvHoop, paxBench, paxBack, grabBar);
 
     // Taut matte rexine vinyl canopy + rear drape side curtains + stenciled Arabic fleet numbers (`١٤٠٢`)!
     const canopy = new THREE.Mesh(rakshaLoftedCanopyGeom, initLiv.canopy);
@@ -7195,19 +7127,52 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     r.rotation.order = 'YXZ';
     r.add(chevronStrip, rearBumper);
 
-    // Seated Sudanese driver (always present) + optional rear passengers (hidden whenever Raksha is parked!)
-    const driverMesh = buildSeatedPerson(livery + plateIdx, livery, true);
+    // Seated Sudanese driver (always present) + optional rear passengers (0 for empty/parked, 1-3 for occupied!)
+    const driverMesh = buildSeatedPerson(livery + plateIdx, livery, true, 0);
     driverMesh.position.set(0, 0.69, 0.05);
     r.add(driverMesh);
 
     const paxGrp = new THREE.Group();
-    const paxA = buildSeatedPerson(livery + 2, livery + 1, false);
-    paxA.position.set(-0.24, 0.72, -0.58);
-    const paxB = buildSeatedPerson(livery + 4, livery + 2, false);
-    paxB.position.set(0.24, 0.72, -0.58);
-    paxGrp.add(paxA, paxB);
+    const paxA = buildSeatedPerson(livery + 2, livery + 1, false, livery + plateIdx);
+    paxA.position.set(-0.28, 0.72, -0.54);
+    const paxB = buildSeatedPerson(livery + 5, livery + 2, false, livery + plateIdx + 1);
+    paxB.position.set(0.28, 0.72, -0.54);
+    const paxC = buildSeatedPerson(livery + 6, livery, false, livery + plateIdx + 2);
+    paxC.position.set(0.0, 0.72, -0.56);
+    paxGrp.add(paxA, paxB, paxC);
     paxGrp.visible = false;
     r.add(paxGrp);
+
+    const setPassengers = (count: number) => {
+      const n = Math.max(0, Math.min(3, Math.floor(count)));
+      if (n === 0) {
+        paxGrp.visible = false;
+        paxA.visible = false;
+        paxB.visible = false;
+        paxC.visible = false;
+        return;
+      }
+      paxGrp.visible = true;
+      if (n === 1) {
+        paxA.visible = true;
+        paxA.position.set(0.14, 0.72, -0.54);
+        paxB.visible = false;
+        paxC.visible = false;
+      } else if (n === 2) {
+        paxA.visible = true;
+        paxA.position.set(-0.27, 0.72, -0.54);
+        paxB.visible = true;
+        paxB.position.set(0.27, 0.72, -0.54);
+        paxC.visible = false;
+      } else {
+        paxA.visible = true;
+        paxA.position.set(-0.34, 0.72, -0.53);
+        paxB.visible = true;
+        paxB.position.set(0.34, 0.72, -0.53);
+        paxC.visible = true;
+        paxC.position.set(0.0, 0.72, -0.57);
+      }
+    };
 
     const setLivery = (nextIdx: number) => {
       const liv =
@@ -7224,28 +7189,42 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       rearPlate.face.material = nextPlate;
       frontPlate.face.material = nextPlate;
     };
-    return { group: r, setLivery, wheelPivots, paxGrp };
+    return {
+      group: r,
+      setLivery,
+      setPassengers,
+      wheelPivots,
+      frontForkSteer,
+      handlebarSteer,
+      driverMesh,
+      paxGrp,
+    };
   };
 
-  // Diverse informal fleet of 5 Rakshas: 2 calm waiting Rakshas partially mounted on the interlock edge, 3 flowing briskly!
+  // Diverse informal fleet of 5 Rakshas: 2 calm waiting Rakshas (DRIVER ONLY!), others mix occupied (1-3 riders) & empty!
   const rakshaEastSeeds = [
-    { z: 20.55, livery: 0, stopX: 28.78, yaw: 0.2, speed: 9.2, parked: true, slot: 0, hasPax: false },   // Hero Yellow waiting, half on interlock
-    { z: 11.0, livery: 1, stopX: 28.82, yaw: 0.16, speed: 8.6, parked: true, slot: 1, hasPax: false },   // Classic Black waiting, half on interlock
-    { z: 1.5, livery: 2, stopX: 28.8, yaw: 0.18, speed: 10.6, parked: false, slot: -1, hasPax: true },   // Emerald Green cruising briskly with passengers
-    { z: -9.5, livery: 3, stopX: 28.82, yaw: 0.17, speed: 9.8, parked: false, slot: -1, hasPax: false }, // Dusty Yellow cruising empty
-    { z: -21.0, livery: 4, stopX: 28.8, yaw: 0.19, speed: 11.4, parked: false, slot: -1, hasPax: true }, // Maroon cruising fast with passengers
+    { z: 20.55, livery: 0, stopX: 28.78, yaw: 0.2, speed: 9.2, parked: true, slot: 0, paxCount: 0 },   // Hero Yellow waiting (driver only)
+    { z: 11.0, livery: 1, stopX: 28.82, yaw: 0.16, speed: 8.6, parked: true, slot: 1, paxCount: 0 },   // Classic Black waiting (driver only)
+    { z: 1.5, livery: 2, stopX: 28.8, yaw: 0.18, speed: 10.6, parked: false, slot: -1, paxCount: 2 },   // Emerald Green cruising with 2 passengers
+    { z: -9.5, livery: 3, stopX: 28.82, yaw: 0.17, speed: 9.8, parked: false, slot: -1, paxCount: 0 }, // Dusty Yellow cruising empty
+    { z: -21.0, livery: 4, stopX: 28.8, yaw: 0.19, speed: 11.4, parked: false, slot: -1, paxCount: 3 }, // Maroon cruising fast with 3 passengers
   ];
   const rakshaQueue = rakshaEastSeeds.map((seed, idx) => {
     const startX = seed.parked ? seed.stopX : 30.35 + (idx % 2 === 0 ? 0.14 : -0.1);
     const built = buildRaksha(startX, seed.z, seed.parked ? seed.yaw : 0, seed.livery, idx);
-    built.paxGrp.visible = !seed.parked && seed.hasPax;
+    built.setPassengers(seed.parked ? 0 : seed.paxCount);
     root.add(built.group);
     return {
       mesh: built.group,
       setLivery: built.setLivery,
+      setPassengers: built.setPassengers,
       wheelPivots: built.wheelPivots,
+      frontForkSteer: built.frontForkSteer,
+      handlebarSteer: built.handlebarSteer,
+      driverMesh: built.driverMesh,
       paxGrp: built.paxGrp,
-      hasPassengers: seed.hasPax,
+      paxCount: seed.parked ? 0 : seed.paxCount,
+      hasPassengers: !seed.parked && seed.paxCount > 0,
       liveryIdx: seed.livery,
       z: seed.z,
       x: startX,
@@ -7271,11 +7250,13 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
 
   // Opposite-side & far shoulder parked Rakshas (driver only, clear of clinic front)
   const rakshaOppNorthBuilt = buildRaksha(34.72, 4.9, -0.34, 4, 2);
+  rakshaOppNorthBuilt.setPassengers(0);
   root.add(rakshaOppNorthBuilt.group);
   const rakshaOppSouthBuilt = buildRaksha(34.86, 30.6, -0.44, 5, 3);
+  rakshaOppSouthBuilt.setPassengers(0);
   root.add(rakshaOppSouthBuilt.group);
   const cruisingRakshaNorthBuilt = buildRaksha(14.6, -3.55, -Math.PI / 2 + 0.16, 6, 1);
-  cruisingRakshaNorthBuilt.paxGrp.visible = true;
+  cruisingRakshaNorthBuilt.setPassengers(2);
   const cruisingRakshaNorth = cruisingRakshaNorthBuilt.group;
   root.add(cruisingRakshaNorth);
 
@@ -7318,6 +7299,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     h.position.set(cx, 0.02, cz);
     h.rotation.y = rotY;
     const wheelPivots: THREE.Group[] = [];
+    const frontSteerPivots: THREE.Group[] = [];
 
     const sh = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(2.22, 4.92)), vehShadowMat);
     sh.rotation.x = -Math.PI / 2;
@@ -7340,6 +7322,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     ]) {
       const w = addSculptedWheel(h, wx, 0.36, wz, 0.36, 0.24, wheelHiluxFaceMat);
       wheelPivots.push(w.pivot);
+      if (wz > 0) frontSteerPivots.push(w.steerPivot);
       const well = new THREE.Mesh(wellInnerG, interiorDarkMat);
       well.position.set(wx * 0.9, 0.4, wz);
       const flare = new THREE.Mesh(archFlareG, variant === 'loaded_work' ? bedLinerMat : bodyMat);
@@ -7541,7 +7524,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
 
     addFramedLicensePlate(h, 0, 0.58, 2.418, 0, 0.58, 0.22, plateMat);
     addFramedLicensePlate(h, 0, 0.49, -2.4, Math.PI, 0.58, 0.22, plateMat);
-    return { group: h, wheelPivots };
+    return { group: h, wheelPivots, frontSteerPivots };
   };
 
   // =========================================================================
@@ -7577,6 +7560,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     c.position.set(cx, 0.02, cz);
     c.rotation.y = rotY;
     const wheelPivots: THREE.Group[] = [];
+    const frontSteerPivots: THREE.Group[] = [];
 
     const sh = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(2.04, 4.32)), vehShadowMat);
     sh.rotation.x = -Math.PI / 2;
@@ -7596,6 +7580,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     ]) {
       const w = addSculptedWheel(c, wx, 0.295, wz, 0.295, 0.195, wheelCorollaFaceMat);
       wheelPivots.push(w.pivot);
+      if (wz > 0) frontSteerPivots.push(w.steerPivot);
       const well = new THREE.Mesh(wellG, interiorDarkMat);
       well.position.set(wx * 0.9, 0.31, wz);
       c.add(well);
@@ -7702,7 +7687,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
 
     addFramedLicensePlate(c, 0, 0.47, 2.13, 0, 0.56, 0.21, plateMat);
     addFramedLicensePlate(c, 0, 0.62, -2.085, Math.PI, 0.56, 0.21, plateMat);
-    return { group: c, wheelPivots };
+    return { group: c, wheelPivots, frontSteerPivots };
   };
 
   // =========================================================================
@@ -7721,6 +7706,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     v.position.set(x, 0.02, z);
     v.rotation.y = rotY;
     const wheelPivots: THREE.Object3D[] = [];
+    const frontSteerPivots: THREE.Object3D[] = [];
     const wellG = trackGeom(new THREE.BoxGeometry(0.28, 0.42, 0.78));
     for (const [wx, wz] of [
       [-0.84, 1.48],
@@ -7730,6 +7716,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     ]) {
       const w = addSculptedWheel(v, wx, 0.32, wz, 0.32, 0.21, wheelHiluxFaceMat);
       wheelPivots.push(w.pivot);
+      if (wz > 0) frontSteerPivots.push(w.steerPivot);
       const well = new THREE.Mesh(wellG, interiorDarkMat);
       well.position.set(wx * 0.9, 0.34, wz);
       const mudflap = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.22, 0.2, 0.022)), tireMat);
@@ -7793,7 +7780,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     v.add(lowerHull, upperCab, roofCap, fWin, fGrille, fBumper, rBumper, rWin);
     addFramedLicensePlate(v, 0, 0.56, 2.33, 0, 0.56, 0.21, plateMat);
     addFramedLicensePlate(v, 0, 0.58, -2.295, Math.PI, 0.56, 0.21, plateMat);
-    return { group: v, wheelPivots };
+    return { group: v, wheelPivots, frontSteerPivots };
   };
 
   // =========================================================================
@@ -7812,6 +7799,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     h.position.set(x, 0.02, z);
     h.rotation.y = rotY;
     const wheelPivots: THREE.Object3D[] = [];
+    const frontSteerPivots: THREE.Object3D[] = [];
     const wellG = trackGeom(new THREE.BoxGeometry(0.24, 0.36, 0.66));
     for (const [wx, wz] of [
       [-0.76, 1.18],
@@ -7821,6 +7809,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     ]) {
       const w = addSculptedWheel(h, wx, 0.275, wz, 0.275, 0.19, wheelCorollaFaceMat);
       wheelPivots.push(w.pivot);
+      if (wz > 0) frontSteerPivots.push(w.steerPivot);
       const well = new THREE.Mesh(wellG, interiorDarkMat);
       well.position.set(wx * 0.9, 0.29, wz);
       h.add(well);
@@ -7873,24 +7862,24 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     h.add(lowerBody, hatchCabin, hood, fBumper, rBumper, fGrille, fWin, rWin);
     addFramedLicensePlate(h, 0, 0.41, 1.92, 0, 0.52, 0.19, plateMat);
     addFramedLicensePlate(h, 0, 0.46, -1.91, Math.PI, 0.52, 0.19, plateMat);
-    return { group: h, wheelPivots };
+    return { group: h, wheelPivots, frontSteerPivots };
   };
 
   // Living varied fleet of Sudanese Hilux pickups, Corolla sedans, Hiace minibuses & compact Hatchbacks!
   const hiluxEastBuilt = buildHiluxPickup(32.55, 22.0, Math.PI, carWhiteMat, hiluxTailWhiteMat, plateCarMat, 'open_chrome', hiluxStripeWhiteMat);
   const corollaEastBuilt = buildSedan(32.55, -8.0, Math.PI, carNavyMat, plateCarMat2);
   const corollaEast2Built = buildSedan(32.55, 8.5, Math.PI, carSilverMat, plateCarMat3);
-  const hiluxSouthBuilt = buildHiluxPickup(-2.0, 26.55, Math.PI / 2, carGreyMat, hiluxTailGreyMat, plateAmbMat, 'loaded_work', hiluxStripeGreyMat);
+  const hiluxSouthBuilt = buildHiluxPickup(-2.0, 26.82, Math.PI / 2, carGreyMat, hiluxTailGreyMat, plateAmbMat, 'loaded_work', hiluxStripeGreyMat);
   const hiluxCanopyBuilt = buildHiluxPickup(32.55, -20.5, Math.PI, carSilverMat, hiluxTailSilverMat, plateCarMat3, 'canopy', hiluxStripeSilverMat);
   const corollaNorthBuilt = buildSedan(18.0, -0.88, Math.PI / 2, carMaroonMat, plateCarMat3);
-  const corollaSouthBuilt = buildSedan(38.0, 24.72, -Math.PI / 2, carBeigeMat, plateCarMat);
+  const corollaSouthBuilt = buildSedan(38.0, 24.62, -Math.PI / 2, carBeigeMat, plateCarMat);
   const hiaceEastBuilt = buildHiaceVan(32.55, 34.5, Math.PI, carWhiteMat, 0x1d4ed8, plateCarMat2);
   // Additional color & silhouette variety (taxi yellow, teal/sky hatchbacks, olive Hilux, maroon-stripe Hiace)
   const taxiEastBuilt = buildHatchback(32.55, 44.5, Math.PI, carTaxiYellowMat, plateAmbMat, true);
   const hatchEastBuilt = buildHatchback(32.55, 0.5, Math.PI, carTealMat, plateCarMat, false);
-  const hiaceSouthBuilt = buildHiaceVan(-14.5, 26.55, Math.PI / 2, carSilverMat, 0x881337, plateCarMat3);
+  const hiaceSouthBuilt = buildHiaceVan(-14.5, 26.82, Math.PI / 2, carSilverMat, 0x881337, plateCarMat3);
   const hiluxNorthBuilt = buildHiluxPickup(-3.5, -0.88, Math.PI / 2, carOliveMat, hiluxTailGreyMat, plateCarMat2, 'open_chrome', hiluxStripeGreyMat);
-  const hatchSouthBuilt = buildHatchback(14.5, 24.72, -Math.PI / 2, carSkyMat, plateCarMat2, false);
+  const hatchSouthBuilt = buildHatchback(14.5, 24.62, -Math.PI / 2, carSkyMat, plateCarMat2, false);
   const corollaEast3Built = buildSedan(32.55, 53.5, Math.PI, carSandMat, plateCarMat3);
 
   const hiluxEast = hiluxEastBuilt.group;
@@ -8529,11 +8518,15 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     return false;
   };
 
-  // Pre-allocated car agent states (replaces rigid evalNaturalLoop clock positions with real velocity/collision physics!)
+  // Pre-allocated car agent states (real front-wheel-steered bicycle kinematics + collision physics!)
   interface CarAgent {
     group: THREE.Group;
     wheelPivots: THREE.Object3D[];
+    frontSteerPivots: THREE.Object3D[];
     wheelR: number;
+    wheelbase: number;
+    steerAngle: number;
+    maxSteer: number;
     axis: 'z' | 'x';
     dir: 1 | -1; // -1 northbound/westbound, +1 southbound/eastbound
     x: number;
@@ -8562,7 +8555,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: hiluxEast,
       wheelPivots: hiluxEastBuilt.wheelPivots,
+      frontSteerPivots: hiluxEastBuilt.frontSteerPivots,
       wheelR: 0.36,
+      wheelbase: 2.6,
+      steerAngle: 0,
+      maxSteer: 0.5,
       axis: 'z',
       dir: -1,
       x: 32.55,
@@ -8586,7 +8583,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: corollaEast,
       wheelPivots: corollaEastBuilt.wheelPivots,
+      frontSteerPivots: corollaEastBuilt.frontSteerPivots,
       wheelR: 0.295,
+      wheelbase: 2.38,
+      steerAngle: 0,
+      maxSteer: 0.52,
       axis: 'z',
       dir: -1,
       x: 32.55,
@@ -8610,7 +8611,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: corollaEast2,
       wheelPivots: corollaEast2Built.wheelPivots,
+      frontSteerPivots: corollaEast2Built.frontSteerPivots,
       wheelR: 0.295,
+      wheelbase: 2.38,
+      steerAngle: 0,
+      maxSteer: 0.52,
       axis: 'z',
       dir: -1,
       x: 32.55,
@@ -8634,7 +8639,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: hiluxCanopy,
       wheelPivots: hiluxCanopyBuilt.wheelPivots,
+      frontSteerPivots: hiluxCanopyBuilt.frontSteerPivots,
       wheelR: 0.36,
+      wheelbase: 2.6,
+      steerAngle: 0,
+      maxSteer: 0.5,
       axis: 'z',
       dir: -1,
       x: 32.55,
@@ -8658,12 +8667,16 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: hiluxSouth,
       wheelPivots: hiluxSouthBuilt.wheelPivots,
+      frontSteerPivots: hiluxSouthBuilt.frontSteerPivots,
       wheelR: 0.36,
+      wheelbase: 2.6,
+      steerAngle: 0,
+      maxSteer: 0.54,
       axis: 'x',
       dir: 1,
       x: -2.0,
-      z: 26.55,
-      laneCoord: 26.55,
+      z: 26.82,
+      laneCoord: 26.82,
       speed: 6.8,
       cruiseSpeed: 7.6,
       pitch: 0,
@@ -8685,12 +8698,16 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: corollaSouth,
       wheelPivots: corollaSouthBuilt.wheelPivots,
+      frontSteerPivots: corollaSouthBuilt.frontSteerPivots,
       wheelR: 0.295,
+      wheelbase: 2.38,
+      steerAngle: 0,
+      maxSteer: 0.52,
       axis: 'x',
       dir: -1,
       x: 38.0,
-      z: 24.74,
-      laneCoord: 24.74,
+      z: 24.62,
+      laneCoord: 24.62,
       speed: 7.2,
       cruiseSpeed: 8.0,
       pitch: 0,
@@ -8709,7 +8726,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: corollaNorth,
       wheelPivots: corollaNorthBuilt.wheelPivots,
+      frontSteerPivots: corollaNorthBuilt.frontSteerPivots,
       wheelR: 0.295,
+      wheelbase: 2.38,
+      steerAngle: 0,
+      maxSteer: 0.52,
       axis: 'x',
       dir: 1,
       x: -10.0,
@@ -8733,7 +8754,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: hiaceEast,
       wheelPivots: hiaceEastBuilt.wheelPivots,
+      frontSteerPivots: hiaceEastBuilt.frontSteerPivots,
       wheelR: 0.32,
+      wheelbase: 2.8,
+      steerAngle: 0,
+      maxSteer: 0.48,
       axis: 'z',
       dir: -1,
       x: 32.55,
@@ -8757,7 +8782,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: taxiEast,
       wheelPivots: taxiEastBuilt.wheelPivots,
+      frontSteerPivots: taxiEastBuilt.frontSteerPivots,
       wheelR: 0.275,
+      wheelbase: 2.3,
+      steerAngle: 0,
+      maxSteer: 0.56,
       axis: 'z',
       dir: -1,
       x: 32.55,
@@ -8781,7 +8810,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: hatchEast,
       wheelPivots: hatchEastBuilt.wheelPivots,
+      frontSteerPivots: hatchEastBuilt.frontSteerPivots,
       wheelR: 0.275,
+      wheelbase: 2.3,
+      steerAngle: 0,
+      maxSteer: 0.56,
       axis: 'z',
       dir: -1,
       x: 32.55,
@@ -8805,7 +8838,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: corollaEast3,
       wheelPivots: corollaEast3Built.wheelPivots,
+      frontSteerPivots: corollaEast3Built.frontSteerPivots,
       wheelR: 0.295,
+      wheelbase: 2.38,
+      steerAngle: 0,
+      maxSteer: 0.52,
       axis: 'z',
       dir: -1,
       x: 32.55,
@@ -8829,12 +8866,16 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: hiaceSouth,
       wheelPivots: hiaceSouthBuilt.wheelPivots,
+      frontSteerPivots: hiaceSouthBuilt.frontSteerPivots,
       wheelR: 0.32,
+      wheelbase: 2.8,
+      steerAngle: 0,
+      maxSteer: 0.48,
       axis: 'x',
       dir: 1,
       x: -14.5,
-      z: 26.55,
-      laneCoord: 26.55,
+      z: 26.82,
+      laneCoord: 26.82,
       speed: 6.2,
       cruiseSpeed: 7.0,
       pitch: 0,
@@ -8853,7 +8894,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: hiluxNorth,
       wheelPivots: hiluxNorthBuilt.wheelPivots,
+      frontSteerPivots: hiluxNorthBuilt.frontSteerPivots,
       wheelR: 0.36,
+      wheelbase: 2.6,
+      steerAngle: 0,
+      maxSteer: 0.5,
       axis: 'x',
       dir: 1,
       x: -3.5,
@@ -8877,12 +8922,16 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     {
       group: hatchSouth,
       wheelPivots: hatchSouthBuilt.wheelPivots,
+      frontSteerPivots: hatchSouthBuilt.frontSteerPivots,
       wheelR: 0.275,
+      wheelbase: 2.3,
+      steerAngle: 0,
+      maxSteer: 0.56,
       axis: 'x',
       dir: -1,
       x: 14.5,
-      z: 24.72,
-      laneCoord: 24.72,
+      z: 24.62,
+      laneCoord: 24.62,
       speed: 6.9,
       cruiseSpeed: 7.8,
       pitch: 0,
@@ -8907,12 +8956,15 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     vx: -6.8,
     vz: 0,
     yaw: -Math.PI / 2,
+    steerAngle: 0,
+    roll: 0,
     speed: 8.8,
     cruiseSpeed: 9.4,
     pitch: 0,
     state: 'cruising' as 'cruising' | 'pulling_off' | 'stopped' | 'pulling_in',
     stopTimer: 0,
     engineOn: true,
+    paxCount: 2,
     hasPassengers: true,
     targetStopX: 12.6,
     targetStopZ: -3.55,
@@ -9033,17 +9085,68 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const carDriverMult: number[] = carAgents.map((_, idx) => 0.86 + ((idx * 37) % 11) * 0.052);
   const carBoldness: number[] = carAgents.map((_, idx) => 0.38 + ((idx * 53) % 10) * 0.068);
   const carLaneBias: number[] = carAgents.map((c, idx) =>
-    c.dirtRoad ? ((idx % 5) - 2) * 0.16 : ((idx % 5) - 2) * 0.12
+    c.dirtRoad ? ((idx % 3) - 1) * 0.08 : ((idx % 5) - 2) * 0.1
   );
   const carPeekYaw: number[] = carAgents.map(() => 0);
 
-  // Per-raksha agile weaving, minor mistakes & bump cooldown states
+  // Explicit overtaking state machines & real bicycle steering helpers (zero crab-sliding!)
+  const carOvertakeState: Array<'lane' | 'pulling_out' | 'passing' | 'merging_back'> = carAgents.map(() => 'lane');
+  const carOvertakeOffset: number[] = carAgents.map(() => 0);
+  const carOvertakeTimer: number[] = carAgents.map(() => 0);
+  const carOvertakeTargetIdx: number[] = carAgents.map(() => -1);
+  const carReverseTimer: number[] = carAgents.map(() => 0);
+  const carReverseSteer: number[] = carAgents.map(() => 0);
+  const carReverseCd: number[] = carAgents.map(() => 0);
+
+  // Per-raksha agile weaving, steering angle, minor mistakes & bump cooldown states
   const rqSidePref: number[] = rakshaQueue.map((_, i) => (i % 2 === 0 ? 1 : -1));
   const rqStuckTimer: number[] = rakshaQueue.map(() => 0);
   const rqHesitateTimer: number[] = rakshaQueue.map(() => 0);
   const rqBumpCd: number[] = rakshaQueue.map(() => 0);
+  const rqSteerAngle: number[] = rakshaQueue.map(() => 0);
+  const rqPassTargetX: number[] = rakshaQueue.map(() => 0);
+  const rqPassTimer: number[] = rakshaQueue.map(() => 0);
   const carBumpCd: number[] = carAgents.map(() => 0);
   let northRakPassZ = 0;
+  let northRakPassTimer = 0;
+
+  const wrapAngle = (a: number): number => {
+    let r = a;
+    while (r > Math.PI) r -= Math.PI * 2;
+    while (r < -Math.PI) r += Math.PI * 2;
+    return r;
+  };
+  const dampAngle = (current: number, target: number, lambda: number, dt: number): number =>
+    wrapAngle(current + wrapAngle(target - current) * (1 - Math.exp(-lambda * dt)));
+
+  /** Pure-Pursuit front-wheel steering angle toward world lookahead point (tx, tz) */
+  const computePursuitSteer = (
+    x: number,
+    z: number,
+    yaw: number,
+    tx: number,
+    tz: number,
+    wheelbase: number,
+    maxSteer: number,
+    reverse = false
+  ): number => {
+    const dx = tx - x;
+    const dz = tz - z;
+    const dist = Math.max(0.4, Math.hypot(dx, dz));
+    const heading = reverse ? wrapAngle(yaw + Math.PI) : yaw;
+    const alpha = wrapAngle(Math.atan2(dx, dz) - heading);
+    const rawSteer = Math.atan2(2 * wheelbase * Math.sin(alpha), dist);
+    return THREE.MathUtils.clamp(reverse ? -rawSteer : rawSteer, -maxSteer, maxSteer);
+  };
+
+  /** Pick a natural moving passenger count: ~42% empty (driver only), ~26% 1 rider, ~22% 2 riders, ~10% 3 riders */
+  const pickMovingRakshaPax = (): number => {
+    const r = qRand();
+    if (r < 0.42) return 0;
+    if (r < 0.68) return 1;
+    if (r < 0.9) return 2;
+    return 3;
+  };
 
   // Tight realistic signboard keep-out perimeter centered around (28.05, 22.72)
   // Lets nimble rakshas & wide-turning vehicles graze VERY close to the signboard without clipping poles!
@@ -9110,12 +9213,15 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const jamActive = eastJamPhase === 'building' || eastJamPhase === 'peak';
     const jamSpillover = eastJamPhase === 'peak';
 
-    // 1. Agile Southbound Rakshas on East Street — Dual-Side Overtaking, Slight Mistakes & Interlock Climb!
+    // 1. Agile Southbound Rakshas on East Street — Real Front-Fork Bicycle Steering, Overtaking & Interlock Climb!
+    const RQ_WHEELBASE = 1.58;
+    const RQ_MAX_STEER = 0.62;
     for (let i = 0; i < rakshaQueue.length; i++) {
       const rq = rakshaQueue[i];
       const baseLaneX = 30.36 + rq.laneOffset;
       const prevSpeed = rq.speed;
       const prevRoll = rq.roll;
+      if (rqPassTimer[i] > 0) rqPassTimer[i] -= dt;
 
       // Scan ahead for blockers AND check BOTH left (clinic-side) and right (center-line) passing gaps
       let blocker: { x: number; z: number; speed: number; halfZ: number; halfX: number } | null = null;
@@ -9172,7 +9278,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         }
       }
 
-      // Smart queue rule: keep 1–2 calm waiting Rakshas by the clinic; empty cruisers may pull in, busy ones fly past!
+      // Smart queue rule: keep 1–2 calm waiting Rakshas by the clinic; ONLY empty cruisers pull in!
       if (rq.state === 'cruising' && rq.queueSlot === -1 && !rq.stoppedThisPass && !rq.hasPassengers) {
         let waitingCount = 0;
         for (let k = 0; k < rakshaQueue.length; k++) {
@@ -9223,30 +9329,47 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         tgtSpeed = jamSpillover ? Math.max(0, Math.sin(timeSec * 2.1 + rq.idlePhase) * 0.7) : 0.6;
       }
 
+      let isPullingManuever = false;
       if (rq.state === 'cruising') {
-        tgtX = baseLaneX + Math.sin(timeSec * 0.52 + rq.idlePhase) * (jamSpillover ? 0.24 : 0.14);
+        tgtX = baseLaneX + Math.sin(timeSec * 0.52 + rq.idlePhase) * (jamSpillover ? 0.2 : 0.11);
 
-        // Track stuck time behind any delayed/slow vehicle -> eager dual-side Khartoum weaving!
-        if (blocker && (blocker.speed < tgtSpeed * 0.82 || blockerGap < 8.8)) {
+        // Hold committed overtaking lane briefly so the raksha finishes the curve cleanly!
+        if (rqPassTimer[i] > 0) {
+          tgtX = rqPassTargetX[i];
+          isPullingManuever = true;
+          tgtSpeed = Math.min(rq.cruiseSpeed * 1.16, bumpSlow);
+          if (blocker && blockerGap < 1.22 + blocker.halfZ + 0.2 && Math.abs(blocker.x - rq.x) < 0.95) {
+            tgtSpeed = Math.min(tgtSpeed, Math.max(0.5, blocker.speed * 0.9));
+          }
+        } else if (blocker && (blocker.speed < tgtSpeed * 0.84 || blockerGap < 8.8)) {
           rqStuckTimer[i] += dt;
           const canRight = !rightBlocked && blocker.x <= 30.8;
           const canLeft = !leftBlocked && blocker.x >= 30.0 && !(rq.z > 20.0 && rq.z < 24.8);
           if (canRight && (rqSidePref[i] > 0 || !canLeft)) {
-            tgtX = Math.min(rightPassX + 0.16, Math.max(baseLaneX + 0.42, blocker.x + 1.32));
+            rqPassTargetX[i] = Math.min(rightPassX + 0.16, Math.max(baseLaneX + 0.58, blocker.x + 1.38));
+            rqPassTimer[i] = 1.05;
+            tgtX = rqPassTargetX[i];
+            isPullingManuever = true;
             tgtSpeed = Math.min(rq.cruiseSpeed * 1.24, bumpSlow);
           } else if (canLeft) {
-            tgtX = Math.max(leftPassX, Math.min(baseLaneX - 0.36, blocker.x - 1.32));
+            rqPassTargetX[i] = Math.max(leftPassX, Math.min(baseLaneX - 0.52, blocker.x - 1.38));
+            rqPassTimer[i] = 1.05;
+            tgtX = rqPassTargetX[i];
+            isPullingManuever = true;
             tgtSpeed = Math.min(rq.cruiseSpeed * 1.2, bumpSlow);
           } else if (blocker.halfX < 0.82 && !rightBlocked) {
-            tgtX = rightPassX + 0.18;
+            rqPassTargetX[i] = rightPassX + 0.18;
+            rqPassTimer[i] = 0.95;
+            tgtX = rqPassTargetX[i];
+            isPullingManuever = true;
             tgtSpeed = Math.min(rq.cruiseSpeed * 1.18, bumpSlow);
           } else {
-            // Very tight nimble queuing — inches close & peeks to grab the next gap!
-            const safeRStop = 1.22 + blocker.halfZ + 0.14;
+            // Very tight nimble queuing — inches close & turns front wheel toward the gap!
+            const safeRStop = 1.22 + blocker.halfZ + 0.16;
             tgtSpeed = blockerGap < safeRStop ? 0 : Math.min(tgtSpeed, Math.max(0.55, blocker.speed * 0.96));
-            if (rqStuckTimer[i] > 0.55 && blockerGap > safeRStop + 0.12) {
-              tgtX = baseLaneX + rqSidePref[i] * 0.34;
-              tgtSpeed = Math.max(tgtSpeed, 0.8 + Math.sin(timeSec * 2.4 + rq.idlePhase) * 0.45);
+            if (rqStuckTimer[i] > 0.45 && blockerGap > safeRStop + 0.1) {
+              tgtX = baseLaneX + rqSidePref[i] * 0.45;
+              tgtSpeed = Math.max(tgtSpeed, 0.9 + Math.sin(timeSec * 2.4 + rq.idlePhase) * 0.35);
             }
           }
         } else {
@@ -9268,23 +9391,25 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       } else if (rq.state === 'pulling_off') {
         const distLeft = rq.targetStopZ - rq.z;
         tgtX = rq.targetStopX;
-        tgtSpeed = Math.min(rq.cruiseSpeed * 0.78, Math.max(0.55, Math.sqrt(Math.max(0.1, distLeft) * 4.2)));
+        isPullingManuever = true;
+        tgtSpeed = Math.min(rq.cruiseSpeed * 0.78, Math.max(0.75, Math.sqrt(Math.max(0.1, distLeft) * 4.2)));
         if (blocker && blockerGap < 2.8 && Math.abs(blocker.x - rq.x) < 1.0) {
           tgtSpeed = 0;
         }
-        if (distLeft <= 0.16) {
+        if (distLeft <= 0.18) {
           rq.state = 'stopped';
           rq.speed = 0;
           rq.stoppedThisPass = true;
+          rq.paxCount = 0;
           rq.hasPassengers = false;
-          rq.paxGrp.visible = false;
+          rq.setPassengers(0);
           rq.stopTimer = 14.0 + qRand() * 12.0;
           rq.engineOn = qRand() < 0.4;
         }
       } else if (rq.state === 'stopped') {
         tgtX = rq.targetStopX;
         tgtSpeed = 0;
-        rq.paxGrp.visible = false;
+        if (rq.paxGrp.visible) rq.setPassengers(0);
         rq.stopTimer -= dt;
         let mergeClear = true;
         for (let j = 0; j < rakshaQueue.length; j++) {
@@ -9303,37 +9428,51 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         }
       } else {
         tgtX = baseLaneX;
+        isPullingManuever = true;
         tgtSpeed = Math.min(rq.cruiseSpeed, bumpSlow);
         if (blocker && blockerGap < 4.6) {
           if (!rightBlocked) tgtX = Math.min(rightPassX, blocker.x + 1.44);
           else tgtSpeed = 1.1;
         }
-        if (Math.abs(rq.x - tgtX) < 0.18 && Math.abs(rq.yaw) < 0.14) {
+        if (Math.abs(rq.x - tgtX) < 0.18 && Math.abs(wrapAngle(rq.yaw)) < 0.16) {
           rq.state = 'cruising';
         }
       }
 
-      const accelRate = tgtSpeed < rq.speed ? 4.6 : 3.4;
+      // Clamp target X inside safe road margins so Pure Pursuit steers back inside instead of teleporting
+      tgtX = Math.min(31.32, Math.max(rq.state === 'pulling_off' || rq.state === 'stopped' ? 28.72 : 29.24, tgtX));
+
+      const accelRate = tgtSpeed < rq.speed ? 4.8 : 3.5;
       rq.speed = THREE.MathUtils.damp(rq.speed, tgtSpeed, accelRate, dt);
+      let yawRate = 0;
       if (rq.state === 'stopped') {
         rq.vx = 0;
         rq.vz = 0;
-        rq.yaw = THREE.MathUtils.damp(rq.yaw, rq.targetYaw, 3.6, dt);
+        rq.yaw = dampAngle(rq.yaw, rq.targetYaw, 3.2, dt);
+        // Relax front fork slightly toward a casual parked angle
+        rqSteerAngle[i] = THREE.MathUtils.damp(rqSteerAngle[i], rq.targetYaw * 0.45, 3.6, dt);
       } else {
-        const latErr = tgtX - rq.x;
-        const steerGain = rq.state === 'pulling_off' || rq.state === 'pulling_in' ? 1.0 : 0.72;
-        const maxSteer = rq.state === 'pulling_off' ? 0.72 : 0.62;
-        const targetSteer = THREE.MathUtils.clamp(latErr * steerGain, -maxSteer, maxSteer);
-        const dirLen = Math.hypot(targetSteer, 1);
-        const desiredVx = (targetSteer / dirLen) * rq.speed;
-        const desiredVz = (1 / dirLen) * rq.speed;
-        rq.vx = THREE.MathUtils.damp(rq.vx, desiredVx, 6.8, dt);
-        rq.vz = THREE.MathUtils.damp(rq.vz, desiredVz, 7.6, dt);
+        // Real Pure-Pursuit bicycle steering — NO sideways crab sliding!
+        const lookDistZ =
+          rq.state === 'pulling_off'
+            ? THREE.MathUtils.clamp(Math.min(3.4, Math.max(1.5, rq.targetStopZ - rq.z + 0.9)), 1.5, 3.4)
+            : isPullingManuever
+              ? THREE.MathUtils.clamp(1.75 + rq.speed * 0.24, 1.85, 3.6)
+              : THREE.MathUtils.clamp(2.2 + rq.speed * 0.3, 2.3, 4.4);
+        const lookX = tgtX;
+        const lookZ = rq.z + lookDistZ;
+        const desiredSteer = computePursuitSteer(rq.x, rq.z, rq.yaw, lookX, lookZ, RQ_WHEELBASE, RQ_MAX_STEER);
+        rqSteerAngle[i] = THREE.MathUtils.damp(rqSteerAngle[i], desiredSteer, 8.6, dt);
+
+        // Advance STRICTLY along heading & front-wheel curvature
+        yawRate = (rq.speed / RQ_WHEELBASE) * Math.tan(rqSteerAngle[i]);
+        rq.yaw = wrapAngle(rq.yaw + yawRate * dt);
+        // Keep heading physically plausible along East street
+        rq.yaw = THREE.MathUtils.clamp(rq.yaw, -0.78, 0.78);
+        rq.vx = Math.sin(rq.yaw) * rq.speed;
+        rq.vz = Math.cos(rq.yaw) * rq.speed;
         rq.x += rq.vx * dt;
         rq.z += rq.vz * dt;
-        if (rq.speed > 0.18) {
-          rq.yaw = THREE.MathUtils.damp(rq.yaw, Math.atan2(rq.vx, rq.vz), 6.8, dt);
-        }
       }
 
       // Wrap off-screen raksha cleanly once entry is strictly clear
@@ -9357,13 +9496,17 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         rq.vx = 0;
         rq.vz = 0;
         rq.yaw = 0;
+        rqSteerAngle[i] = 0;
+        rqPassTimer[i] = 0;
         rq.queueSlot = -1;
         rq.stoppedThisPass = false;
         const nextLiv = pickDistinctRakshaLivery(i, rq.liveryIdx);
         rq.liveryIdx = nextLiv;
         rq.setLivery(nextLiv);
-        rq.hasPassengers = qRand() < 0.55;
-        rq.paxGrp.visible = rq.hasPassengers;
+        const nextPax = pickMovingRakshaPax();
+        rq.paxCount = nextPax;
+        rq.hasPassengers = nextPax > 0;
+        rq.setPassengers(nextPax);
         rq.cruiseSpeed = 8.4 + qRand() * 3.4;
         rq.laneOffset = (qRand() - 0.5) * 0.56;
         rqSidePref[i] = qRand() < 0.5 ? 1 : -1;
@@ -9373,16 +9516,17 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         rq.engineOn = true;
       }
 
-      // Real suspension pitch + partial interlock curb climb
+      // Real suspension pitch + cornering lateral-acceleration roll + partial interlock curb climb
       const accel = (rq.speed - prevSpeed) / dt;
       const targetPitch = THREE.MathUtils.clamp(-accel * 0.007, -0.044, 0.044);
       rq.pitch = THREE.MathUtils.damp(rq.pitch, targetPitch, 7.0, dt);
 
       const onCurbZone = rq.z > 0.6 && rq.z < 23.4 && !(rq.z > 13.7 && rq.z < 16.3);
       const curbBlend = onCurbZone ? THREE.MathUtils.clamp((29.55 - rq.x) / 0.85, 0, 1) : 0;
-      const steerLean = rq.state === 'stopped' ? 0 : THREE.MathUtils.clamp(-rq.vx * 0.022, -0.046, 0.046);
+      const latAccel = rq.speed * yawRate;
+      const steerLean = rq.state === 'stopped' ? 0 : THREE.MathUtils.clamp(-latAccel * 0.011, -0.062, 0.062);
       const targetRoll = -0.072 * curbBlend + steerLean;
-      rq.roll = THREE.MathUtils.damp(prevRoll, targetRoll, 6.4, dt);
+      rq.roll = THREE.MathUtils.damp(prevRoll, targetRoll, 6.8, dt);
 
       const speedBumpHop = Math.max(0, 1 - Math.abs(rq.z - 9.8) / 0.75) * 0.032 * Math.min(1, rq.speed / 3.5);
       const idleJitter =
@@ -9392,33 +9536,50 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       rq.mesh.rotation.y = rq.yaw;
       rq.mesh.rotation.x = rq.pitch;
       rq.mesh.rotation.z = rq.roll;
+      // Visually steer front fork, front tire, fender, handlebar, driver torso & gently sway passengers!
+      rq.frontForkSteer.rotation.y = rqSteerAngle[i];
+      rq.handlebarSteer.rotation.y = rqSteerAngle[i] * 0.72;
+      rq.driverMesh.rotation.y = rqSteerAngle[i] * 0.22;
+      rq.driverMesh.rotation.z = -steerLean * 0.4;
+      rq.paxGrp.rotation.z = -steerLean * 0.58;
       const wSpin = (rq.speed * dt) / 0.22;
       for (let wi = 0; wi < rq.wheelPivots.length; wi++) rq.wheelPivots[wi].rotation.x += wSpin;
     }
 
-    // Opposite-side sandy shoulder Rakshas (tilted casually off-asphalt)
+    // Opposite-side sandy shoulder Rakshas (driver only, tilted casually off-asphalt)
     rakshaOppNorthBuilt.group.position.y = 0.028 + Math.sin(timeSec * 29) * 0.0018;
     rakshaOppNorthBuilt.group.rotation.z = 0.05;
+    rakshaOppNorthBuilt.frontForkSteer.rotation.y = -0.18;
     rakshaOppSouthBuilt.group.position.y = 0.018;
     rakshaOppSouthBuilt.group.rotation.z = 0.04;
+    rakshaOppSouthBuilt.frontForkSteer.rotation.y = 0.14;
 
-    // 2. North Street Westbound Raksha — nimble weaving/overtaking around slow or boxing cars!
+    // 2. North Street Westbound Raksha — real front-fork bicycle steering & passenger mix!
     const nBumpSlow = Math.abs(northRakState.x - 12.2) < 2.2 ? 3.8 : 99;
     const prevNSpeed = northRakState.speed;
+    if (northRakPassTimer > 0) northRakPassTimer -= dt;
     let nTgtZ = -2.65;
     let nTgtSpeed = Math.min(northRakState.cruiseSpeed, nBumpSlow);
     if (northRakState.state === 'cruising') {
-      if (!northRakState.stoppedThisPass && northRakState.x <= northRakState.targetStopX + 6.5 && northRakState.x > northRakState.targetStopX + 0.4) {
+      if (
+        !northRakState.stoppedThisPass &&
+        !northRakState.hasPassengers &&
+        northRakState.x <= northRakState.targetStopX + 6.5 &&
+        northRakState.x > northRakState.targetStopX + 0.4
+      ) {
         northRakState.state = 'pulling_off';
       }
     } else if (northRakState.state === 'pulling_off') {
       const distLeft = northRakState.x - northRakState.targetStopX;
       nTgtZ = northRakState.targetStopZ;
-      nTgtSpeed = Math.min(northRakState.cruiseSpeed * 0.78, Math.max(0.55, Math.sqrt(Math.max(0.1, distLeft) * 4.0)));
-      if (distLeft <= 0.16) {
+      nTgtSpeed = Math.min(northRakState.cruiseSpeed * 0.78, Math.max(0.75, Math.sqrt(Math.max(0.1, distLeft) * 4.0)));
+      if (distLeft <= 0.18) {
         northRakState.state = 'stopped';
         northRakState.speed = 0;
         northRakState.stoppedThisPass = true;
+        northRakState.paxCount = 0;
+        northRakState.hasPassengers = false;
+        cruisingRakshaNorthBuilt.setPassengers(0);
         northRakState.stopTimer = 3.2 + qRand() * 5.2;
         northRakState.engineOn = qRand() < 0.6;
       }
@@ -9432,27 +9593,27 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       }
     } else {
       nTgtZ = -2.65;
-      if (Math.abs(northRakState.z + 2.65) < 0.16) {
+      if (Math.abs(northRakState.z + 2.65) < 0.18 && Math.abs(wrapAngle(northRakState.yaw + Math.PI / 2)) < 0.16) {
         northRakState.state = 'cruising';
       }
     }
-    // Slip around any North-street car blocking directly ahead instead of stopping stiffly
-    let nDesiredPassZ = 0;
+    // Slip around any North-street car blocking directly ahead with a real steering curve
+    let nDesiredPassZ = northRakPassTimer > 0 ? northRakPassZ : 0;
     for (let c = 0; c < carAgents.length; c++) {
       const car = carAgents[c];
       const zDiff = Math.abs(car.z - northRakState.z);
       const cGap = northRakState.x - car.x; // westbound (-X)
-      if (zDiff < 1.5 && cGap > -0.2 && cGap < 7.2) {
+      if (zDiff < 1.5 && cGap > -0.2 && cGap < 7.8) {
         if (car.z > -2.3) {
-          // Car is more south -> slip tight along north curb edge!
-          nDesiredPassZ = -0.68;
-          nTgtSpeed = Math.min(nTgtSpeed, Math.max(2.8, northRakState.cruiseSpeed * 0.88));
+          nDesiredPassZ = -0.78;
+          northRakPassTimer = 1.0;
+          nTgtSpeed = Math.min(nTgtSpeed, Math.max(2.8, northRakState.cruiseSpeed * 0.9));
         } else {
           nTgtSpeed = cGap < 3.4 ? 0 : Math.min(nTgtSpeed, Math.max(0.7, car.speed * 0.88));
         }
       }
     }
-    northRakPassZ = THREE.MathUtils.damp(northRakPassZ, nDesiredPassZ, 4.2, dt);
+    northRakPassZ = THREE.MathUtils.damp(northRakPassZ, nDesiredPassZ, 4.5, dt);
     if (northRakState.state === 'cruising') nTgtZ = -2.65 + northRakPassZ;
     northRakState.speed = THREE.MathUtils.damp(
       northRakState.speed,
@@ -9460,42 +9621,59 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       nTgtSpeed < northRakState.speed ? 4.8 : 3.2,
       dt
     );
+    let nYawRate = 0;
     if (northRakState.state !== 'stopped') {
-      const latZ = THREE.MathUtils.clamp((nTgtZ - northRakState.z) * 0.85, -0.68, 0.68);
-      const lenN = Math.hypot(1, latZ);
-      northRakState.vx = THREE.MathUtils.damp(northRakState.vx, (-1 / lenN) * northRakState.speed, 6.2, dt);
-      northRakState.vz = THREE.MathUtils.damp(northRakState.vz, (latZ / lenN) * northRakState.speed, 6.2, dt);
+      const lookDist = THREE.MathUtils.clamp(2.0 + northRakState.speed * 0.28, 2.0, 4.0);
+      const desiredNSteer = computePursuitSteer(
+        northRakState.x,
+        northRakState.z,
+        northRakState.yaw,
+        northRakState.x - lookDist,
+        nTgtZ,
+        RQ_WHEELBASE,
+        RQ_MAX_STEER
+      );
+      northRakState.steerAngle = THREE.MathUtils.damp(northRakState.steerAngle, desiredNSteer, 8.2, dt);
+      nYawRate = (northRakState.speed / RQ_WHEELBASE) * Math.tan(northRakState.steerAngle);
+      northRakState.yaw = dampAngle(
+        northRakState.yaw,
+        wrapAngle(northRakState.yaw + nYawRate * dt),
+        18.0,
+        dt
+      );
+      northRakState.vx = Math.sin(northRakState.yaw) * northRakState.speed;
+      northRakState.vz = Math.cos(northRakState.yaw) * northRakState.speed;
       northRakState.x += northRakState.vx * dt;
       northRakState.z += northRakState.vz * dt;
-      if (northRakState.speed > 0.18) {
-        northRakState.yaw = THREE.MathUtils.damp(
-          northRakState.yaw,
-          Math.atan2(northRakState.vx, northRakState.vz),
-          6.0,
-          dt
-        );
-      }
+    } else {
+      northRakState.steerAngle = THREE.MathUtils.damp(northRakState.steerAngle, -0.14, 3.6, dt);
     }
     if (northRakState.x < -22.0) {
       northRakState.x = 43.0 + qRand() * 9.0;
       northRakState.z = -2.65;
       northRakState.yaw = -Math.PI / 2;
+      northRakState.steerAngle = 0;
       northRakState.cruiseSpeed = 8.2 + qRand() * 2.4;
-      northRakState.hasPassengers = qRand() < 0.58;
+      const nextNPax = pickMovingRakshaPax();
+      northRakState.paxCount = nextNPax;
+      northRakState.hasPassengers = nextNPax > 0;
+      cruisingRakshaNorthBuilt.setPassengers(nextNPax);
       northRakState.stoppedThisPass = northRakState.hasPassengers || qRand() >= 0.55;
       northRakState.targetStopX = qRand() < 0.65 ? 9.8 + qRand() * 4.4 : 18.0 + qRand() * 5.8;
       northRakState.targetStopZ = -3.46 - qRand() * 0.16;
       northRakPassZ = 0;
+      northRakPassTimer = 0;
       northRakState.state = 'cruising';
     }
-    cruisingRakshaNorthBuilt.paxGrp.visible =
-      northRakState.state !== 'stopped' && northRakState.hasPassengers;
     northRakState.pitch = THREE.MathUtils.damp(
       northRakState.pitch,
       THREE.MathUtils.clamp(-((northRakState.speed - prevNSpeed) / dt) * 0.011, -0.044, 0.044),
       6.4,
       dt
     );
+    const nTargetRoll =
+      northRakState.state === 'stopped' ? 0 : THREE.MathUtils.clamp(-northRakState.speed * nYawRate * 0.011, -0.055, 0.055);
+    northRakState.roll = THREE.MathUtils.damp(northRakState.roll, nTargetRoll, 6.4, dt);
     const nBumpHop = Math.max(0, 1 - Math.abs(northRakState.x - 12.2) / 0.7) * 0.03 * Math.min(1, northRakState.speed / 2);
     cruisingRakshaNorth.position.set(
       northRakState.x,
@@ -9504,19 +9682,29 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     );
     cruisingRakshaNorth.rotation.y = northRakState.yaw;
     cruisingRakshaNorth.rotation.x = northRakState.pitch;
+    cruisingRakshaNorth.rotation.z = northRakState.roll;
+    cruisingRakshaNorthBuilt.frontForkSteer.rotation.y = northRakState.steerAngle;
+    cruisingRakshaNorthBuilt.handlebarSteer.rotation.y = northRakState.steerAngle * 0.72;
+    cruisingRakshaNorthBuilt.driverMesh.rotation.y = northRakState.steerAngle * 0.22;
+    cruisingRakshaNorthBuilt.paxGrp.rotation.z = -northRakState.roll * 0.58;
     const nwSpin = (northRakState.speed * dt) / 0.22;
     for (let wi = 0; wi < cruisingRakshaNorthBuilt.wheelPivots.length; wi++) {
       cruisingRakshaNorthBuilt.wheelPivots[wi].rotation.x += nwSpin;
     }
 
-    // 3. Brisk, Flexible Cars (Dual-Side Overtaking, Occasional Mistakes & Logical Junction Bottlenecks!)
+    // 3. Brisk, Flexible Cars — TRUE Ackermann/Bicycle Steering, Real Overtaking Curves & Reverse-Wiggle Escape!
     for (let i = 0; i < carAgents.length; i++) {
       const c = carAgents[i];
       const prevCSpeed = c.speed;
+      if (carReverseCd[i] > 0) carReverseCd[i] -= dt;
+      if (carOvertakeTimer[i] > 0) carOvertakeTimer[i] -= dt;
+
       let minGap = 999;
       let aheadSpeed = c.cruiseSpeed;
       let aheadLatOffset = 0;
       let aheadHalfW = 0.9;
+      let aheadHalfL = 2.2;
+      let aheadIdx = -1;
       let aheadIsCross = false;
       let aheadMovingFast = false;
 
@@ -9527,21 +9715,36 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         if (c.axis === o.axis && c.dir === o.dir) {
           const gap = c.axis === 'z' ? (o.z - c.z) * c.dir : (o.x - c.x) * c.dir;
           const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
-          if (gap > 0 && gap < minGap && lat < c.halfW + o.halfW + 0.08) {
+          if (gap > 0 && gap < minGap && lat < c.halfW + o.halfW + 0.16) {
             minGap = gap;
             aheadSpeed = o.speed;
             aheadLatOffset = c.axis === 'z' ? o.x - c.laneCoord : o.z - c.laneCoord;
             aheadHalfW = o.halfW;
+            aheadHalfL = o.halfL;
+            aheadIdx = j;
+            aheadIsCross = false;
+          }
+        } else if (c.axis === o.axis && c.dir !== o.dir) {
+          // Head-on check when overtaking or drifting close to opposing traffic
+          const gap = c.axis === 'z' ? (o.z - c.z) * c.dir : (o.x - c.x) * c.dir;
+          const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
+          if (gap > 0 && gap < Math.min(minGap, 12.5) && lat < c.halfW + o.halfW + 0.16) {
+            minGap = gap;
+            aheadSpeed = 0;
+            aheadLatOffset = c.axis === 'z' ? o.x - c.laneCoord : o.z - c.laneCoord;
+            aheadHalfW = o.halfW;
+            aheadHalfL = o.halfL;
+            aheadIdx = -1;
             aheadIsCross = false;
           }
         } else if (c.axis !== o.axis) {
-          // Cross-axis vehicle actually inside/about to cross our lane
           const along = c.axis === 'z' ? (o.z - c.z) * c.dir : (o.x - c.x) * c.dir;
           const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
-          if (along > 0.25 && along < 9.5 && lat < c.halfW + o.halfL + 0.35) {
+          if (along > 0.25 && along < 9.5 && lat < c.halfW + o.halfL + 0.42) {
             if (along < minGap) {
               minGap = along;
               aheadSpeed = 0;
+              aheadIdx = -1;
               aheadIsCross = true;
               aheadMovingFast = o.speed > 4.8 && along > 3.8;
             }
@@ -9560,13 +9763,15 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
               aheadSpeed = rq.speed;
               aheadLatOffset = rq.x - c.laneCoord;
               aheadHalfW = 0.62;
+              aheadHalfL = 1.22;
+              aheadIdx = -1;
               aheadIsCross = false;
             }
           }
         }
       }
 
-      // Realistic speed-hump slowdown (brisker than before so flow keeps moving!)
+      // Realistic speed-hump slowdown
       let cBumpCap = 99;
       if (c.axis === 'z') {
         const distToBump = (9.8 - c.z) * c.dir;
@@ -9576,27 +9781,24 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         if (distToBump > -0.9 && distToBump < 3.4) cBumpCap = 4.2;
       }
 
-      // Fast, varied natural target speed (distinct fast/cautious drivers!)
       const baseTarget = Math.min(
         c.cruiseSpeed * carDriverMult[i] * (0.94 + Math.sin(timeSec * 0.42 + c.phase) * 0.06),
         cBumpCap
       );
       let tgtSpeed = baseTarget;
-      let scenarioPeek = 0;
 
       // Occasional realistic minor human mistakes (brief hesitation / mild lane drift)
       carHesitateCd[i] -= dt;
       if (carHesitateTimer[i] > 0) {
         carHesitateTimer[i] -= dt;
-        tgtSpeed = Math.min(tgtSpeed, 1.1); // brief distracted delay -> driver behind overtakes!
+        tgtSpeed = Math.min(tgtSpeed, 1.1);
       } else if (carHesitateCd[i] <= 0 && c.speed > 2.5 && c.turnState !== 'turning') {
         carHesitateCd[i] = 14.0 + qRand() * 18.0;
         if (qRand() < 0.42) {
           carHesitateTimer[i] = 0.65 + qRand() * 0.95;
         } else {
-          // Slight drift error that smoothly corrects back
           carMistakeTimer[i] = 0.8 + qRand() * 0.7;
-          carMistakeBias[i] = (qRand() < 0.5 ? -1 : 1) * (c.dirtRoad ? 0.28 : 0.22);
+          carMistakeBias[i] = (qRand() < 0.5 ? -1 : 1) * (c.dirtRoad ? 0.26 : 0.2);
         }
       }
       if (carMistakeTimer[i] > 0) {
@@ -9605,28 +9807,23 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         carMistakeBias[i] = THREE.MathUtils.damp(carMistakeBias[i], 0, 3.0, dt);
       }
 
-      // Logical Physical-Vehicle-Driven Bottlenecks (no invisible freeze walls!)
+      // Logical Physical-Vehicle-Driven Bottlenecks
       let isPinchHolder = false;
       if (jamActive) {
         if (eastJamScenario === 'hiace_boarding_choke' && i === pinchVehicleIdx && c.axis === 'z' && c.z > 9.5 && c.z < 18.0) {
           isPinchHolder = true;
-          scenarioPeek = -0.09; // angled slightly toward clinic curb while boarding passengers!
         } else if (eastJamScenario === 'ne_junction_box') {
           if (i === pinchVehicleIdx && c.axis === 'z' && c.z > -3.0 && c.z < 3.0) {
             isPinchHolder = true;
-            scenarioPeek = 0.14;
           }
           if (i === pinchNorthIdx && c.axis === 'x' && c.z < 1.5 && c.x > 28.0 && c.x < 35.0) {
             isPinchHolder = true;
-            scenarioPeek = -0.14;
           }
         } else if (eastJamScenario === 'se_turn_gridlock') {
           if (i === pinchVehicleIdx && c.axis === 'z' && c.z > 21.0 && c.z < 27.0) {
             isPinchHolder = true;
-            scenarioPeek = 0.11;
           }
         } else if (eastJamScenario === 'two_way_bottleneck' && i === pinchVehicleIdx && c.axis === 'z' && c.z > 6.0 && c.z < 20.0) {
-          // Real slow heavy driver clogging the lane -> forces vehicles behind to weave & overtake!
           tgtSpeed = Math.min(tgtSpeed, 1.85 + Math.max(0, Math.sin(timeSec * 1.4 + c.phase)) * 0.65);
         }
       }
@@ -9646,179 +9843,297 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         }
       }
 
-      // Tight bumper-to-bumper following with smart fast-cross perception & anti-deadlock override!
-      const safeStopGap = c.halfL * 2 + 0.58;
-      if (minGap < safeStopGap) {
-        tgtSpeed = aheadIsCross && aheadMovingFast ? Math.min(tgtSpeed, 2.2) : 0;
-      } else if (minGap < safeStopGap + 3.8) {
-        tgtSpeed = Math.min(tgtSpeed, Math.max(0.55, aheadSpeed * (carBoldness[i] > 0.72 ? 1.02 : 0.94)));
+      // Check lane clearance helper for real overtaking state machine
+      const checkSideClear = (candOffset: number): boolean => {
+        if (c.axis === 'z') {
+          const targetX = c.laneCoord + candOffset;
+          if (targetX < 30.48 || targetX > 33.12) return false;
+          for (let j = 0; j < carAgents.length; j++) {
+            if (j === i) continue;
+            const o = carAgents[j];
+            if (Math.abs(o.z - c.z) < o.halfL + c.halfL + 2.4) {
+              if (Math.abs(o.x - targetX) < o.halfW + c.halfW + 0.22) return false;
+            }
+          }
+          if (candOffset < -0.5) {
+            for (let r = 0; r < rakshaQueue.length; r++) {
+              const rq = rakshaQueue[r];
+              const zWinAhead = rq.state === 'stopped' ? c.halfL + 1.6 : c.halfL + 6.2;
+              const zWinBehind = rq.state === 'stopped' ? c.halfL + 1.4 : c.halfL + 2.8;
+              if (rq.z < c.z + zWinBehind && rq.z > c.z - zWinAhead && Math.abs(rq.x - targetX) < c.halfW + 0.72) {
+                return false;
+              }
+            }
+          }
+          return true;
+        }
+        const targetZ = c.laneCoord + candOffset;
+        for (let j = 0; j < carAgents.length; j++) {
+          if (j === i) continue;
+          const o = carAgents[j];
+          const xNeed = o.dir !== c.dir ? o.halfL + c.halfL + 10.5 : o.halfL + c.halfL + 4.2;
+          if (Math.abs(o.x - c.x) < xNeed && Math.abs(o.z - targetZ) < o.halfW + c.halfW + 0.14) {
+            return false;
+          }
+        }
+        if (!c.dirtRoad && Math.abs(northRakState.x - c.x) < 9.5 && Math.abs(northRakState.z - targetZ) < c.halfW + 0.78) {
+          return false;
+        }
+        return true;
+      };
+
+      // Check rear clearance before executing a reverse-and-steer wiggle
+      const isRearClear = (): boolean => {
+        for (let j = 0; j < carAgents.length; j++) {
+          if (j === i) continue;
+          const o = carAgents[j];
+          if (o.axis !== c.axis || o.dir !== c.dir) continue;
+          const rearGap = c.axis === 'z' ? (c.z - o.z) * c.dir : (c.x - o.x) * c.dir;
+          const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
+          if (rearGap > 0 && rearGap < c.halfL + o.halfL + 1.9 && lat < c.halfW + o.halfW + 0.25) {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      // Bumper-to-bumper following distance
+      const safeStopGap = c.halfL + aheadHalfL + 0.62;
+      const blockedBySlow =
+        !isPinchHolder &&
+        c.pauseTimer <= 0 &&
+        !aheadIsCross &&
+        minGap < safeStopGap + 7.2 &&
+        aheadSpeed < baseTarget * 0.85;
+
+      // EXPLICIT REAL OVERTAKING STATE MACHINE (pulling_out -> passing -> merging_back)
+      let desiredLatOff = carLaneBias[i] + carMistakeBias[i];
+      let peekIntent = 0;
+      const curLatOff = c.axis === 'z' ? c.x - c.laneCoord : c.z - c.laneCoord;
+
+      if (c.turnState === 'turning' || isPinchHolder || c.pauseTimer > 0) {
+        if (carOvertakeState[i] !== 'lane' && c.turnState === 'turning') {
+          carOvertakeState[i] = 'lane';
+          carOvertakeOffset[i] = 0;
+          carOvertakeTargetIdx[i] = -1;
+        }
+      } else if (carOvertakeState[i] === 'lane') {
+        if (blockedBySlow) {
+          carStuckTimer[i] += dt * (1.0 + carBoldness[i] * 0.95);
+        } else {
+          carStuckTimer[i] = Math.max(0, carStuckTimer[i] - dt * 0.9);
+        }
+        if (carStuckTimer[i] > 0.28 && blockedBySlow) {
+          const cands =
+            c.axis === 'z'
+              ? [-2.02, 0.5]
+              : c.dirtRoad
+                ? [c.dir === 1 ? -1.16 : 1.16]
+                : [-1.92];
+          let chosen: number | null = null;
+          for (let ci = 0; ci < cands.length; ci++) {
+            if (checkSideClear(cands[ci])) {
+              chosen = cands[ci];
+              break;
+            }
+          }
+          if (chosen !== null) {
+            carOvertakeState[i] = 'pulling_out';
+            carOvertakeOffset[i] = chosen;
+            carOvertakeTargetIdx[i] = aheadIdx;
+            carOvertakeTimer[i] = 4.2;
+            // If boxed in WAY too close to turn out cleanly without clipping, execute a real reverse-and-steer wiggle!
+            if (
+              minGap < c.halfL + aheadHalfL + 0.85 &&
+              c.speed < 1.2 &&
+              carReverseCd[i] <= 0 &&
+              isRearClear()
+            ) {
+              const pDx = c.axis === 'z' ? chosen : 0;
+              const pDz = c.axis === 'z' ? 0 : chosen;
+              const wantSign = Math.sign(Math.cos(c.yaw) * pDx - Math.sin(c.yaw) * pDz) || 1;
+              carReverseTimer[i] = 0.58;
+              carReverseSteer[i] = -wantSign * c.maxSteer * 0.88; // crank front wheels OPPOSITE while backing up!
+              carReverseCd[i] = 6.5;
+            }
+          } else {
+            // Both sides busy right now -> visibly angle front wheels toward the open gap to show intent!
+            peekIntent = c.axis === 'z' ? 0.18 : c.dir === 1 ? 0.14 : -0.14;
+          }
+        }
+      } else if (carOvertakeState[i] === 'pulling_out') {
+        desiredLatOff = carOvertakeOffset[i];
+        tgtSpeed = Math.min(baseTarget * 1.2, cBumpCap);
+        // Abort cleanly if passing lane suddenly gets closed or maneuver times out
+        if (
+          carOvertakeTimer[i] <= 0 ||
+          (Math.abs(curLatOff - carOvertakeOffset[i]) > 0.72 && !checkSideClear(carOvertakeOffset[i]))
+        ) {
+          carOvertakeState[i] = 'merging_back';
+          carOvertakeOffset[i] = 0;
+          carOvertakeTargetIdx[i] = -1;
+        } else if (Math.abs(curLatOff - carOvertakeOffset[i]) < 0.34) {
+          carOvertakeState[i] = 'passing';
+          carOvertakeTimer[i] = 3.2;
+        }
+      } else if (carOvertakeState[i] === 'passing') {
+        desiredLatOff = carOvertakeOffset[i];
+        tgtSpeed = Math.min(baseTarget * 1.24, cBumpCap);
+        let clearedBlocker = carOvertakeTimer[i] <= 0;
+        const tid = carOvertakeTargetIdx[i];
+        if (tid >= 0 && tid < carAgents.length) {
+          const b = carAgents[tid];
+          const passedDist = c.axis === 'z' ? (c.z - b.z) * c.dir : (c.x - b.x) * c.dir;
+          if (passedDist > c.halfL + b.halfL + 1.45) clearedBlocker = true;
+        } else if (minGap > safeStopGap + 5.0) {
+          clearedBlocker = true;
+        }
+        if (clearedBlocker) {
+          carOvertakeState[i] = 'merging_back';
+          carOvertakeOffset[i] = 0;
+          carOvertakeTargetIdx[i] = -1;
+        }
+      } else {
+        // merging_back: smoothly steer back into lane center
+        desiredLatOff = carLaneBias[i];
+        if (Math.abs(curLatOff - desiredLatOff) < 0.24) {
+          carOvertakeState[i] = 'lane';
+          carStuckTimer[i] = 0;
+        }
       }
 
-      // Anti-deadlock tracker: if held stopped at a junction > 3.2s, force right-of-way surge so intersections NEVER lock!
+      // If genuinely laterally clear of the blocker during an overtake, release trailing brake!
+      const isOvertaking = carOvertakeState[i] === 'pulling_out' || carOvertakeState[i] === 'passing';
+      if (isOvertaking && !aheadIsCross && Math.abs(curLatOff - aheadLatOffset) > c.halfW + aheadHalfW + 0.04) {
+        minGap = Math.max(minGap, safeStopGap + 3.2);
+      }
+
+      if (minGap < safeStopGap) {
+        // While pulling out into an open lane, creep gently with wheels cranked instead of freezing stiff!
+        if (isOvertaking && checkSideClear(carOvertakeOffset[i]) && minGap > c.halfL + aheadHalfL + 0.28) {
+          tgtSpeed = Math.min(tgtSpeed, 1.85);
+        } else {
+          tgtSpeed = aheadIsCross && aheadMovingFast ? Math.min(tgtSpeed, 2.2) : 0;
+        }
+      } else if (minGap < safeStopGap + 3.8) {
+        tgtSpeed = Math.min(tgtSpeed, Math.max(0.65, aheadSpeed * (carBoldness[i] > 0.72 ? 1.02 : 0.94)));
+      }
+
+      // Anti-deadlock tracker at junctions
       const nearJunction =
         (c.axis === 'z' && (Math.abs(c.z + 1.5) < 4.5 || Math.abs(c.z - 25.2) < 4.5)) ||
         (c.axis === 'x' && Math.abs(c.x - 32.0) < 5.0);
-      if (c.speed < 0.25 && !isPinchHolder && c.pauseTimer <= 0) {
+      if (Math.abs(c.speed) < 0.25 && !isPinchHolder && c.pauseTimer <= 0 && carReverseTimer[i] <= 0) {
         carWaitTimer[i] += dt;
-        if (nearJunction && carWaitTimer[i] > 3.0 + (i % 3) * 0.45 && minGap > c.halfL + 1.4) {
-          tgtSpeed = Math.max(tgtSpeed, 3.8); // decisively clears the intersection!
+        if (nearJunction && carWaitTimer[i] > 2.8 + (i % 3) * 0.4 && minGap > c.halfL + 1.4) {
+          tgtSpeed = Math.max(tgtSpeed, 3.8);
         }
       } else {
         carWaitTimer[i] = Math.max(0, carWaitTimer[i] - dt * 1.6);
       }
 
-      // Crisp human reaction delay when waking up from a dead stop (realistic accordion wave, still brisk!)
-      if (c.speed < 0.18 && tgtSpeed <= 0.1) {
-        if (carWakeDelay[i] <= 0.01) carWakeDelay[i] = 0.14 + (1 - carBoldness[i]) * 0.36;
-      } else if (tgtSpeed > 0.3 && carWakeDelay[i] > 0) {
-        carWakeDelay[i] -= dt;
-        tgtSpeed = 0;
-      }
-
-      // SMART FLEXIBLE OVERTAKING (East, North, AND South streets!)
-      // Whenever the vehicle ahead delays/slows/hesitates, scan BOTH sides and slip past briskly!
-      let targetPass = 0;
-      let targetPeek = scenarioPeek;
-      const blockedBySlow = !isPinchHolder && c.pauseTimer <= 0 && !aheadIsCross && minGap < safeStopGap + 6.5 && aheadSpeed < baseTarget * 0.82;
-      if (blockedBySlow && c.turnState !== 'turning') {
-        carStuckTimer[i] += dt * (1.0 + carBoldness[i] * 0.9);
-      } else {
-        carStuckTimer[i] = Math.max(0, carStuckTimer[i] - dt * (minGap > safeStopGap + 2.8 ? 1.1 : 0.45));
-      }
-
-      if (carStuckTimer[i] > 0.32 && c.turnState !== 'turning') {
-        if (c.axis === 'z') {
-          // East street: asphalt spans ~29.46..33.80; if no southbound raksha is near, a trailing car
-          // genuinely swings across to x = 30.52 (clear of parked clinic rakshas & completely past a stopped car!)
-          const candLeft = -2.03; // x = 30.52 — full genuine overtake clearance!
-          const candRight = 0.52; // x = 33.07 — right shoulder squeeze if blocker sits far left
-          let leftClear = c.laneCoord + candLeft >= 30.48;
-          let rightClear = c.laneCoord + candRight <= 33.06;
-          for (let j = 0; j < carAgents.length; j++) {
-            if (j === i) continue;
-            const o = carAgents[j];
-            if (Math.abs(o.z - c.z) < o.halfL + c.halfL + 1.5) {
-              if (Math.abs(o.x - (c.laneCoord + candRight)) < o.halfW + c.halfW + 0.08) rightClear = false;
-              if (Math.abs(o.x - (c.laneCoord + candLeft)) < o.halfW + c.halfW + 0.08) leftClear = false;
-            }
-          }
-          // Check southbound rakshas before committing to full left-lane overtake
-          if (leftClear) {
-            for (let r = 0; r < rakshaQueue.length; r++) {
-              const rq = rakshaQueue[r];
-              const zWinAhead = rq.state === 'stopped' ? c.halfL + 1.5 : c.halfL + 6.5;
-              const zWinBehind = rq.state === 'stopped' ? c.halfL + 1.5 : c.halfL + 3.0;
-              if (rq.z < c.z + zWinBehind && rq.z > c.z - zWinAhead && Math.abs(rq.x - (c.laneCoord + candLeft)) < c.halfW + 0.72) {
-                leftClear = false;
-                break;
-              }
-            }
-          }
-          if (leftClear) {
-            targetPass = candLeft;
-            tgtSpeed = Math.min(baseTarget * 1.24, cBumpCap);
-            targetPeek = 0.1;
-          } else if (rightClear) {
-            targetPass = candRight;
-            tgtSpeed = Math.min(baseTarget * 1.18, cBumpCap);
-            targetPeek = -0.08;
-          } else {
-            // Briefly blocked on both sides -> impatiently angle nose toward open center gap
-            targetPeek = 0.16 * Math.min(1, carStuckTimer[i] - 0.2);
-          }
-        } else {
-          // North & South streets: genuine overtake swing into oncoming lane ONLY when strictly clear!
-          const candSide = c.dirtRoad ? (c.dir === 1 ? -1.15 : 1.15) : -1.9;
-          const targetZ = c.laneCoord + candSide;
-          let sideClear = true;
-          for (let j = 0; j < carAgents.length; j++) {
-            if (j === i) continue;
-            const o = carAgents[j];
-            const xNeed = o.dir !== c.dir ? o.halfL + c.halfL + 11.0 : o.halfL + c.halfL + 4.5;
-            if (Math.abs(o.x - c.x) < xNeed && Math.abs(o.z - targetZ) < o.halfW + c.halfW + 0.14) {
-              sideClear = false;
-              break;
-            }
-          }
-          if (sideClear && !c.dirtRoad && Math.abs(northRakState.x - c.x) < 10.0 && Math.abs(northRakState.z - targetZ) < c.halfW + 0.78) {
-            sideClear = false;
-          }
-          if (sideClear) {
-            targetPass = candSide;
-            tgtSpeed = Math.min(baseTarget * 1.22, cBumpCap);
-          } else {
-            targetPeek = (candSide < 0 ? 1 : -1) * 0.14;
-          }
+      // Crisp human reaction delay when waking up from a dead stop
+      if (carReverseTimer[i] <= 0) {
+        if (Math.abs(c.speed) < 0.18 && tgtSpeed <= 0.1) {
+          if (carWakeDelay[i] <= 0.01) carWakeDelay[i] = 0.12 + (1 - carBoldness[i]) * 0.3;
+        } else if (tgtSpeed > 0.3 && carWakeDelay[i] > 0) {
+          carWakeDelay[i] -= dt;
+          tgtSpeed = 0;
         }
       }
-      // Release trailing brake ONLY once we have genuinely moved laterally clear of the blocker!
-      if (
-        Math.abs(targetPass) > 0.2 &&
-        !aheadIsCross &&
-        Math.abs(carPassLat[i] - aheadLatOffset) > c.halfW + aheadHalfW + 0.02
-      ) {
-        minGap = Math.max(minGap, safeStopGap + 3.2);
-      }
 
-      carPassLat[i] = THREE.MathUtils.damp(carPassLat[i], targetPass, Math.abs(targetPass) > 0.1 ? 3.2 : 2.1, dt);
-      carPeekYaw[i] = THREE.MathUtils.damp(carPeekYaw[i], targetPeek, 3.6, dt);
-
-      // Gentle speed modulation on uneven dirt road
       if (c.dirtRoad && tgtSpeed > 0.2) {
         tgtSpeed *= 0.89 + Math.sin(timeSec * 0.78 + c.phase) * 0.09;
       }
 
-      // Lively acceleration & crisp responsive braking (with occasional late-brake dip!)
-      const lateBrake = tgtSpeed < c.speed - 2.6 && minGap < safeStopGap + 1.8 && carBoldness[i] > 0.65;
-      const cRate = tgtSpeed < c.speed ? (lateBrake ? 6.2 : 4.8) : 2.55 * carDriverMult[i];
+      // Active reverse-and-steer wiggle overrides forward speed briefly
+      const isReversing = carReverseTimer[i] > 0;
+      if (isReversing) {
+        carReverseTimer[i] -= dt;
+        tgtSpeed = -1.65;
+      }
+
+      const lateBrake = !isReversing && tgtSpeed < c.speed - 2.6 && minGap < safeStopGap + 1.8 && carBoldness[i] > 0.65;
+      const cRate = isReversing ? 5.8 : tgtSpeed < c.speed ? (lateBrake ? 6.4 : 4.9) : 2.7 * carDriverMult[i];
       c.speed = THREE.MathUtils.damp(c.speed, tgtSpeed, cRate, dt);
 
-      const prevX = c.x;
-      const prevZ = c.z;
-      const baseYaw = c.axis === 'z' ? (c.dir === -1 ? Math.PI : 0) : c.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
-      let targetYaw = baseYaw + carPeekYaw[i];
-      let steerRate = 0;
+      carPassLat[i] = desiredLatOff;
+      carPeekYaw[i] = THREE.MathUtils.damp(carPeekYaw[i], peekIntent, 4.0, dt);
 
-      // Smooth seamless tangent SE corner turn (varied radius for human imperfection!)
+      let yawRate = 0;
+      // SE corner turn driven by REAL Pure-Pursuit front-wheel steering along smooth arc waypoints!
       if (c.turnSE && c.turnState === 'turning') {
         const theta = c.turnTheta ?? 0;
         const turnR = carTurnR[i];
         const arcCenterX = 32.55 - turnR;
-        const arcCenterZ = 26.55 - turnR;
-        const turnSpeed = minGap < safeStopGap ? 0.0 : 4.6 + carBoldness[i] * 1.4;
-        c.speed = THREE.MathUtils.damp(c.speed, turnSpeed, 5.2, dt);
-        const nextTheta = Math.min(Math.PI / 2, theta + (c.speed * dt) / turnR);
-        c.turnTheta = nextTheta;
-        c.x = arcCenterX + turnR * Math.sin(nextTheta);
-        c.z = arcCenterZ + turnR * Math.cos(nextTheta);
-        c.yaw = Math.PI / 2 + nextTheta;
-        steerRate = -0.056;
-        if (nextTheta >= Math.PI / 2 - 0.001) {
+        const arcCenterZ = 26.82 - turnR;
+        const turnSpeed = minGap < safeStopGap ? 0.0 : 4.5 + carBoldness[i] * 1.3;
+        c.speed = THREE.MathUtils.damp(c.speed, turnSpeed, 5.0, dt);
+
+        // Advance lookahead arc angle smoothly along the corner
+        const lookTheta = Math.min(Math.PI / 2, theta + 0.62);
+        const lx = arcCenterX + turnR * Math.sin(lookTheta);
+        const lz = lookTheta >= Math.PI / 2 - 0.01 ? arcCenterZ - 2.2 : arcCenterZ + turnR * Math.cos(lookTheta);
+        const desiredSteer = computePursuitSteer(c.x, c.z, c.yaw, lx, lz, c.wheelbase, c.maxSteer);
+        c.steerAngle = THREE.MathUtils.damp(c.steerAngle, desiredSteer, 7.6, dt);
+
+        yawRate = (c.speed / c.wheelbase) * Math.tan(c.steerAngle);
+        c.yaw = wrapAngle(c.yaw + yawRate * dt);
+        c.x += Math.sin(c.yaw) * c.speed * dt;
+        c.z += Math.cos(c.yaw) * c.speed * dt;
+
+        // Track progress theta from closest position on arc
+        const estTheta = Math.atan2(Math.max(0, c.x - arcCenterX), Math.max(0, c.z - arcCenterZ));
+        c.turnTheta = Math.max(theta, Math.min(Math.PI / 2, estTheta));
+        if (c.z <= arcCenterZ + 0.25 || c.turnTheta >= Math.PI / 2 - 0.06) {
           c.axis = 'z';
           c.dir = -1;
           c.laneCoord = 32.55;
-          c.x = 32.55;
-          c.z = arcCenterZ;
-          c.yaw = Math.PI;
           c.turnState = 'done';
           c.dirtRoad = false;
         }
       } else if (c.axis === 'z') {
-        c.z += c.speed * c.dir * dt;
         const pullRightOff = c.pauseTimer > 0 || isPinchHolder ? 0.34 : 0;
-        const naturalWeave = carLaneBias[i] + carMistakeBias[i] + Math.sin(timeSec * 0.42 + c.phase) * 0.1;
-        const rawTargetX = c.laneCoord + (Math.abs(carPassLat[i]) > 0.08 ? carPassLat[i] : naturalWeave + pullRightOff);
-        const targetX = Math.min(33.06, Math.max(30.48, rawTargetX));
-        c.x = THREE.MathUtils.damp(c.x, targetX, 3.6, dt);
-        const vx = (c.x - prevX) / dt;
-        if (c.speed > 0.25) {
-          const slip = THREE.MathUtils.clamp(vx / Math.max(1.4, c.speed), -0.2, 0.2);
-          targetYaw = baseYaw + (c.dir === 1 ? slip : -slip);
-          steerRate = THREE.MathUtils.clamp(vx * c.dir * 0.042, -0.03, 0.03);
+        const naturalWeave =
+          carOvertakeState[i] === 'lane'
+            ? desiredLatOff + Math.sin(timeSec * 0.42 + c.phase) * 0.09 + pullRightOff
+            : desiredLatOff;
+        const targetX = Math.min(33.08, Math.max(30.48, c.laneCoord + naturalWeave));
+        const lookAheadDist =
+          isOvertaking || carOvertakeState[i] === 'merging_back'
+            ? THREE.MathUtils.clamp(2.5 + Math.abs(c.speed) * 0.34, 2.7, 5.4)
+            : THREE.MathUtils.clamp(3.3 + Math.abs(c.speed) * 0.44, 3.4, 6.8);
+        const lookZ = c.z + c.dir * lookAheadDist;
+
+        let desiredSteer = isReversing
+          ? carReverseSteer[i]
+          : computePursuitSteer(c.x, c.z, c.yaw, targetX, lookZ, c.wheelbase, c.maxSteer);
+        // When stopped and waiting to squeeze out, visibly angle front tires toward the open gap!
+        if (!isReversing && Math.abs(c.speed) < 0.35 && Math.abs(carPeekYaw[i]) > 0.04) {
+          desiredSteer = THREE.MathUtils.clamp(carPeekYaw[i] * 1.9, -0.36, 0.36);
         }
-        c.yaw = THREE.MathUtils.damp(c.yaw, targetYaw, 6.2, dt);
+        c.steerAngle = THREE.MathUtils.damp(c.steerAngle, desiredSteer, 7.2, dt);
+
+        yawRate = (c.speed / c.wheelbase) * Math.tan(c.steerAngle);
+        c.yaw = wrapAngle(c.yaw + yawRate * dt);
+        c.x += Math.sin(c.yaw) * c.speed * dt;
+        c.z += Math.cos(c.yaw) * c.speed * dt;
+
+        // Soft asphalt shoulder nudge (turns heading back in instead of instant X snap)
+        if (c.x < 30.42) {
+          c.x = 30.42;
+          if (Math.sin(c.yaw) < 0) c.steerAngle = Math.min(c.steerAngle, -0.2);
+        } else if (c.x > 33.12) {
+          c.x = 33.12;
+          if (Math.sin(c.yaw) > 0) c.steerAngle = Math.max(c.steerAngle, 0.2);
+        }
+
         if (c.dir === -1 && c.z < c.minBound) {
           carPassLat[i] = 0;
+          carOvertakeState[i] = 'lane';
+          carOvertakeOffset[i] = 0;
+          carOvertakeTargetIdx[i] = -1;
+          carReverseTimer[i] = 0;
           carStuckTimer[i] = 0;
           carWaitTimer[i] = 0;
           carPassDir[i] = qRand() < 0.5 ? 1 : -1;
@@ -9828,26 +10143,27 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
             while (tries < 10) {
               let hit = false;
               for (let j = 0; j < carAgents.length; j++) {
-                if (j === i || carAgents[j].axis !== 'x' || Math.abs(carAgents[j].laneCoord - 26.55) > 1.2) continue;
-                if (Math.abs(carAgents[j].x - spawnX) < 9.0) {
+                if (j === i || carAgents[j].axis !== 'x' || Math.abs(carAgents[j].laneCoord - 26.82) > 1.2) continue;
+                if (Math.abs(carAgents[j].x - spawnX) < 10.5) {
                   hit = true;
                   break;
                 }
               }
               if (!hit) break;
-              spawnX -= 9.2;
+              spawnX -= 10.8;
               tries++;
             }
             c.axis = 'x';
             c.dir = 1;
-            c.laneCoord = 26.55;
+            c.laneCoord = 26.82;
             c.x = spawnX;
-            c.z = 26.55;
+            c.z = 26.82;
             c.yaw = Math.PI / 2;
+            c.steerAngle = 0;
             c.dirtRoad = true;
             c.turnState = 'approach';
             c.turnTheta = 0;
-            carTurnR[i] = 2.65 + qRand() * 0.8; // slight natural wide/tight turn variance!
+            carTurnR[i] = 2.65 + qRand() * 0.8;
             c.cruiseSpeed = 6.8 + qRand() * 1.4;
             c.pausedThisPass = qRand() < 0.65;
             c.pauseAtCoord = 10.0 + qRand() * 10.0;
@@ -9868,25 +10184,39 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
               tries++;
             }
             c.z = spawnZ;
+            c.x = c.laneCoord + carLaneBias[i];
+            c.yaw = Math.PI;
+            c.steerAngle = 0;
             c.cruiseSpeed = (c.halfL > 2.25 ? 9.0 : 9.8) + qRand() * 1.8;
             c.pausedThisPass = qRand() < 0.62;
             c.pauseAtCoord = 4.0 + qRand() * 24.0;
           }
         }
       } else {
-        c.x += c.speed * c.dir * dt;
-        const baseWeave = c.dirtRoad ? Math.sin(c.x * 0.28 + c.phase) * 0.18 : Math.sin(timeSec * 0.34 + c.phase) * 0.08;
-        const laneOff = Math.abs(carPassLat[i]) > 0.08 ? carPassLat[i] : carLaneBias[i] + carMistakeBias[i] + baseWeave;
-        c.z = THREE.MathUtils.damp(c.z, c.laneCoord + laneOff, 3.4, dt);
-        const vz = (c.z - prevZ) / dt;
-        if (c.speed > 0.25) {
-          const slip = THREE.MathUtils.clamp(vz / Math.max(1.4, c.speed), -0.18, 0.18);
-          targetYaw = baseYaw + (c.dir === 1 ? -slip : slip);
-          steerRate = THREE.MathUtils.clamp(-vz * c.dir * 0.048, -0.028, 0.028);
-        }
-        c.yaw = THREE.MathUtils.damp(c.yaw, targetYaw, 6.0, dt);
+        const baseWeave = c.dirtRoad ? Math.sin(c.x * 0.28 + c.phase) * 0.07 : Math.sin(timeSec * 0.34 + c.phase) * 0.06;
+        const laneOff =
+          carOvertakeState[i] === 'lane' ? desiredLatOff + baseWeave : desiredLatOff;
+        const targetZ = c.laneCoord + laneOff;
+        const lookAheadDist =
+          isOvertaking || carOvertakeState[i] === 'merging_back'
+            ? THREE.MathUtils.clamp(2.5 + Math.abs(c.speed) * 0.34, 2.7, 5.4)
+            : THREE.MathUtils.clamp(3.3 + Math.abs(c.speed) * 0.44, 3.4, 6.8);
+        const lookX = c.x + c.dir * lookAheadDist;
 
-        // Initiate tangent SE corner turn smoothly — bold drivers take smaller gaps, NO snapping!
+        let desiredSteer = isReversing
+          ? carReverseSteer[i]
+          : computePursuitSteer(c.x, c.z, c.yaw, lookX, targetZ, c.wheelbase, c.maxSteer);
+        if (!isReversing && Math.abs(c.speed) < 0.35 && Math.abs(carPeekYaw[i]) > 0.04) {
+          desiredSteer = THREE.MathUtils.clamp(carPeekYaw[i] * 1.8, -0.34, 0.34);
+        }
+        c.steerAngle = THREE.MathUtils.damp(c.steerAngle, desiredSteer, 7.2, dt);
+
+        yawRate = (c.speed / c.wheelbase) * Math.tan(c.steerAngle);
+        c.yaw = wrapAngle(c.yaw + yawRate * dt);
+        c.x += Math.sin(c.yaw) * c.speed * dt;
+        c.z += Math.cos(c.yaw) * c.speed * dt;
+
+        // Initiate tangent SE corner turn smoothly
         const turnStartX = 32.55 - carTurnR[i];
         if (c.turnSE && c.turnState === 'approach' && c.x >= turnStartX - 0.3 && c.x <= turnStartX + 1.4) {
           const gapNeed = carBoldness[i] > 0.68 ? 2.4 : 3.2;
@@ -9899,19 +10229,22 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
               break;
             }
           }
-          // Anti-deadlock: if waited > 2.8s at SE corner, commit decisively!
           if (!blocked || carWaitTimer[i] > 2.8) {
             c.turnState = 'turning';
             c.turnTheta = 0;
             carWaitTimer[i] = 0;
           } else {
             c.speed = THREE.MathUtils.damp(c.speed, 0, 7.2, dt);
-            c.x = Math.min(c.x, turnStartX + 0.1);
+            c.steerAngle = THREE.MathUtils.damp(c.steerAngle, 0.24, 5.0, dt);
             carWaitTimer[i] += dt;
           }
         }
         if ((c.dir === 1 && c.x > c.maxBound) || (c.dir === -1 && c.x < c.minBound)) {
           carPassLat[i] = 0;
+          carOvertakeState[i] = 'lane';
+          carOvertakeOffset[i] = 0;
+          carOvertakeTargetIdx[i] = -1;
+          carReverseTimer[i] = 0;
           carStuckTimer[i] = 0;
           carWaitTimer[i] = 0;
           let spawnX = c.dir === 1 ? c.minBound - qRand() * 5.0 : c.maxBound + qRand() * 5.0;
@@ -9930,6 +10263,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
             tries++;
           }
           c.x = spawnX;
+          c.z = c.laneCoord + carLaneBias[i];
+          c.yaw = c.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+          c.steerAngle = 0;
           c.cruiseSpeed = (c.dirtRoad ? 6.8 : 8.8) + qRand() * 1.8;
           c.pausedThisPass = qRand() < 0.68;
           c.pauseAtCoord = 4.0 + qRand() * 20.0;
@@ -9937,31 +10273,39 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       }
 
       const cAccel = (c.speed - prevCSpeed) / dt;
-      c.pitch = THREE.MathUtils.damp(c.pitch, THREE.MathUtils.clamp(-cAccel * 0.0085, -0.038, 0.038), 5.2, dt);
+      c.pitch = THREE.MathUtils.damp(c.pitch, THREE.MathUtils.clamp(-cAccel * 0.0085, -0.042, 0.042), 5.6, dt);
       const carBumpHop =
         c.axis === 'z'
-          ? Math.max(0, 1 - Math.abs(c.z - 9.8) / 0.95) * 0.034 * Math.min(1, c.speed / 3.0)
+          ? Math.max(0, 1 - Math.abs(c.z - 9.8) / 0.95) * 0.034 * Math.min(1, Math.abs(c.speed) / 3.0)
           : !c.dirtRoad
-            ? Math.max(0, 1 - Math.abs(c.x - 12.2) / 0.85) * 0.03 * Math.min(1, c.speed / 3.0)
+            ? Math.max(0, 1 - Math.abs(c.x - 12.2) / 0.85) * 0.03 * Math.min(1, Math.abs(c.speed) / 3.0)
             : 0;
       const bounceY =
         carBumpHop +
-        (c.dirtRoad && c.speed > 0.2
+        (c.dirtRoad && Math.abs(c.speed) > 0.2
           ? Math.max(0, Math.sin(c.x * 1.8 + c.phase) * 0.019 + Math.sin(c.x * 4.1 + c.phase) * 0.007)
           : 0);
-      const targetRoll = (c.dirtRoad && c.speed > 0.2 ? Math.cos(c.x * 1.35 + c.phase) * 0.022 : 0) + steerRate;
-      c.roll = THREE.MathUtils.damp(c.roll, targetRoll, 5.6, dt);
+      // Real body roll driven by physical lateral acceleration (v * yawRate)
+      const cLatAccel = c.speed * yawRate;
+      const targetRoll =
+        (c.dirtRoad && Math.abs(c.speed) > 0.2 ? Math.cos(c.x * 1.35 + c.phase) * 0.022 : 0) +
+        THREE.MathUtils.clamp(-cLatAccel * 0.012, -0.058, 0.058);
+      c.roll = THREE.MathUtils.damp(c.roll, targetRoll, 6.0, dt);
 
       c.group.position.set(c.x, 0.02 + bounceY, c.z);
       c.group.rotation.y = c.yaw;
       c.group.rotation.x = c.pitch;
       c.group.rotation.z = c.roll;
+      // Visually steer front wheels around Y (spinPivot child rolls cleanly on its steered axle!)
+      for (let si = 0; si < c.frontSteerPivots.length; si++) {
+        c.frontSteerPivots[si].rotation.y = c.steerAngle;
+      }
       const wRot = (c.speed * dt) / c.wheelR;
       for (let wi = 0; wi < c.wheelPivots.length; wi++) c.wheelPivots[wi].rotation.x += wRot;
     }
 
-    // 4. Tight Realistic Multi-Iteration Non-Overlap Resolver (Zero Clipping + Smooth Flow!)
-    // Pass A: Raksha ↔ Raksha (with occasional minor tap/rub jolt & tiny dust puff!)
+    // 4. Realistic Glancing Contact & Non-Overlap Resolver (Angular Deflection + Steer-Away, Minimal Crab!)
+    // Pass A: Raksha ↔ Raksha (with minor tap/rub jolt, yaw bounce & tiny dust puff!)
     for (let iter = 0; iter < 2; iter++) {
       for (let i = 0; i < rakshaQueue.length; i++) {
         const a = rakshaQueue[i];
@@ -9983,12 +10327,14 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
                 if (iter === 0 && trailer.speed > 1.15 && rqBumpCd[trailerIdx] <= 0) {
                   trailer.pitch = -0.052;
                   trailer.roll = (trailerIdx % 2 === 0 ? 1 : -1) * 0.058;
+                  trailer.yaw = wrapAngle(trailer.yaw + (dx >= 0 ? -0.055 : 0.055));
+                  rqSteerAngle[trailerIdx] = dx >= 0 ? -0.28 : 0.28;
                   leader.pitch = 0.036;
-                  rqHesitateTimer[trailerIdx] = 0.5 + qRand() * 0.45;
-                  rqBumpCd[trailerIdx] = 6.5;
+                  rqHesitateTimer[trailerIdx] = 0.4 + qRand() * 0.35;
+                  rqBumpCd[trailerIdx] = 6.0;
                   spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, (qRand() - 0.5) * 0.8, (qRand() - 0.5) * 0.8, 0.62, 0.36, 1.0);
                 }
-                trailer.speed = Math.min(trailer.speed, leader.speed * 0.82);
+                trailer.speed = Math.min(trailer.speed, Math.max(0.4, leader.speed * 0.84));
                 trailer.mesh.position.z = trailer.z;
               } else if (leader.state !== 'stopped') {
                 leader.z = trailer.z + minZ;
@@ -9999,13 +10345,15 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
               const mover = aFixed ? b : a;
               const anchor = aFixed ? a : b;
               const pushRight = mover.x >= anchor.x ? 1 : -1;
-              mover.x = Math.min(31.22, Math.max(29.22, anchor.x + pushRight * minX));
-              if (iter === 0 && mover.speed > 0.9 && rqBumpCd[moverIdx] <= 0) {
+              mover.x = Math.min(31.26, Math.max(29.22, anchor.x + pushRight * minX));
+              if (iter === 0 && mover.speed > 0.8 && rqBumpCd[moverIdx] <= 0) {
                 mover.roll = -pushRight * 0.052;
-                rqBumpCd[moverIdx] = 5.5;
+                mover.yaw = wrapAngle(mover.yaw + pushRight * 0.055);
+                rqSteerAngle[moverIdx] = pushRight * 0.32; // visibly steer away to keep rolling free!
+                rqBumpCd[moverIdx] = 5.0;
                 spawnDustPuff((mover.x + anchor.x) * 0.5, (mover.z + anchor.z) * 0.5, pushRight * 0.4, 0, 0.48, 0.28, 0.85);
               }
-              mover.speed = Math.min(mover.speed, 1.3);
+              mover.speed = Math.min(mover.speed, Math.max(0.8, mover.speed * 0.86));
               mover.mesh.position.x = mover.x;
             }
           }
@@ -10013,40 +10361,45 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       }
     }
 
-    // Pass B: Raksha ↔ ALL CarAgents (tight rotated hull check — zero false shoving!)
+    // Pass B: Raksha ↔ ALL CarAgents (tight rotated hull + steer-away glancing contact!)
     for (let i = 0; i < rakshaQueue.length; i++) {
       const rq = rakshaQueue[i];
       for (let c = 0; c < carAgents.length; c++) {
         const car = carAgents[c];
         const ca = Math.abs(Math.cos(car.yaw));
         const sa = Math.abs(Math.sin(car.yaw));
-        const diagTight = 1 - 0.24 * Math.abs(Math.sin(2 * car.yaw));
-        const cEx = (car.halfW * ca + car.halfL * sa) * diagTight;
-        const cEz = (car.halfW * sa + car.halfL * ca) * diagTight;
-        const minX = 0.62 + cEx + 0.04;
-        const minZ = 1.2 + cEz + 0.08;
+        const cEx = car.halfW * ca + car.halfL * sa;
+        const cEz = car.halfW * sa + car.halfL * ca;
+        const minX = 0.62 + cEx + 0.06;
+        const minZ = 1.2 + cEz + 0.1;
         const dx = car.x - rq.x;
         const dz = car.z - rq.z;
         if (Math.abs(dx) < minX && Math.abs(dz) < minZ) {
           if (car.axis === 'z') {
             if (Math.abs(dz) < cEz + 0.6) {
               const overlap = minX - Math.abs(dx);
-              car.x = Math.min(33.08, car.x + overlap * 0.5);
+              const carPush = rq.state === 'stopped' ? overlap : overlap * 0.54;
+              const rqPush = rq.state === 'stopped' ? 0 : overlap * 0.54;
+              car.x = Math.min(33.16, car.x + carPush);
               car.group.position.x = car.x;
               if (rq.state !== 'stopped') {
-                rq.x = Math.max(29.2, rq.x - overlap * 0.5);
+                rq.x = Math.max(29.18, rq.x - rqPush);
                 rq.mesh.position.x = rq.x;
-                if (rqBumpCd[i] <= 0 && (rq.speed > 0.9 || car.speed > 1.2)) {
+                if (rqBumpCd[i] <= 0 && (rq.speed > 0.9 || Math.abs(car.speed) > 1.1)) {
                   rq.roll = 0.055;
+                  rq.yaw = wrapAngle(rq.yaw - 0.06);
+                  rqSteerAngle[i] = -0.34;
                   car.roll = -0.028;
-                  rqBumpCd[i] = 6.0;
-                  carBumpCd[c] = 6.0;
+                  car.yaw = wrapAngle(car.yaw + 0.04);
+                  car.steerAngle = -0.22; // car heading north steers gently east (away)
+                  rqBumpCd[i] = 5.5;
+                  carBumpCd[c] = 5.5;
                   spawnDustPuff((car.x + rq.x) * 0.5, (car.z + rq.z) * 0.5, -0.5, (qRand() - 0.5) * 0.5, 0.54, 0.34, 0.95);
                 }
               }
             } else if (rq.state !== 'stopped' && rq.z < car.z) {
               rq.z = car.z - minZ;
-              rq.speed = Math.min(rq.speed, 0.35);
+              rq.speed = Math.min(rq.speed, 0.45);
               rq.mesh.position.z = rq.z;
             }
           } else if (car.turnState !== 'turning') {
@@ -10073,6 +10426,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         rq.mesh.position.x = rq.x;
         if (rqBumpCd[i] <= 0 && rq.speed > 1.2) {
           rq.roll = -0.045;
+          rq.yaw = wrapAngle(rq.yaw + 0.05);
+          rqSteerAngle[i] = 0.28;
           rqBumpCd[i] = 4.5;
           spawnDustPuff(SIGN_X + 0.55, rq.z, 0.45, 0.3, 0.5, 0.32, 0.9);
         }
@@ -10084,14 +10439,14 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       const car = carAgents[c];
       const ca = Math.abs(Math.cos(car.yaw));
       const sa = Math.abs(Math.sin(car.yaw));
-      const diagTight = 1 - 0.24 * Math.abs(Math.sin(2 * car.yaw));
-      const cEx = (car.halfW * ca + car.halfL * sa) * diagTight;
-      const cEz = (car.halfW * sa + car.halfL * ca) * diagTight;
+      const cEx = car.halfW * ca + car.halfL * sa;
+      const cEz = car.halfW * sa + car.halfL * ca;
       const minX = 1.2 + cEx + 0.08;
       const minZ = 0.62 + cEz + 0.06;
       if (Math.abs(car.x - northRakState.x) < minX && Math.abs(car.z - northRakState.z) < minZ) {
         if (Math.abs(car.x - northRakState.x) < cEx + 0.5) {
           northRakState.z = Math.min(northRakState.z, car.z - minZ);
+          northRakState.steerAngle = -0.26;
         } else if (northRakState.x >= car.x) {
           northRakState.x = car.x + minX;
           northRakState.speed = 0;
@@ -10101,111 +10456,151 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       }
     }
 
-    // Pass D: Car ↔ Car 3-Iteration Tight Bumper-Close Solver (zero clipping!)
-    for (let iter = 0; iter < 3; iter++) {
+    // Pass D: Car ↔ Car 4-Iteration Exact 2D OBB/SAT Solver (Zero Clipping at ANY Angle or Lane!)
+    const padL = 0.14;
+    const padW = 0.08;
+    for (let iter = 0; iter < 4; iter++) {
       for (let i = 0; i < carAgents.length; i++) {
         const a = carAgents[i];
-        const ca = Math.abs(Math.cos(a.yaw));
-        const sa = Math.abs(Math.sin(a.yaw));
-        const aTight = 1 - 0.24 * Math.abs(Math.sin(2 * a.yaw));
-        const aEx = (a.halfW * ca + a.halfL * sa) * aTight;
-        const aEz = (a.halfW * sa + a.halfL * ca) * aTight;
+        const afx = Math.sin(a.yaw);
+        const afz = Math.cos(a.yaw);
+        const arx = afz;
+        const arz = -afx;
+        const aHL = a.halfL + padL;
+        const aHW = a.halfW + padW;
         for (let j = i + 1; j < carAgents.length; j++) {
           const b = carAgents[j];
-          const cb = Math.abs(Math.cos(b.yaw));
-          const sb = Math.abs(Math.sin(b.yaw));
-          const bTight = 1 - 0.24 * Math.abs(Math.sin(2 * b.yaw));
-          const bEx = (b.halfW * cb + b.halfL * sb) * bTight;
-          const bEz = (b.halfW * sb + b.halfL * cb) * bTight;
           const dx = b.x - a.x;
           const dz = b.z - a.z;
-          if (a.axis === b.axis && a.dir !== b.dir) continue;
-          const minX = aEx + bEx + (a.axis === 'x' && b.axis === 'x' ? 0.12 : 0.06);
-          const minZ = aEz + bEz + (a.axis === 'z' && b.axis === 'z' ? 0.14 : 0.06);
-          if (Math.abs(dx) < minX && Math.abs(dz) < minZ) {
-            if (a.axis === b.axis && a.dir === b.dir) {
-              if (a.axis === 'z') {
-                const bIsAhead = (b.z - a.z) * a.dir > 0;
-                const trailerIdx = bIsAhead ? i : j;
-                const leaderIdx = bIsAhead ? j : i;
-                const trailer = bIsAhead ? a : b;
-                const leader = bIsAhead ? b : a;
-                trailer.z = leader.z - minZ * trailer.dir;
-                if (iter === 0 && trailer.speed > 1.05 && carBumpCd[trailerIdx] <= 0) {
-                  // Realistic minor fender/bumper tap: quick jolt, tiny dust puff & brief check pause!
-                  trailer.pitch = -0.046;
-                  leader.pitch = 0.032;
-                  trailer.roll = (trailerIdx % 2 === 0 ? 1 : -1) * 0.036;
-                  carHesitateTimer[trailerIdx] = 0.55 + qRand() * 0.45;
-                  carBumpCd[trailerIdx] = 7.5 + qRand() * 4.0;
-                  carBumpCd[leaderIdx] = 4.0;
-                  spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, (qRand() - 0.5) * 0.7, -trailer.dir * 0.5, 0.72, 0.38, 1.1);
-                }
-                trailer.speed = Math.min(trailer.speed, leader.speed * 0.8);
-                trailer.group.position.z = trailer.z;
-              } else {
-                const bIsAhead = (b.x - a.x) * a.dir > 0;
-                const trailerIdx = bIsAhead ? i : j;
-                const leaderIdx = bIsAhead ? j : i;
-                const trailer = bIsAhead ? a : b;
-                const leader = bIsAhead ? b : a;
-                trailer.x = leader.x - minX * trailer.dir;
-                if (iter === 0 && trailer.speed > 1.05 && carBumpCd[trailerIdx] <= 0) {
-                  trailer.pitch = -0.044;
-                  leader.pitch = 0.03;
-                  carHesitateTimer[trailerIdx] = 0.55 + qRand() * 0.45;
-                  carBumpCd[trailerIdx] = 7.5 + qRand() * 4.0;
-                  carBumpCd[leaderIdx] = 4.0;
-                  spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, -trailer.dir * 0.5, (qRand() - 0.5) * 0.7, 0.72, 0.38, 1.1);
-                }
-                trailer.speed = Math.min(trailer.speed, leader.speed * 0.8);
-                trailer.group.position.x = trailer.x;
-              }
+          // Fast radial reject
+          const maxR = aHL + aHW + b.halfL + b.halfW + 0.3;
+          if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) continue;
+
+          const bfx = Math.sin(b.yaw);
+          const bfz = Math.cos(b.yaw);
+          const brx = bfz;
+          const brz = -bfx;
+          const bHL = b.halfL + padL;
+          const bHW = b.halfW + padW;
+
+          // Test 4 SAT axes: a.fwd, a.right, b.fwd, b.right
+          let minOverlap = 999;
+          let mtvX = 0;
+          let mtvZ = 0;
+          let separated = false;
+          const axesX = [afx, arx, bfx, brx];
+          const axesZ = [afz, arz, bfz, brz];
+          for (let k = 0; k < 4; k++) {
+            const ax = axesX[k];
+            const az = axesZ[k];
+            const projA = aHL * Math.abs(afx * ax + afz * az) + aHW * Math.abs(arx * ax + arz * az);
+            const projB = bHL * Math.abs(bfx * ax + bfz * az) + bHW * Math.abs(brx * ax + brz * az);
+            const dist = dx * ax + dz * az;
+            const overlap = projA + projB - Math.abs(dist);
+            if (overlap <= 0) {
+              separated = true;
+              break;
+            }
+            if (overlap < minOverlap) {
+              minOverlap = overlap;
+              const s = dist >= 0 ? 1 : -1;
+              mtvX = ax * s;
+              mtvZ = az * s;
+            }
+          }
+          if (separated || minOverlap <= 0) continue;
+
+          // Determine if same-direction rear-end follow vs side rub / head-on / crossing
+          const sameLaneDir = a.axis === b.axis && a.dir === b.dir;
+          const isLongitudinal =
+            sameLaneDir &&
+            (a.axis === 'z' ? Math.abs(mtvZ) > Math.abs(mtvX) : Math.abs(mtvX) > Math.abs(mtvZ));
+
+          if (isLongitudinal) {
+            const bIsAhead = a.axis === 'z' ? dz * a.dir > 0 : dx * a.dir > 0;
+            const trailerIdx = bIsAhead ? i : j;
+            const leaderIdx = bIsAhead ? j : i;
+            const trailer = bIsAhead ? a : b;
+            const leader = bIsAhead ? b : a;
+            if (a.axis === 'z') {
+              trailer.z += (trailer === a ? -mtvZ : mtvZ) * minOverlap;
             } else {
-              const pushZ = minZ - Math.abs(dz);
-              const pushX = minX - Math.abs(dx);
-              if (pushZ < pushX) {
-                if (a.axis === 'z') {
-                  a.z += (dz > 0 ? -pushZ : pushZ);
-                  a.speed = THREE.MathUtils.damp(a.speed, 0, 10.0, dt);
-                  if (iter === 0 && carBumpCd[i] <= 0 && a.speed > 0.9) {
-                    a.roll = 0.04;
-                    carBumpCd[i] = 6.5;
-                    spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, (qRand() - 0.5) * 0.5, (qRand() - 0.5) * 0.5, 0.65, 0.34, 1.0);
-                  }
-                  a.group.position.z = a.z;
-                } else {
-                  b.z += (dz > 0 ? pushZ : -pushZ);
-                  b.speed = THREE.MathUtils.damp(b.speed, 0, 10.0, dt);
-                  if (iter === 0 && carBumpCd[j] <= 0 && b.speed > 0.9) {
-                    b.roll = -0.04;
-                    carBumpCd[j] = 6.5;
-                    spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, (qRand() - 0.5) * 0.5, (qRand() - 0.5) * 0.5, 0.65, 0.34, 1.0);
-                  }
-                  b.group.position.z = b.z;
-                }
-              } else {
-                if (a.axis === 'x') {
-                  a.x += (dx > 0 ? -pushX : pushX);
-                  a.speed = THREE.MathUtils.damp(a.speed, 0, 10.0, dt);
-                  a.group.position.x = a.x;
-                } else {
-                  b.x += (dx > 0 ? pushX : -pushX);
-                  b.speed = THREE.MathUtils.damp(b.speed, 0, 10.0, dt);
-                  b.group.position.x = b.x;
+              trailer.x += (trailer === a ? -mtvX : mtvX) * minOverlap;
+            }
+            if (iter === 0 && trailer.speed > 1.05 && carBumpCd[trailerIdx] <= 0) {
+              trailer.pitch = -0.044;
+              leader.pitch = 0.03;
+              carHesitateTimer[trailerIdx] = 0.4 + qRand() * 0.35;
+              carBumpCd[trailerIdx] = 6.5 + qRand() * 3.0;
+              carBumpCd[leaderIdx] = 3.8;
+              spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, -mtvX * 0.4, -mtvZ * 0.4, 0.68, 0.34, 1.0);
+            }
+            trailer.speed = Math.min(trailer.speed, Math.max(0.15, leader.speed * 0.82));
+          } else {
+            // Split MTV cleanly while transferring blocked curb push to the other car
+            const half = minOverlap * 0.5;
+            const prevAx = a.x;
+            const prevBx = b.x;
+            a.x -= mtvX * half;
+            a.z -= mtvZ * half;
+            b.x += mtvX * half;
+            b.z += mtvZ * half;
+
+            // Keep East street cars inside asphalt bounds and shift remainder only to an East-street neighbor
+            const aOnEast = a.axis === 'z' && a.turnState !== 'turning';
+            const bOnEast = b.axis === 'z' && b.turnState !== 'turning';
+            if (aOnEast) {
+              const clampedA = Math.min(33.16, Math.max(30.38, a.x));
+              const diffA = clampedA - a.x;
+              if (diffA !== 0) {
+                a.x = clampedA;
+                if (bOnEast) {
+                  b.x = Math.min(33.16, Math.max(30.38, b.x + diffA));
                 }
               }
             }
+            if (bOnEast) {
+              const clampedB = Math.min(33.16, Math.max(30.38, b.x));
+              const diffB = clampedB - b.x;
+              if (diffB !== 0) {
+                b.x = clampedB;
+                if (aOnEast) {
+                  a.x = Math.min(33.16, Math.max(30.38, a.x + diffB));
+                }
+              }
+            }
+
+            if (iter === 0 && carBumpCd[i] <= 0 && carBumpCd[j] <= 0 && (Math.abs(a.speed) > 0.7 || Math.abs(b.speed) > 0.7)) {
+              const sgnLat = a.axis === 'z' ? (prevBx >= prevAx ? 1 : -1) : dz >= 0 ? 1 : -1;
+              a.roll = a.axis === 'z' ? -sgnLat * 0.032 : sgnLat * 0.032;
+              b.roll = -a.roll;
+              if (sameLaneDir) {
+                const steerKick = a.axis === 'z' ? -sgnLat * a.dir * 0.2 : sgnLat * a.dir * 0.2;
+                a.steerAngle = steerKick;
+                b.steerAngle = -steerKick;
+              } else {
+                a.speed = THREE.MathUtils.damp(a.speed, 0, 8.5, dt);
+                b.speed = THREE.MathUtils.damp(b.speed, 0, 8.5, dt);
+              }
+              carBumpCd[i] = 5.5;
+              carBumpCd[j] = 5.5;
+              spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, mtvX * 0.35, mtvZ * 0.35, 0.62, 0.32, 0.92);
+            }
           }
+
+          a.group.position.x = a.x;
+          a.group.position.z = a.z;
+          b.group.position.x = b.x;
+          b.group.position.z = b.z;
         }
       }
     }
 
-    // Pass E: Close signboard grazing zone + East asphalt bounds (allows full genuine left overtake down to 30.46!)
+    // Pass E: Close signboard grazing zone + East asphalt bounds
     for (let i = 0; i < carAgents.length; i++) {
       const car = carAgents[i];
       if (car.axis === 'z' && car.turnState !== 'turning') {
-        car.x = Math.min(33.08, Math.max(30.46, car.x));
+        car.x = Math.min(33.12, Math.max(30.42, car.x));
         car.group.position.x = car.x;
       }
       const sdx = car.x - SIGN_X;
@@ -10220,8 +10615,10 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         car.z += nz * push;
         car.group.position.x = car.x;
         car.group.position.z = car.z;
-        if (carBumpCd[i] <= 0 && car.speed > 1.2) {
+        if (carBumpCd[i] <= 0 && Math.abs(car.speed) > 1.2) {
           car.roll = 0.036;
+          car.yaw = wrapAngle(car.yaw - 0.035);
+          car.steerAngle = -0.22;
           carBumpCd[i] = 5.0;
           spawnDustPuff(SIGN_X + nx * 0.65, SIGN_Z + nz * 0.65, nx * 0.6, nz * 0.6, 0.58, 0.34, 0.95);
         }
@@ -10240,7 +10637,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         if (Math.abs(a.x - b.x) < minX && Math.abs(a.z - b.z) < minZ) {
           const bDist = (a.z - b.z) * b.dir;
           const aDist = (b.x - a.x) * a.dir;
-          // Whoever waited longer OR is already past the midpoint gets crisp right-of-way!
           if (carWaitTimer[i] > carWaitTimer[j] + 0.6 || (aDist < 0.25 && bDist > 0.35)) {
             b.speed = THREE.MathUtils.damp(b.speed, 0, 8.0, dt);
           } else if (carWaitTimer[j] > carWaitTimer[i] + 0.6 || (bDist < 0.25 && aDist > 0.35)) {

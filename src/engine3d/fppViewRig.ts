@@ -107,94 +107,37 @@ function createWallEngravingTextures(maxAniso: number): {
     bCtx.fillStyle = '#ffffff';
     bCtx.fillRect(0, 0, W, H);
 
-    const drawTextPass = (
+    // Phrase ONLY on the treatment room wall (no Therason logo badge)
+    const drawCredit = (
       ctx: CanvasRenderingContext2D,
-      mainColor: string | CanvasGradient,
-      subLeftColor: string | CanvasGradient,
-      subRightColor: string | CanvasGradient,
-      lineColor: string | CanvasGradient,
-      offsetX: number,
-      offsetY: number,
-      strokeColor?: string,
-      strokeWidth = 0
+      fillColor: string | CanvasGradient,
+      offsetY = 0
     ) => {
       ctx.direction = 'ltr';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '800 246px "Plus Jakarta Sans", "Cairo", sans-serif';
-      if (strokeColor && strokeWidth > 0) {
-        ctx.lineJoin = 'round';
-        ctx.miterLimit = 2;
-        ctx.lineWidth = strokeWidth;
-        ctx.strokeStyle = strokeColor;
-        ctx.strokeText('Therason physiotherapy', W / 2 + offsetX, 376 + offsetY, W - 240);
-      }
-      ctx.fillStyle = mainColor;
-      ctx.fillText('Therason physiotherapy', W / 2 + offsetX, 376 + offsetY, W - 240);
-
-      ctx.fillStyle = lineColor;
-      ctx.fillRect(W / 2 - 920 + offsetX, 588 + offsetY, 1840, 12);
-
-      const prefix = 'Powered by ';
-      const arName = 'طـــاهــر مــحـمـد';
-      ctx.font = '700 132px "Plus Jakarta Sans", sans-serif';
-      const wPrefix = ctx.measureText(prefix).width;
-      ctx.font = '800 176px "Cairo", "Plus Jakarta Sans", sans-serif';
-      const wName = ctx.measureText(arName).width;
-      const totalW = wPrefix + wName;
-      const startX = (W - totalW) / 2 + offsetX;
-
-      ctx.direction = 'ltr';
-      ctx.textAlign = 'left';
-      ctx.font = '700 132px "Plus Jakarta Sans", sans-serif';
-      if (strokeColor && strokeWidth > 0) {
-        ctx.lineWidth = Math.max(2, strokeWidth * 0.72);
-        ctx.strokeStyle = strokeColor;
-        ctx.strokeText(prefix, startX, 822 + offsetY);
-      }
-      ctx.fillStyle = subLeftColor;
-      ctx.fillText(prefix, startX, 822 + offsetY);
-
-      ctx.direction = 'rtl';
-      ctx.textAlign = 'right';
-      ctx.font = '800 176px "Cairo", "Plus Jakarta Sans", sans-serif';
-      if (strokeColor && strokeWidth > 0) {
-        ctx.lineWidth = Math.max(2, strokeWidth * 0.82);
-        ctx.strokeStyle = strokeColor;
-        ctx.strokeText(arName, startX + totalW, 814 + offsetY);
-      }
-      ctx.fillStyle = subRightColor;
-      ctx.fillText(arName, startX + totalW, 814 + offsetY);
+      ctx.font = '800 220px "Cairo", "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = fillColor;
+      ctx.fillText('Powered by طاهر محمد', W * 0.5, H * 0.46 + offsetY, W - 260);
     };
 
-    drawTextPass(
-      cCtx,
-      'rgba(7, 34, 78, 0.36)',
-      'rgba(7, 34, 78, 0.32)',
-      'rgba(7, 34, 78, 0.36)',
-      'rgba(7, 34, 78, 0.24)',
-      0,
-      7
-    );
-
-    const titleGrad = cCtx.createLinearGradient(320, 220, W - 320, 520);
-    titleGrad.addColorStop(0, '#0369a1');
-    titleGrad.addColorStop(0.5, '#0284c7');
-    titleGrad.addColorStop(1, '#1d4ed8');
-
-    const lineGrad = cCtx.createLinearGradient(W / 2 - 920, 0, W / 2 + 920, 0);
-    lineGrad.addColorStop(0, 'rgba(2, 132, 199, 0.16)');
-    lineGrad.addColorStop(0.5, '#0284c7');
-    lineGrad.addColorStop(1, 'rgba(29, 78, 216, 0.16)');
-
-    const subPrefixGrad = '#075985';
-    const nameGrad = cCtx.createLinearGradient(1100, 700, W - 900, 940);
+    drawCredit(cCtx, 'rgba(7, 34, 78, 0.28)', 8);
+    const nameGrad = cCtx.createLinearGradient(W * 0.5 - 1020, 360, W * 0.5 + 1020, 740);
     nameGrad.addColorStop(0, '#0369a1');
     nameGrad.addColorStop(0.5, '#0284c7');
     nameGrad.addColorStop(1, '#1d4ed8');
+    drawCredit(cCtx, nameGrad, 0);
+    drawCredit(bCtx, '#3c3c3c', 0);
 
-    drawTextPass(cCtx, titleGrad, subPrefixGrad, nameGrad, lineGrad, 0, 0, '#082f68', 6);
-    drawTextPass(bCtx, '#3a3a3a', '#444444', '#3a3a3a', '#505050', 0, 0);
+    // Subtle accent underline
+    const lineGrad = cCtx.createLinearGradient(W / 2 - 760, 0, W / 2 + 760, 0);
+    lineGrad.addColorStop(0, 'rgba(2, 132, 199, 0.08)');
+    lineGrad.addColorStop(0.5, '#0284c7');
+    lineGrad.addColorStop(1, 'rgba(29, 78, 216, 0.08)');
+    cCtx.fillStyle = lineGrad;
+    cCtx.fillRect(W / 2 - 760, H * 0.68, 1520, 10);
+    bCtx.fillStyle = '#505050';
+    bCtx.fillRect(W / 2 - 760, H * 0.68, 1520, 10);
 
     colorTex.needsUpdate = true;
     bumpTex.needsUpdate = true;
@@ -360,9 +303,6 @@ export function createFppRoomBackdrop3D(
   const fppWainscotAlbedo = cloneTex(textures.wainscotAlbedo, 7.2, 1.0);
   const fppWainscotBump = cloneTex(textures.wainscotBump, 7.2, 1.0);
 
-  const fppWoodColor = cloneTex(textures.wood, 1.1, 2.4);
-  const fppWoodBump = cloneTex(textures.woodBump, 1.1, 2.4);
-
   const fppMetalBump = cloneTex(textures.brushedMetalBump, 3.5, 1.5);
 
   const roomW = 6.8;
@@ -430,17 +370,6 @@ export function createFppRoomBackdrop3D(
       roughness: 0.26,
       metalness: 0.84,
       envMapIntensity: 0.95,
-    })
-  );
-
-  const woodSlatMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: fppWoodColor,
-      bumpMap: fppWoodBump,
-      bumpScale: 0.016,
-      roughness: 0.54,
-      metalness: 0.02,
-      envMapIntensity: 0.58,
     })
   );
 
@@ -668,51 +597,11 @@ export function createFppRoomBackdrop3D(
   ceilingLightPanel.position.set(0, wallH - 0.032, 0.52);
   group.add(trofferBezel, trofferRecess, ceilingLightPanel);
 
-  const slatShape = new THREE.Shape();
-  slatShape.moveTo(-0.027, -0.755);
-  slatShape.lineTo(0.027, -0.755);
-  slatShape.lineTo(0.027, 0.755);
-  slatShape.lineTo(-0.027, 0.755);
-  slatShape.closePath();
-  const beveledSlatGeom = trackGeom(
-    new THREE.ExtrudeGeometry(slatShape, {
-      depth: 0.022,
-      bevelEnabled: true,
-      bevelSize: 0.0045,
-      bevelThickness: 0.0045,
-      bevelSegments: 1,
-    })
-  );
-  beveledSlatGeom.center();
-  beveledSlatGeom.computeVertexNormals();
-
-  for (const flankX of [-1.62, 1.62]) {
-    const outerFrame = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.59, 1.59, 0.012)),
-      aluminumMat
-    );
-    outerFrame.position.set(flankX, 1.74, backZ + 0.038);
-    const backing = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.56, 1.56, 0.012)),
-      darkTrimMat
-    );
-    backing.position.set(flankX, 1.74, backZ + 0.048);
-    backing.receiveShadow = enableShadows;
-    group.add(outerFrame, backing);
-    for (let si = -2; si <= 2; si++) {
-      const slat = new THREE.Mesh(beveledSlatGeom, woodSlatMat);
-      slat.position.set(flankX + si * 0.105, 1.74, backZ + 0.066);
-      slat.castShadow = false;
-      slat.receiveShadow = enableShadows;
-      group.add(slat);
-    }
-  }
-
   const wallEngraving = new THREE.Mesh(
-    trackGeom(new THREE.PlaneGeometry(2.38, 0.74)),
+    trackGeom(new THREE.PlaneGeometry(2.8, 0.86)),
     wallEngravingMat
   );
-  wallEngraving.position.set(0, 1.56, backZ + 0.04);
+  wallEngraving.position.set(0, 1.62, backZ + 0.04);
   wallEngraving.renderOrder = 1;
   group.add(wallEngraving);
 

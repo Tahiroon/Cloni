@@ -40,7 +40,9 @@ import {
   animateHumanoid3D,
   createHumanoid3D,
   disposeHumanoid3D,
+  hashActorId,
   HumanoidRig,
+  isRocketboxReadyForAppearance,
 } from '../engine3d/humanoid3d';
 import {
   BalanceStationRigMeta,
@@ -1098,7 +1100,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -1109,8 +1111,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.environmentIntensity = 0.46;
-    scene.fog = new THREE.FogExp2(0xe6d2b5, 0.00055);
+    scene.environmentIntensity = 0.62;
+    scene.fog = new THREE.FogExp2(0xeadac2, 0.00032);
 
     let isContextLost = gl.isContextLost();
     let envTarget: THREE.WebGLRenderTarget | null = null;
@@ -1129,11 +1131,11 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     };
     rebuildEnvironmentMap();
 
-    // Calibrated Crisp Khartoum Golden-Morning Architectural Daylight Rig
-    const hemi = new THREE.HemisphereLight(0xcce2fa, 0xb89362, 0.46);
+    // Calibrated Crisp, Comfortable Khartoum Daylight Rig (balanced shadows & clear separation)
+    const hemi = new THREE.HemisphereLight(0xdbeeff, 0xc9ae86, 0.68);
     scene.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.12);
+    const sunLight = new THREE.DirectionalLight(0xfff5e4, 1.95);
     sunLight.position.set(28, 29, 17);
     sunLight.target.position.set(13, 0, 12);
     scene.add(sunLight.target);
@@ -1145,7 +1147,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           : Math.min(2048, maxTexSize);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-      sunLight.shadow.radius = 1.25;
+      sunLight.shadow.radius = 2.0;
       sunLight.shadow.camera.near = 6;
       sunLight.shadow.camera.far = 104;
       sunLight.shadow.camera.left = -30;
@@ -1157,8 +1159,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     }
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0xb8d6f4, 0.22);
-    fillLight.position.set(-16, 14, -12);
+    const fillLight = new THREE.DirectionalLight(0xc8e1fb, 0.52);
+    fillLight.position.set(-16, 16, -12);
     scene.add(fillLight);
 
     // Low-FOV Architectural Perspective Camera (authentic 3D depth without distortion)
@@ -2817,7 +2819,6 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         facingRad: number;
         turnLean: number;
         actorSeed: number;
-        needsTier2Upgrade?: boolean;
         bedStationId?: string;
         bedPhase?: 'to_edge' | 'sit_edge' | 'reclining' | 'lying' | 'stand_beside';
         bedTimer?: number;
@@ -2944,17 +2945,17 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     const _dayHor = new THREE.Color(0xe9d3b4);
     const _nightHor = new THREE.Color(0x16294a);
     const _duskHor = new THREE.Color(0xe8a16f);
-    const _daySun = new THREE.Color(0xfff0d4);
-    const _moonSun = new THREE.Color(0xa8c8ff);
-    const _duskSun = new THREE.Color(0xffb478);
-    const _dayHemiSky = new THREE.Color(0xcce2fa);
-    const _nightHemiSky = new THREE.Color(0x3b63a8);
-    const _dayHemiGround = new THREE.Color(0xb89362);
-    const _nightHemiGround = new THREE.Color(0x1e2c3d);
-    const _dayFill = new THREE.Color(0xc8dcf0);
-    const _nightFill = new THREE.Color(0x385a94);
-    const _dayFog = new THREE.Color(0xe6d2b5);
-    const _nightFog = new THREE.Color(0x16294a);
+    const _daySun = new THREE.Color(0xfff5e4);
+    const _moonSun = new THREE.Color(0xb8d4ff);
+    const _duskSun = new THREE.Color(0xffbc84);
+    const _dayHemiSky = new THREE.Color(0xdbeeff);
+    const _nightHemiSky = new THREE.Color(0x4a76bf);
+    const _dayHemiGround = new THREE.Color(0xc9ae86);
+    const _nightHemiGround = new THREE.Color(0x27394f);
+    const _dayFill = new THREE.Color(0xc8e1fb);
+    const _nightFill = new THREE.Color(0x4a70b0);
+    const _dayFog = new THREE.Color(0xeadac2);
+    const _nightFog = new THREE.Color(0x1c3258);
     const _lightWorldPos = new THREE.Vector3();
     const _tmpLightColor = new THREE.Color();
 
@@ -3052,7 +3053,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const duskFactor = Math.sin(nightBlend * Math.PI);
 
         sunLight.color.copy(_daySun).lerp(_moonSun, nightBlend).lerp(_duskSun, duskFactor * 0.42);
-        sunLight.intensity = THREE.MathUtils.lerp(2.12, 0.72, nightBlend);
+        sunLight.intensity = THREE.MathUtils.lerp(1.95, 0.85, nightBlend);
         sunLight.position.set(
           THREE.MathUtils.lerp(28, -22, nightBlend),
           THREE.MathUtils.lerp(29, 26, nightBlend),
@@ -3061,18 +3062,18 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
         hemi.color.copy(_dayHemiSky).lerp(_nightHemiSky, nightBlend);
         hemi.groundColor.copy(_dayHemiGround).lerp(_nightHemiGround, nightBlend);
-        hemi.intensity = THREE.MathUtils.lerp(0.46, 0.44, nightBlend);
+        hemi.intensity = THREE.MathUtils.lerp(0.68, 0.56, nightBlend);
 
         fillLight.color.copy(_dayFill).lerp(_nightFill, nightBlend);
-        fillLight.intensity = 0.22;
+        fillLight.intensity = THREE.MathUtils.lerp(0.52, 0.38, nightBlend);
 
         if (scene.fog instanceof THREE.FogExp2) {
           scene.fog.color.copy(_dayFog).lerp(_nightFog, nightBlend).lerp(_duskHor, duskFactor * 0.35);
-          scene.fog.density = THREE.MathUtils.lerp(0.00055, 0.0022, nightBlend);
+          scene.fog.density = THREE.MathUtils.lerp(0.00032, 0.0014, nightBlend);
         }
 
-        scene.environmentIntensity = THREE.MathUtils.lerp(0.46, 0.28, nightBlend);
-        renderer.toneMappingExposure = THREE.MathUtils.lerp(1.02, 1.08, nightBlend);
+        scene.environmentIntensity = THREE.MathUtils.lerp(0.62, 0.42, nightBlend);
+        renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08, 1.14, nightBlend);
 
         if (worldHandle) {
           worldHandle.skyUniforms.uTopColor.value.copy(_dayTop).lerp(_nightTop, nightBlend);
@@ -3082,11 +3083,11 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             .lerp(_duskHor, duskFactor * 0.42);
           worldHandle.skyUniforms.uNightFactor.value = nightBlend;
 
-          worldHandle.villaWinMat.emissiveIntensity = 0.05 + nightBlend * 1.65;
-          worldHandle.interiorCoveMat.emissiveIntensity = 0.08 + nightBlend * 1.15;
-          worldHandle.entranceSconceMat.emissiveIntensity = 0.06 + nightBlend * 1.55;
-          worldHandle.facadeSignMat.emissiveIntensity = 0.1 + nightBlend * 1.45;
-          worldHandle.pillarLanternMat.emissiveIntensity = 0.06 + nightBlend * 0.85;
+          worldHandle.villaWinMat.emissiveIntensity = 0.08 + nightBlend * 1.65;
+          worldHandle.interiorCoveMat.emissiveIntensity = 0.22 + nightBlend * 1.15;
+          worldHandle.entranceSconceMat.emissiveIntensity = 0.1 + nightBlend * 1.55;
+          worldHandle.facadeSignMat.emissiveIntensity = 0.32 + nightBlend * 1.4;
+          worldHandle.pillarLanternMat.emissiveIntensity = 0.1 + nightBlend * 0.85;
         }
       }
 
@@ -3602,68 +3603,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     const unsubGlb = glbRegistry.onCoreReady(() => {
       initSceneAssets();
     });
-    const upgradeTier2PatientRigs = (targetModelKey?: string) => {
-      if (disposed) return;
-      const curPatientsList = latestRef.current.patients;
-      for (const [pid, entry] of patientRigs.entries()) {
-        if (!entry.needsTier2Upgrade) continue;
-        const p = curPatientsList.find((pat) => pat.id === pid);
-        if (!p || !p.modelKey) continue;
-        if (targetModelKey && p.modelKey !== targetModelKey) continue;
-        if (!glbRegistry.getModel(p.modelKey)) continue;
-
-        const oldRoot = entry.rig.root;
-        const newRig = createHumanoid3D({
-          modelKey: p.modelKey,
-          skinTone: p.skinTone,
-          hairColor: p.hairColor,
-          shirtColor: p.shirtColor,
-          pantsColor: p.pantsColor,
-          hasHijab: p.hasHijab,
-          hasNiqab: p.hasNiqab,
-          hasTurban: p.hasTurban,
-          outfitStyle: p.outfitStyle,
-          shirtStyle: p.shirtStyle,
-          heightScale: p.heightScale,
-          buildScale: p.buildScale,
-          eyewearStyle: p.eyewearStyle,
-          eyewearColor: p.eyewearColor,
-          facialHairStyle: p.facialHairStyle,
-          headwearStyle: p.headwearStyle,
-          orthosisType: p.orthosisType ?? p.clinicalCase.orthosisType ?? 'none',
-          age: p.clinicalCase.age,
-          hasBeard: p.hasBeard,
-          isFemale: p.clinicalCase.gender === 'female',
-          variantSeed: p.id.charCodeAt(p.id.length - 1),
-          mobilityAid: p.clinicalCase.mobilityAid || 'none',
-          isStaff: false,
-          ...pbrCharMaps,
-        });
-        newRig.root.position.copy(oldRoot.position);
-        newRig.root.rotation.copy(oldRoot.rotation);
-        newRig.root.visible = oldRoot.visible;
-        actorsLayer.add(newRig.root);
-        actorsLayer.remove(oldRoot);
-        disposeHumanoid3D(entry.rig);
-        entry.rig = newRig;
-        entry.needsTier2Upgrade = false;
-        if (fppCamRef.current.activeId === pid) {
-          newRig.root.updateMatrixWorld(true);
-          ensureFppBoneCache(newRig, pid);
-        }
-      }
-    };
-    const unsubFullGlb = glbRegistry.onReady(() => {
-      upgradeTier2PatientRigs();
-    });
     const unsubAssetLoaded = glbRegistry.onAssetLoaded((key) => {
       if (disposed) return;
-      if (
-        key === 'char_sudanese_man_1' ||
-        key === 'char_patient_realistic_1'
-      ) {
-        upgradeTier2PatientRigs(key);
-      }
       if (!sceneAssetsInitialized) return;
       if (
         (key === 'bush_1' || key === 'bush_2' || key === 'grass_clump') &&
@@ -5523,38 +5464,50 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         if (pureFppId && p.id !== pureFppId) continue;
         activePatientIds.add(p.id);
         let entry = patientRigs.get(p.id);
+        const pAppearance = {
+          modelKey: p.modelKey,
+          skinTone: p.skinTone,
+          hairColor: p.hairColor,
+          shirtColor: p.shirtColor,
+          pantsColor: p.pantsColor,
+          hasHijab: p.hasHijab,
+          hasNiqab: p.hasNiqab,
+          hasTurban: p.hasTurban,
+          outfitStyle: p.outfitStyle,
+          shirtStyle: p.shirtStyle,
+          heightScale: p.heightScale,
+          buildScale: p.buildScale,
+          eyewearStyle: p.eyewearStyle,
+          eyewearColor: p.eyewearColor,
+          facialHairStyle: p.facialHairStyle,
+          headwearStyle: p.headwearStyle,
+          orthosisType: p.orthosisType ?? p.clinicalCase.orthosisType ?? 'none',
+          age: p.clinicalCase.age,
+          hasBeard: p.hasBeard,
+          isFemale: p.clinicalCase.gender === 'female',
+          variantSeed: hashActorId(p.id),
+          mobilityAid: p.clinicalCase.mobilityAid || 'none',
+          isStaff: false,
+          ...pbrCharMaps,
+        };
+        if (entry && !entry.rig.isSkinnedGlb && isRocketboxReadyForAppearance(pAppearance)) {
+          const upgraded = createHumanoid3D(pAppearance);
+          if (upgraded.isSkinnedGlb) {
+            upgraded.root.position.copy(entry.rig.root.position);
+            upgraded.root.rotation.copy(entry.rig.root.rotation);
+            actorsLayer.remove(entry.rig.root);
+            disposeHumanoid3D(entry.rig);
+            actorsLayer.add(upgraded.root);
+            entry.rig = upgraded;
+            if (fppBoneCachePid === p.id) {
+              fppBoneCachePid = null;
+              fppBoneCacheMap.clear();
+              fppObjToBoneKey.clear();
+            }
+          }
+        }
         if (!entry) {
-          const rig = createHumanoid3D({
-            modelKey: p.modelKey,
-            skinTone: p.skinTone,
-            hairColor: p.hairColor,
-            shirtColor: p.shirtColor,
-            pantsColor: p.pantsColor,
-            hasHijab: p.hasHijab,
-            hasNiqab: p.hasNiqab,
-            hasTurban: p.hasTurban,
-            outfitStyle: p.outfitStyle,
-            shirtStyle: p.shirtStyle,
-            heightScale: p.heightScale,
-            buildScale: p.buildScale,
-            eyewearStyle: p.eyewearStyle,
-            eyewearColor: p.eyewearColor,
-            facialHairStyle: p.facialHairStyle,
-            headwearStyle: p.headwearStyle,
-            orthosisType: p.orthosisType ?? p.clinicalCase.orthosisType ?? 'none',
-            age: p.clinicalCase.age,
-            hasBeard: p.hasBeard,
-            isFemale: p.clinicalCase.gender === 'female',
-            variantSeed: p.id.charCodeAt(p.id.length - 1),
-            mobilityAid: p.clinicalCase.mobilityAid || 'none',
-            isStaff: false,
-            ...pbrCharMaps,
-          });
-          const needsTier2Upgrade = Boolean(
-            (p.modelKey === 'char_patient_realistic_1' ||
-              p.modelKey === 'char_sudanese_man_1') &&
-              !glbRegistry.getModel(p.modelKey)
-          );
+          const rig = createHumanoid3D(pAppearance);
           actorsLayer.add(rig.root);
           entry = {
             rig,
@@ -5581,7 +5534,6 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             turnLean: 0,
             actorSeed:
               p.id.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7) & 0xffff,
-            needsTier2Upgrade,
           };
           patientRigs.set(p.id, entry);
         } else if (p.gridX !== entry.lastLogicalX || p.gridY !== entry.lastLogicalZ) {
@@ -5651,10 +5603,6 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const postureHeightLift =
           entry.proneBlend * 0.01 + (entry.rightSideBlend + entry.leftSideBlend) * 0.032;
         const bedMattressTop = spr === 'exercise_mat' ? 0.066 : 0.52;
-        const scanOffsetScale =
-          p.modelKey === 'char_patient_realistic_1' || p.modelKey === 'char_sudanese_man_1'
-            ? 1.54 / 1.34
-            : 1;
         const tiltDegRad =
           spr === 'tilt_table'
             ? tiltRig
@@ -5666,7 +5614,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const tiltCosPhi = Math.cos(tiltDegRad);
         const tiltSinPhi = Math.sin(tiltDegRad);
         const tiltTableCenterY = 0.45 + 0.62 * tiltSinPhi;
-        const tiltFootLocalX = 0.67 * hScale * scanOffsetScale;
+        const tiltFootLocalX = 0.67 * hScale;
         const tiltNormLocalY = THREE.MathUtils.lerp(0.212, 0.180, tiltSinPhi);
         const lyingHeight =
           spr === 'tilt_table'
@@ -6452,6 +6400,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           isFppSession: isFppTarget,
           vasPain: p.clinicalCase.vasPain,
           hasRelief: p.state === 'in_treatment' || p.state === 'treated_leaving',
+          age: p.clinicalCase.age,
+          hasMobilityAid: Boolean(p.clinicalCase.mobilityAid && p.clinicalCase.mobilityAid !== 'none'),
           handshakeBlend: isFppTarget ? fppCamRef.current.handshakeBlend : 0,
           handshakeOsc: isFppTarget ? fppCamRef.current.handshakeOsc : 0,
           handshakeSmile: isFppTarget ? fppCamRef.current.handshakeSmile : 0,
@@ -6521,42 +6471,47 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           ? `${activeProfile.gender}|${activeProfile.outfitId}|${effectivePlayerTarha ? 1 : 0}`
           : `${s.id}|${s.skinTone}|${s.scrubColor}`;
 
-        const buildActorRig = () => {
-          if (isPlayerActor && outfitMeta) {
-            return createHumanoid3D({
-              skinTone: PLAYER_DEFAULT_SKIN,
-              hairColor: '#18100c',
-              shirtColor: outfitMeta.shirtColor,
-              pantsColor: outfitMeta.pantsColor,
-              hasHijab: effectivePlayerTarha,
-              hasNiqab: playerHasNiqab,
-              isFemale: isFemalePlayer,
-              outfitStyle: outfitMeta.outfitStyle,
-              medicalWear: outfitMeta.medicalWear,
-              hasStethoscope: outfitMeta.hasStethoscope,
-              shirtStyle: outfitMeta.medicalWear === 'none' && !isFemalePlayer ? 'shirt' : undefined,
-              isStaff: false,
-              isPlayer: true,
-              role: 'therapist',
-              ...pbrCharMaps,
-            });
-          }
-          return createHumanoid3D({
-            skinTone: s.skinTone,
-            hairColor: s.hairColor,
-            shirtColor: s.scrubColor,
-            pantsColor: '#1e3a5f',
-            hasHijab: true,
-            isFemale: true,
-            outfitStyle: s.role === 'receptionist' ? 'abaya' : 'casual',
-            isStaff: true,
-            role: s.role,
-            ...pbrCharMaps,
-          });
-        };
+        const staffAppearance =
+          isPlayerActor && outfitMeta
+            ? {
+                skinTone: PLAYER_DEFAULT_SKIN,
+                hairColor: '#18100c',
+                shirtColor: outfitMeta.shirtColor,
+                pantsColor: outfitMeta.pantsColor,
+                hasHijab: effectivePlayerTarha,
+                hasNiqab: playerHasNiqab,
+                isFemale: isFemalePlayer,
+                outfitStyle: outfitMeta.outfitStyle,
+                medicalWear: outfitMeta.medicalWear,
+                hasStethoscope: outfitMeta.hasStethoscope,
+                shirtStyle: outfitMeta.medicalWear === 'none' && !isFemalePlayer ? ('shirt' as const) : undefined,
+                isStaff: false,
+                isPlayer: true,
+                variantSeed: hashActorId(s.id),
+                role: 'therapist' as const,
+                ...pbrCharMaps,
+              }
+            : {
+                skinTone: s.skinTone,
+                hairColor: s.hairColor,
+                shirtColor: s.scrubColor,
+                pantsColor: '#1e3a5f',
+                hasHijab: true,
+                isFemale: true,
+                variantSeed: hashActorId(s.id),
+                outfitStyle: s.role === 'receptionist' ? ('abaya' as const) : ('casual' as const),
+                isStaff: true,
+                role: s.role,
+                ...pbrCharMaps,
+              };
+
+        const buildActorRig = () => createHumanoid3D(staffAppearance);
 
         let entry = staffRigs.get(s.id);
-        if (entry && entry.appearanceKey !== appearanceKey) {
+        const needsRbUpgrade = Boolean(
+          entry && !entry.rig.isSkinnedGlb && isRocketboxReadyForAppearance(staffAppearance)
+        );
+        if (entry && (entry.appearanceKey !== appearanceKey || needsRbUpgrade)) {
           actorsLayer.remove(entry.rig.root);
           disposeHumanoid3D(entry.rig);
           const nextRig = buildActorRig();
@@ -11145,7 +11100,6 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       disposed = true;
       soundFx.stopAllDevices();
       unsubGlb();
-      unsubFullGlb();
       unsubAssetLoaded();
       if (initStepRafId) cancelAnimationFrame(initStepRafId);
       cancelAnimationFrame(rafId);

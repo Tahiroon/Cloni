@@ -322,6 +322,41 @@ export function getRecommendedPrescription(c: ClinicalCase): {
   };
 }
 
+export function mapSpriteToModalityId(sprite?: string | null): ModalityId | null {
+  switch (sprite) {
+    case 'tens_unit':
+    case 'emg_biofeedback':
+      return 'tens_ifc';
+    case 'ultrasound_unit':
+      return 'ultrasound';
+    case 'laser_hilt':
+      return 'laser_hilt';
+    case 'infrared_lamp':
+    case 'hydro_sink':
+    case 'paraffin_bath':
+    case 'swd_unit':
+      return 'heat_ir';
+    case 'cryo_unit':
+      return 'cryo';
+    case 'traction_table':
+    case 'cpm_device':
+      return 'traction_cpm';
+    case 'hydro_treadmill':
+      return 'hydro';
+    case 'exercise_bike':
+    case 'treadmill':
+    case 'parallel_bars':
+    case 'wall_bars':
+    case 'multi_gym_pulley':
+    case 'balance_trainer':
+    case 'ball_rack':
+    case 'hand_rehab_table':
+      return 'exercise';
+    default:
+      return null;
+  }
+}
+
 export function evaluateClinicalSubmission(params: {
   clinicalCase: ClinicalCase;
   askedCount: number;
@@ -333,8 +368,12 @@ export function evaluateClinicalSubmission(params: {
   frequencyPerWeek: number;
   selectedModalities: ModalityId[];
   language: Language;
+  didRunDevice?: boolean;
+  ranMatchedDevice?: boolean;
 }): {
   score: number;
+  reasoningScore: number;
+  practicalScore: number;
   coinsEarned: number;
   starsEarned: number;
   caughtRedFlag: boolean;
@@ -351,6 +390,8 @@ export function evaluateClinicalSubmission(params: {
     frequencyPerWeek,
     selectedModalities,
     language,
+    didRunDevice = false,
+    ranMatchedDevice = false,
   } = params;
   const isAr = language === 'ar';
   const rec = getRecommendedPrescription(c);
@@ -359,69 +400,98 @@ export function evaluateClinicalSubmission(params: {
     (c.redFlagsPresent && redFlagChoice === 'refer') ||
     (!c.redFlagsPresent && redFlagChoice === 'safe');
 
-  // Base clinical thoroughness (up to 24 pts)
-  const historyPts = Math.min(12, askedCount * 2);
+  // Core clinical reasoning (up to 88 pts when PT is indicated, or 100 pts for urgent referral)
+  const historyPts = Math.min(12, askedCount * 3);
   const examPts = Math.min(12, testedCount * 4);
-  // Core reasoning (up to 56 pts)
   const rfPts = redFlagCorrect ? 20 : 0;
-  const diagPts = diagCorrect ? 20 : 0;
-  const txPts = txCorrect ? 16 : 0;
+  const diagPts = diagCorrect ? 18 : 0;
+  const txPts = txCorrect ? 12 : 0;
 
-  // Custom Prescription evaluation (up to 20 pts)
+  // Custom Prescription evaluation (up to 14 pts for PT cases, 20 pts for referral cases)
   let rxPts = 0;
   let rxNoteAr = '';
   let rxNoteEn = '';
+  let practicalScore = 0;
 
   if (c.redFlagsPresent) {
     const usedContraindicated = selectedModalities.some((m) =>
       rec.contraindicatedModalities.includes(m)
     );
-    if (redFlagChoice === 'refer' && !usedContraindicated && plannedSessions === 0) {
+    if (redFlagChoice === 'refer' && !usedContraindicated && plannedSessions === 0 && !didRunDevice) {
       rxPts = 20;
-      rxNoteAr = 'قرار آمن ممتاز: تم إيقاف الجلسات والأجهزة وإحالة الحالة للطوارئ.';
+      practicalScore = 12;
+      rxNoteAr = 'قرار آمن ممتاز: تم منع الأجهزة وإحالة الحالة للطوارئ.';
       rxNoteEn = 'Excellent clinical safety: PT modalities withheld and urgent referral prioritized.';
-    } else if (usedContraindicated) {
+    } else if (usedContraindicated || didRunDevice) {
       rxPts = 0;
-      rxNoteAr = 'تحذير سلامة: استخدام الحرارة أو الموجات فوق الصوتية مع الاشتباه بجلطة (DVT) خطر جداً.';
-      rxNoteEn = 'Safety alert: Thermal/US modalities are strictly contraindicated in suspected DVT.';
+      practicalScore = 0;
+      rxNoteAr = 'تحذير سلامة: لا يجب تشغيل الأجهزة العلاجية عند الاشتباه بعلامات خطر.';
+      rxNoteEn = 'Safety alert: Avoid running PT modalities when a Red Flag is suspected.';
     } else {
       rxPts = 10;
-      rxNoteAr = 'يفضل تعيين الجلسات إلى 0 مع التحويل الطبي الفوري عند وجود Red Flag.';
+      practicalScore = 8;
+      rxNoteAr = 'يفضل تعيين الجلسات إلى 0 مع التحويل الطبي الفوري عند وجود علامات خطر.';
       rxNoteEn = 'Set PT sessions to 0 when referring an acute Red Flag case.';
     }
-  } else {
-    const sessionOk =
-      plannedSessions >= rec.idealSessionsMin && plannedSessions <= rec.idealSessionsMax;
-    const freqOk = frequencyPerWeek >= 2 && frequencyPerWeek <= 5;
-    const overlapCount = selectedModalities.filter((m) =>
-      rec.idealModalities.includes(m)
-    ).length;
-
-    rxPts += sessionOk ? 8 : plannedSessions > 0 ? 4 : 0;
-    rxPts += freqOk ? 2 : 0;
-    rxPts += Math.min(10, overlapCount * 4 + (selectedModalities.includes('exercise') ? 2 : 0));
-
-    if (overlapCount >= 2 && sessionOk) {
-      rxNoteAr = `خطة مخصصة متوازنة (${plannedSessions} جلسات · ${frequencyPerWeek}x أسبوعياً) مع دمج ممتاز بين الأجهزة والتمارين.`;
-      rxNoteEn = `Well-calibrated prescription (${plannedSessions} sessions · ${frequencyPerWeek}x/wk) pairing appropriate modalities with active rehab.`;
-    } else if (!selectedModalities.includes('exercise')) {
-      rxNoteAr = 'تذكر أن التمارين العلاجية (Therapeutic Ex.) ركيزة أساسية بجانب الأجهزة.';
-      rxNoteEn = 'Remember to pair electro/thermal modalities with Therapeutic Exercise for lasting gains.';
-    } else {
-      rxNoteAr = `تم تسجيل الخطة (${plannedSessions} جلسات · ${frequencyPerWeek}x أسبوعياً). يمكن تحسين اختيار الأجهزة لتناسب الحالة بدقة أكبر.`;
-      rxNoteEn = `Prescription logged (${plannedSessions} sessions · ${frequencyPerWeek}x/wk); refine modality selection to target primary impairments.`;
-    }
+    const reasoningRaw = Math.min(88, historyPts + examPts + rfPts + diagPts + txPts + rxPts);
+    const score = Math.max(25, Math.min(100, reasoningRaw + practicalScore));
+    return {
+      score,
+      reasoningScore: Math.round((reasoningRaw / 88) * 100),
+      practicalScore: Math.round((practicalScore / 12) * 100),
+      coinsEarned: Math.round(45 + score * 0.75),
+      starsEarned: score >= 82 ? 2 : score >= 62 ? 1 : 0,
+      caughtRedFlag: Boolean(c.redFlagsPresent && redFlagCorrect),
+      prescriptionNote: isAr ? rxNoteAr : rxNoteEn,
+    };
   }
 
-  const score = Math.max(25, Math.min(100, historyPts + examPts + rfPts + diagPts + txPts + rxPts));
+  const sessionOk =
+    plannedSessions >= rec.idealSessionsMin && plannedSessions <= rec.idealSessionsMax;
+  const freqOk = frequencyPerWeek >= 2 && frequencyPerWeek <= 5;
+  const overlapCount = selectedModalities.filter((m) =>
+    rec.idealModalities.includes(m)
+  ).length;
+
+  rxPts += sessionOk ? 5 : plannedSessions > 0 ? 3 : 0;
+  rxPts += freqOk ? 2 : 0;
+  rxPts += Math.min(7, overlapCount * 3 + (selectedModalities.includes('exercise') ? 1 : 0));
+
+  // Practical 3D device execution inside the bay (up to 12 pts)
+  if (ranMatchedDevice) {
+    practicalScore = 12;
+  } else if (didRunDevice) {
+    practicalScore = 8;
+  } else {
+    practicalScore = 2;
+  }
+
+  if (ranMatchedDevice && sessionOk) {
+    rxNoteAr = `خطة ممتازة وتنفيذ عملي ناجح (${plannedSessions} جلسات · ${frequencyPerWeek}x أسبوعياً) مع تشغيل الجهاز المناسب.`;
+    rxNoteEn = `Great plan and hands-on execution (${plannedSessions} sessions · ${frequencyPerWeek}x/wk) with matching equipment.`;
+  } else if (!didRunDevice) {
+    rxNoteAr = 'الخطة مسجلة، لكن تذكر تشغيل الجهاز العلاجي على المريض أثناء الجلسة العملية.';
+    rxNoteEn = 'Plan logged — remember to run the prescribed device on the patient during the session.';
+  } else if (!selectedModalities.includes('exercise')) {
+    rxNoteAr = 'تم تطبيق الجهاز بنجاح؛ تذكر دمج التمارين العلاجية مع الأجهزة لنتائج أدوم.';
+    rxNoteEn = 'Device applied — pair modalities with Therapeutic Exercise for lasting gains.';
+  } else {
+    rxNoteAr = `تم تنفيذ الجلسة (${plannedSessions} جلسات · ${frequencyPerWeek}x أسبوعياً) بنجاح.`;
+    rxNoteEn = `Session completed (${plannedSessions} sessions · ${frequencyPerWeek}x/wk).`;
+  }
+
+  const reasoningRaw = Math.min(88, historyPts + examPts + rfPts + diagPts + txPts + rxPts);
+  const score = Math.max(25, Math.min(100, reasoningRaw + practicalScore));
   const coinsEarned = Math.round(45 + score * 0.75);
   const starsEarned = score >= 82 ? 2 : score >= 62 ? 1 : 0;
 
   return {
     score,
+    reasoningScore: Math.round((reasoningRaw / 88) * 100),
+    practicalScore: Math.round((practicalScore / 12) * 100),
     coinsEarned,
     starsEarned,
-    caughtRedFlag: Boolean(c.redFlagsPresent && redFlagCorrect),
+    caughtRedFlag: false,
     prescriptionNote: isAr ? rxNoteAr : rxNoteEn,
   };
 }

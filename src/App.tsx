@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, Clock, Coins, Play, Stethoscope, Trash2, Trees, X } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCircle2, Clock, Coins, MapPin, Play, Stethoscope, Trash2, Trees, X } from 'lucide-react';
 import { BottomNavBar } from './components/BottomNavBar';
 import { BonusQuizModal } from './components/BonusQuizModal';
 import { ClinicCanvas, PlacementDraft } from './components/ClinicCanvas';
@@ -160,28 +160,6 @@ const FEMALE_SUDANESE_THOBE_LOOKS = [
   { thobe: '#5b2557', inner: '#f4e6ef' }, // Dignified Plum Thobe + Soft Rose-Cream Inner
   { thobe: '#157188', inner: '#f0f7fa' }, // Turquoise Teal Thobe + Crisp Mist Inner
   { thobe: '#9c3b27', inner: '#f5eadf' }, // Henna Terracotta Thobe + Sand Ivory Inner
-];
-
-const REALISTIC_CASUAL_LOOKS = [
-  { shirt: '#bfdbfe', pants: '#1e293b' }, // Sky Shirt + Dark Navy
-  { shirt: '#cbd5e1', pants: '#3f352c' }, // Cool Slate Shirt + Espresso
-  { shirt: '#a7f3d0', pants: '#1f2937' }, // Soft Mint Shirt + Charcoal
-  { shirt: '#fef3c7', pants: '#273549' }, // Ivory Cream Shirt + Slate Blue
-  { shirt: '#991b1b', pants: '#cbb696' }, // Deep Burgundy Shirt + Khaki
-  { shirt: '#1d4ed8', pants: '#d6cfc2' }, // Cobalt Shirt + Light Stone
-  { shirt: '#0f766e', pants: '#1e293b' }, // Deep Teal Shirt + Dark Navy
-  { shirt: '#f1f5f9', pants: '#334155' }, // Crisp White Shirt + Graphite
-];
-
-const SUDANESE_ROBE_LOOKS = [
-  { robe: '#f6f3ec', headwear: 'turban' as HeadwearStyle },
-  { robe: '#ece2cd', headwear: 'turban' as HeadwearStyle },
-  { robe: '#dde7ef', headwear: 'taqiyah' as HeadwearStyle },
-  { robe: '#e4e8de', headwear: 'taqiyah' as HeadwearStyle },
-  { robe: '#f2e8d7', headwear: 'turban' as HeadwearStyle },
-  { robe: '#e5dfd6', headwear: 'turban' as HeadwearStyle },
-  { robe: '#d9e1e8', headwear: 'cap' as HeadwearStyle },
-  { robe: '#ece7df', headwear: 'taqiyah' as HeadwearStyle },
 ];
 
 const EYEWEAR_VARIETY: EyewearStyle[] = ['round', 'square', 'half_rim', 'sunglasses'];
@@ -519,8 +497,6 @@ export default function App() {
   const speakingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activePatientCountRef = useRef(0);
   const servedCaseIdsRef = useRef<Set<string>>(new Set());
-  const sessionSpawnedRealisticRef = useRef(false);
-  const sessionSpawnedSudaneseRef = useRef(false);
   const fppBlinkLockRef = useRef(false);
   const fppBlinkTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const fppBlinkRafsRef = useRef<number[]>([]);
@@ -1189,23 +1165,6 @@ export default function App() {
           return prev;
         }
 
-        const isFirstEntry = clinic.patientsTreatedTotal === 0 && prev.length === 0;
-        const shouldUseRealisticFirst =
-          isFirstEntry ||
-          (!sessionSpawnedRealisticRef.current &&
-            prev.length === 0 &&
-            !prev.some((p) => p.modelKey === 'char_patient_realistic_1'));
-        const shouldUseSudaneseFirst =
-          !shouldUseRealisticFirst &&
-          !sessionSpawnedSudaneseRef.current &&
-          !prev.some((p) => p.modelKey === 'char_sudanese_man_1');
-        if (shouldUseRealisticFirst) {
-          sessionSpawnedRealisticRef.current = true;
-        }
-        if (shouldUseSudaneseFirst) {
-          sessionSpawnedSudaneseRef.current = true;
-        }
-
         const activeBaseIds = new Set(
           prev.map((p) => p.clinicalCase.id.replace(/_\d+$/, ''))
         );
@@ -1217,52 +1176,13 @@ export default function App() {
           unseenPool = FALLBACK_CLINICAL_CASES.filter((c) => !activeBaseIds.has(c.id));
         }
         const casePool = unseenPool.length > 0 ? unseenPool : FALLBACK_CLINICAL_CASES;
-        const sudanesePreferredCase =
-          casePool.find(
-            (c) =>
-              c.gender === 'male' &&
-              (c.id === 'case_knee_oa_elder' ||
-                c.id === 'case_stroke_gait_neuro' ||
-                c.id === 'case_lumbar_disc' ||
-                c.age >= 36)
-          ) ||
-          casePool.find((c) => c.gender === 'male') ||
-          casePool[0];
-        const fallbackCase = shouldUseRealisticFirst
-          ? casePool[0]
-          : shouldUseSudaneseFirst
-            ? sudanesePreferredCase
-            : casePool[Math.floor(Math.random() * casePool.length)];
+        const fallbackCase = casePool[Math.floor(Math.random() * casePool.length)];
         servedCaseIdsRef.current.add(fallbackCase.id);
         const chosenCase = { ...fallbackCase, id: fallbackCase.id + '_' + Date.now() };
         const isFemale = chosenCase.gender === 'female';
+        const chosenModelKey: string | undefined = undefined;
 
-        // Pick base GLB intelligently across existing models so concurrent patients never look identical
-        let chosenModelKey: string | undefined;
-        if (!isFemale) {
-          if (shouldUseRealisticFirst) {
-            chosenModelKey = 'char_patient_realistic_1';
-          } else if (shouldUseSudaneseFirst) {
-            chosenModelKey = 'char_sudanese_man_1';
-          } else if (chosenCase.age < 15) {
-            chosenModelKey = undefined; // youth uses man_casual2 stylized rig cleanly at heightScale 0.78
-          } else {
-            const countModel = (k: string | undefined) =>
-              prev.filter((p) => p.clinicalCase.gender === 'male' && p.modelKey === k).length;
-            const candidates: Array<string | undefined> =
-              chosenCase.age >= 36
-                ? ['char_sudanese_man_1', 'char_patient_realistic_1', undefined]
-                : ['char_patient_realistic_1', 'char_sudanese_man_1', undefined];
-            candidates.sort((a, b) => countModel(a) - countModel(b));
-            chosenModelKey = candidates[0];
-          }
-        }
-        const useRealisticModel = chosenModelKey === 'char_patient_realistic_1';
-        const useSudaneseRealisticModel = chosenModelKey === 'char_sudanese_man_1';
-
-        const skin = useRealisticModel
-          ? SUDANESE_SKINS[Math.floor(Math.random() * Math.min(5, SUDANESE_SKINS.length))]
-          : SUDANESE_SKINS[Math.floor(Math.random() * SUDANESE_SKINS.length)];
+        const skin = SUDANESE_SKINS[Math.floor(Math.random() * SUDANESE_SKINS.length)];
 
         const hairColor =
           chosenCase.age >= 54
@@ -1308,34 +1228,7 @@ export default function App() {
           return pool[Math.floor(Math.random() * pool.length)];
         };
 
-        if (useSudaneseRealisticModel) {
-          const robeLook = pickDistinct(
-            SUDANESE_ROBE_LOOKS,
-            (l) => `char_sudanese_man_1_${l.robe}_${l.robe}_${l.headwear}`
-          );
-          outfitStyle = 'jalabiya';
-          shirtColor = robeLook.robe;
-          pantsColor = robeLook.robe;
-          hasHijab = false;
-          headwearStyle = shouldUseSudaneseFirst ? 'turban' : robeLook.headwear;
-          hasTurban = headwearStyle === 'turban';
-          facialHairStyle = 'full_beard';
-        } else if (useRealisticModel) {
-          outfitStyle = 'casual';
-          shirtStyle = 'shirt';
-          const realLook = shouldUseRealisticFirst
-            ? REALISTIC_CASUAL_LOOKS[0]
-            : pickDistinct(
-                REALISTIC_CASUAL_LOOKS,
-                (l) => `char_patient_realistic_1_${l.shirt}_${l.pants}_none`
-              );
-          shirtColor = realLook.shirt;
-          pantsColor = realLook.pants;
-          hasHijab = false;
-          headwearStyle = !shouldUseRealisticFirst && chosenCase.age <= 34 && Math.random() < 0.35 ? 'cap' : 'none';
-          hasTurban = false;
-          facialHairStyle = 'none';
-        } else if (isFemale) {
+        if (isFemale) {
           hasHijab = true; // Women wear a Tarha/Hijab or Sudanese Thobe cleanly
           const thobeChance = chosenCase.age >= 48 ? 0.72 : chosenCase.age >= 28 ? 0.36 : 0.16;
           if (Math.random() < thobeChance) {
@@ -1414,6 +1307,7 @@ export default function App() {
           }
         }
 
+        const isFirstEntry = clinic.patientsTreatedTotal === 0 && prev.length === 0;
         const newPatient: PatientEntity = {
           id: isFirstEntry
             ? 'pat_' + Date.now() + '_a3'
@@ -3438,49 +3332,10 @@ export default function App() {
             clearTimeout(speakingTimerRef.current);
             speakingTimerRef.current = null;
           }
-          if (p && !p.clinicalCase.redFlagsPresent) {
-            setPatients((prev) =>
-              prev.map((pt) =>
-                pt.id === result.patientId
-                  ? { ...pt, state: 'in_treatment', treatmentProgress: 0.04 }
-                  : pt
-              )
-            );
-          }
         },
         () => {
           if (!p) return;
-          if (p.clinicalCase.redFlagsPresent) {
-            finishTreatmentAndReward({ ...result, gridX: p.gridX, gridY: p.gridY });
-            return;
-          }
-
-          const station = p.assignedStationId
-            ? clinic.placedItems.find((it) => it.instanceId === p.assignedStationId)
-            : undefined;
-          const stationCat = station ? catalogById.get(station.catalogId) : undefined;
-          const speedBoost = stationCat?.speedBonus || 0;
-          const durationMs = Math.max(2900, Math.round(4600 / (1 + speedBoost / 100)));
-
-          soundFx.tap();
-          addFloatingFeedback(
-            p.gridX,
-            p.gridY,
-            clinic.language === 'ar'
-              ? stationCat
-                ? `جلسة ${stationCat.nameEn} ⚡`
-                : 'جلسة علاج نشطة ⚡'
-              : stationCat
-                ? `${stationCat.nameEn} Session ⚡`
-                : 'Therapy Active ⚡',
-            '#38bdf8'
-          );
-
-          const timer = setTimeout(() => {
-            treatmentTimersRef.current.delete(timer);
-            finishTreatmentAndReward({ ...result, gridX: p.gridX, gridY: p.gridY });
-          }, durationMs);
-          treatmentTimersRef.current.add(timer);
+          finishTreatmentAndReward({ ...result, gridX: p.gridX, gridY: p.gridY });
         }
       );
       return;
@@ -5244,45 +5099,115 @@ export default function App() {
       )}
 
       {/* Tapped Waiting Patient Quick Call-In Action Card */}
-      {selectedWaitingPatient && !visitingFriend && (
-        <div
-          dir={isAr ? 'rtl' : 'ltr'}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] sm:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-sm"
-        >
+      {selectedWaitingPatient && !visitingFriend && (() => {
+        const c = selectedWaitingPatient.clinicalCase;
+        const vas = Math.round(c.vasPain || 0);
+        const isNight = lightingMode === 'night';
+        const hasRedFlag = Boolean(c.redFlagsPresent);
+        const specName = isAr
+          ? SPECIALTY_META[c.specialty]?.nameAr || c.specialty
+          : SPECIALTY_META[c.specialty]?.nameEn || c.specialty;
+        const vasCls =
+          vas >= 7
+            ? isNight
+              ? 'bg-rose-500/20 text-rose-200 border-rose-400/45'
+              : 'bg-rose-50 text-rose-700 border-rose-200'
+            : vas >= 4
+              ? isNight
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/45'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+              : isNight
+                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        return (
           <div
-            className={`rounded-3xl border shadow-2xl p-4 ${
-              lightingMode === 'night'
-                ? 'bg-slate-900 border-sky-400/35 text-slate-100'
-                : 'bg-white border-slate-200 text-slate-900'
-            }`}
+            dir={isAr ? 'rtl' : 'ltr'}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] sm:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md"
           >
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="min-w-0">
-                <div className="text-sm font-black truncate">
-                  {isAr
-                    ? selectedWaitingPatient.clinicalCase.patientNameAr
-                    : selectedWaitingPatient.clinicalCase.patientNameEn}
+            <div
+              className={`rounded-3xl border shadow-2xl p-4 space-y-3 ${
+                isNight
+                  ? hasRedFlag
+                    ? 'bg-[#1f1320] border-rose-400/55 text-slate-100'
+                    : 'bg-slate-900 border-sky-400/35 text-slate-100'
+                  : hasRedFlag
+                    ? 'bg-white border-rose-300 text-slate-900'
+                    : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              {/* Header */}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                      hasRedFlag
+                        ? 'bg-rose-500 text-white'
+                        : isNight
+                          ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
+                          : 'bg-sky-100 text-sky-700'
+                    }`}
+                  >
+                    {hasRedFlag ? <AlertTriangle className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm sm:text-[15px] font-black leading-snug">
+                        {isAr ? c.patientNameAr : c.patientNameEn}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-black tabular-nums ${vasCls}`}>
+                        {isAr ? `ألم ${vas}/10` : `VAS ${vas}/10`}
+                      </span>
+                    </div>
+                    <div className={`text-xs mt-0.5 ${isNight ? 'text-slate-300' : 'text-slate-600'}`}>
+                      {c.age} {isAr ? 'سنة' : 'y'} · {specName}
+                    </div>
+                  </div>
                 </div>
-                <div
-                  className={`text-xs mt-0.5 truncate ${
-                    lightingMode === 'night' ? 'text-slate-300' : 'text-slate-600'
+                <button
+                  type="button"
+                  onClick={() => setSelectedWaitingPatientId(null)}
+                  aria-label={isAr ? 'إغلاق' : 'Close'}
+                  className={`p-1.5 rounded-xl shrink-0 transition-colors cursor-pointer ${
+                    isNight ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-400 hover:bg-slate-100'
                   }`}
                 >
-                  {selectedWaitingPatient.clinicalCase.age} {isAr ? 'سنة' : 'y'} ·{' '}
-                  {isAr
-                    ? SPECIALTY_META[selectedWaitingPatient.clinicalCase.specialty]?.nameAr ||
-                      selectedWaitingPatient.clinicalCase.specialty
-                    : SPECIALTY_META[selectedWaitingPatient.clinicalCase.specialty]?.nameEn ||
-                      selectedWaitingPatient.clinicalCase.specialty}
-                </div>
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {hasRedFlag && (
                 <div
-                  className={`text-[11px] mt-1 flex items-center gap-1.5 tabular-nums ${
-                    lightingMode === 'night' ? 'text-slate-400' : 'text-slate-500'
+                  className={`rounded-2xl px-3 py-2 text-[11px] font-black flex items-center gap-1.5 border ${
+                    isNight
+                      ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
                   }`}
                 >
-                  <Clock className="w-3 h-3 text-sky-500 shrink-0" />
-                  <span>
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isAr ? 'فرز عاجل — علامات إنذار تتطلب أولوية الفحص' : 'Urgent Triage — Assess first'}</span>
+                </div>
+              )}
+
+              {/* Clinical summary box */}
+              <div
+                className={`rounded-2xl p-3 border space-y-1.5 ${
+                  isNight ? 'bg-slate-800/70 border-white/10' : 'bg-slate-50 border-slate-200/80'
+                }`}
+              >
+                <div className={`text-[10px] font-bold ${isNight ? 'text-sky-300' : 'text-sky-700'}`}>
+                  {isAr ? 'الشكوى الرئيسية' : 'Chief Complaint'}
+                </div>
+                <p className={`text-xs leading-relaxed ${isNight ? 'text-slate-100' : 'text-slate-800'}`}>
+                  {isAr ? c.chiefComplaintAr : c.chiefComplaintEn}
+                </p>
+                <div
+                  className={`pt-1.5 mt-1 border-t text-[11px] flex items-center justify-between gap-2 flex-wrap tabular-nums ${
+                    isNight ? 'border-white/10 text-slate-300' : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <span className="flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-sky-500 shrink-0" />
                     {selectedWaitingPatient.isSeatedWait === false
                       ? isAr
                         ? 'واقف في صالة الاستقبال'
@@ -5291,518 +5216,628 @@ export default function App() {
                         ? 'جالس في كرسي الانتظار'
                         : 'Seated in waiting chair'}
                   </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {isAr
-                      ? `أماكن متاحة: ${callableSlotsCount}`
-                      : `Open bays: ${callableSlotsCount}`}
+                  <span className={callableSlotsCount > 0 ? 'text-emerald-500 font-bold' : 'text-amber-500 font-bold'}>
+                    {isAr ? `أماكن متاحة: ${callableSlotsCount}` : `Open bays: ${callableSlotsCount}`}
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedWaitingPatientId(null)}
-                aria-label={isAr ? 'إغلاق' : 'Close'}
-                className={`p-1.5 rounded-xl shrink-0 transition-colors cursor-pointer ${
-                  lightingMode === 'night'
-                    ? 'text-slate-400 hover:bg-slate-800'
-                    : 'text-slate-400 hover:bg-slate-100'
-                }`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="mt-3 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedWaitingPatientId(null)}
-                className={`px-3.5 min-h-[42px] rounded-2xl text-xs font-extrabold transition-colors cursor-pointer ${
-                  lightingMode === 'night'
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                }`}
-              >
-                {isAr ? 'إغلاق' : 'Dismiss'}
-              </button>
-              <button
-                type="button"
-                disabled={callableSlotsCount === 0}
-                onClick={() => callPatientToStation(selectedWaitingPatient.id)}
-                className={`flex-1 min-h-[42px] px-4 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
-                  callableSlotsCount > 0
-                    ? 'bg-sky-600 hover:bg-sky-500 text-white shadow cursor-pointer'
-                    : lightingMode === 'night'
-                      ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                      : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                }`}
-              >
-                <BellRing className="w-4 h-4 shrink-0" />
-                <span>
-                  {callableSlotsCount > 0
-                    ? isAr
-                      ? 'استدعاء لصالة العلاج'
-                      : 'Call to Treatment Hall'
-                    : isAr
-                      ? 'لا يوجد جهاز متاح'
-                      : 'No Free Station'}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Tapped Patient Waiting in Treatment Hall -> Simple One-Tap Station Selector Card */}
-      {selectedTreatmentWaitPatient && !firstPersonPatient && !visitingFriend && (
-        <div
-          dir={isAr ? 'rtl' : 'ltr'}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] sm:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md"
-        >
-          <div
-            className={`rounded-3xl border shadow-2xl p-4 ${
-              lightingMode === 'night'
-                ? 'bg-slate-900 border-sky-400/40 text-slate-100'
-                : 'bg-white border-sky-200 text-slate-900'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <Stethoscope className="w-4 h-4 text-sky-500 shrink-0" />
-                  <span className="text-sm font-black truncate">
-                    {isAr
-                      ? selectedTreatmentWaitPatient.clinicalCase.patientNameAr
-                      : selectedTreatmentWaitPatient.clinicalCase.patientNameEn}
-                  </span>
-                </div>
-                <div
-                  className={`text-xs mt-0.5 truncate ${
-                    lightingMode === 'night' ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  {isAr
-                    ? selectedTreatmentWaitPatient.clinicalCase.chiefComplaintAr
-                    : selectedTreatmentWaitPatient.clinicalCase.chiefComplaintEn}
-                </div>
-                <div
-                  className={`text-[11px] mt-1 font-semibold ${
-                    lightingMode === 'night' ? 'text-sky-300' : 'text-sky-700'
-                  }`}
-                >
-                  {isAr
-                    ? 'اضغط مباشرة على السرير أو الجهاز في الصالة، أو اختره هنا:'
-                    : 'Tap any bed/device directly in the hall, or pick below:'}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedTreatmentWaitPatientId(null)}
-                aria-label={isAr ? 'إغلاق' : 'Close'}
-                className={`p-1.5 rounded-xl shrink-0 transition-colors cursor-pointer ${
-                  lightingMode === 'night'
-                    ? 'text-slate-400 hover:bg-slate-800'
-                    : 'text-slate-400 hover:bg-slate-100'
-                }`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {freeStationsList.length === 0 ? (
-              <div
-                className={`mt-3 rounded-2xl px-3 py-2.5 text-xs font-semibold ${
-                  lightingMode === 'night'
-                    ? 'bg-amber-950/50 text-amber-200 border border-amber-500/30'
-                    : 'bg-amber-50 text-amber-800 border border-amber-200'
-                }`}
-              >
-                {isAr
-                  ? 'كل الأسرّة والأجهزة مشغولة حالياً — انتظر انتهاء جلسة.'
-                  : 'All stations are currently occupied — wait for a free bay.'}
-              </div>
-            ) : (
-              <div className="mt-3 grid grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-0.5">
-                {(() => {
-                  const ptSpec = selectedTreatmentWaitPatient.clinicalCase.specialty;
-                  const ptHint = selectedTreatmentWaitPatient.clinicalCase.chiefComplaintEn.toLowerCase();
-                  const ptX = selectedTreatmentWaitPatient.gridX;
-                  const ptY = selectedTreatmentWaitPatient.gridY;
-
-                  const isEntryBestMatch = (cat: CatalogItem, room?: ClinicRoom) => {
-                    let match =
-                      cat.stationSpecialty === ptSpec ||
-                      (room?.specialty && room.specialty === ptSpec);
-                    if (!match && ptHint) {
-                      if (
-                        /lumbar|disc|sciatica|cervical|neck|spine/.test(ptHint) &&
-                        (cat.sprite === 'traction_table' ||
-                          cat.sprite === 'wall_bars' ||
-                          cat.sprite === 'magnetotherapy')
-                      ) {
-                        match = true;
-                      } else if (
-                        /knee|acl|meniscus|ankle|cardio|arthritis/.test(ptHint) &&
-                        (cat.sprite === 'exercise_bike' ||
-                          cat.sprite === 'treadmill' ||
-                          cat.sprite === 'balance_trainer')
-                      ) {
-                        match = true;
-                      } else if (
-                        /stroke|hemi|parkinson|gait|balance|vestibular/.test(ptHint) &&
-                        (cat.sprite === 'parallel_bars' ||
-                          cat.sprite === 'balance_trainer' ||
-                          cat.sprite === 'tilt_table' ||
-                          cat.sprite === 'treadmill')
-                      ) {
-                        match = true;
-                      } else if (
-                        /shoulder|rotator|frozen|scapula|thoracic/.test(ptHint) &&
-                        (cat.sprite === 'wall_bars' ||
-                          cat.sprite === 'multi_gym_pulley' ||
-                          cat.sprite === 'exercise_mat')
-                      ) {
-                        match = true;
-                      }
-                    }
-                    return Boolean(match);
-                  };
-
-                  const grouped = new Map<
-                    string,
-                    {
-                      item: PlacedItem;
-                      cat: CatalogItem;
-                      room?: ClinicRoom;
-                      bestMatch: boolean;
-                      distSq: number;
-                      count: number;
-                      roomIds: Set<string>;
-                    }
-                  >();
-
-                  for (const { item, cat, room } of freeStationsList) {
-                    const match = isEntryBestMatch(cat, room);
-                    const dx = item.gridX - ptX;
-                    const dy = item.gridY - ptY;
-                    const distSq = dx * dx + dy * dy;
-                    const existing = grouped.get(cat.id);
-                    if (!existing) {
-                      grouped.set(cat.id, {
-                        item,
-                        cat,
-                        room,
-                        bestMatch: match,
-                        distSq,
-                        count: 1,
-                        roomIds: new Set(room ? [room.id] : []),
-                      });
-                    } else {
-                      existing.count += 1;
-                      if (room) existing.roomIds.add(room.id);
-                      const betterCandidate =
-                        (match && !existing.bestMatch) ||
-                        (match === existing.bestMatch && distSq < existing.distSq);
-                      if (betterCandidate) {
-                        existing.item = item;
-                        existing.room = room;
-                        existing.bestMatch = match;
-                        existing.distSq = distSq;
-                      }
-                    }
-                  }
-
-                  const deduped = Array.from(grouped.values());
-                  deduped.sort((a, b) => Number(b.bestMatch) - Number(a.bestMatch));
-
-                  return deduped.map(({ item, cat, room, bestMatch, count, roomIds }) => {
-                    const subtitle =
-                      count > 1
-                        ? roomIds.size <= 1 && room
-                          ? `${isAr ? room.nameAr : room.nameEn} (×${count})`
-                          : isAr
-                            ? `${count} متاح`
-                            : `${count} available`
-                        : room
-                          ? isAr
-                            ? room.nameAr
-                            : room.nameEn
-                          : '';
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() =>
-                          assignTreatmentPatientToStation(
-                            selectedTreatmentWaitPatient.id,
-                            item.instanceId
-                          )
-                        }
-                        className={`text-start px-3 py-2.5 rounded-2xl border transition-all active:scale-95 cursor-pointer flex flex-col justify-between gap-0.5 ${
-                          bestMatch
-                            ? lightingMode === 'night'
-                              ? 'bg-emerald-950/60 hover:bg-emerald-900/70 border-emerald-500/45 text-emerald-100'
-                              : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950'
-                            : lightingMode === 'night'
-                              ? 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
-                              : 'bg-slate-50 hover:bg-sky-50 border-slate-200 text-slate-900'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-xs font-black truncate">
-                            {isAr ? cat.nameAr : cat.nameEn}
-                          </span>
-                          {bestMatch && (
-                            <span
-                              className={`text-[10px] font-black shrink-0 ${
-                                lightingMode === 'night' ? 'text-emerald-300' : 'text-emerald-700'
-                              }`}
-                            >
-                              {isAr ? 'مناسب' : 'Fit'}
-                            </span>
-                          )}
-                        </div>
-                        {subtitle && (
-                          <span
-                            className={`text-[10px] truncate ${
-                              lightingMode === 'night' ? 'text-slate-400' : 'text-slate-500'
-                            }`}
-                          >
-                            {subtitle}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  });
-                })()}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Tapped Empty Station When 2+ Patients Are Waiting in Treatment Hall */}
-      {pendingStationForPick && !selectedTreatmentWaitPatient && !firstPersonPatient && !visitingFriend && (
-        <div
-          dir={isAr ? 'rtl' : 'ltr'}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] sm:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-sm"
-        >
-          <div
-            className={`rounded-3xl border shadow-2xl p-4 ${
-              lightingMode === 'night'
-                ? 'bg-slate-900 border-emerald-400/40 text-slate-100'
-                : 'bg-white border-emerald-200 text-slate-900'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-sm font-black truncate">
-                  {isAr
-                    ? `توجيه إلى: ${pendingStationForPick.cat.nameAr}`
-                    : `Send to: ${pendingStationForPick.cat.nameEn}`}
-                </div>
-                <div
-                  className={`text-xs mt-0.5 ${
-                    lightingMode === 'night' ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  {isAr ? 'اختر المريض الذي سيتجه لهذا الجهاز:' : 'Pick which patient uses this station:'}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPendingStationIdForPick(null)}
-                aria-label={isAr ? 'إغلاق' : 'Close'}
-                className={`p-1.5 rounded-xl shrink-0 cursor-pointer ${
-                  lightingMode === 'night'
-                    ? 'text-slate-400 hover:bg-slate-800'
-                    : 'text-slate-400 hover:bg-slate-100'
-                }`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="mt-3 space-y-1.5 max-h-40 overflow-y-auto">
-              {treatmentHallWaitingPatients.map((pt) => (
+              {/* Actions */}
+              <div className="flex items-center gap-2">
                 <button
-                  key={pt.id}
                   type="button"
-                  onClick={() =>
-                    assignTreatmentPatientToStation(pt.id, pendingStationForPick.item.instanceId)
-                  }
-                  className={`w-full text-start px-3.5 py-2.5 rounded-2xl border transition-all active:scale-95 cursor-pointer flex items-center justify-between gap-2 ${
-                    lightingMode === 'night'
-                      ? 'bg-slate-800 hover:bg-emerald-950/60 border-slate-700 hover:border-emerald-500/40 text-slate-100'
-                      : 'bg-slate-50 hover:bg-emerald-50 border-slate-200 hover:border-emerald-300 text-slate-900'
+                  onClick={() => setSelectedWaitingPatientId(null)}
+                  className={`px-4 min-h-[44px] rounded-2xl text-xs font-extrabold transition-colors cursor-pointer ${
+                    isNight
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-xs font-black truncate">
-                      {isAr ? pt.clinicalCase.patientNameAr : pt.clinicalCase.patientNameEn}
-                    </div>
-                    <div
-                      className={`text-[10px] truncate ${
-                        lightingMode === 'night' ? 'text-slate-400' : 'text-slate-500'
-                      }`}
-                    >
-                      {isAr ? pt.clinicalCase.chiefComplaintAr : pt.clinicalCase.chiefComplaintEn}
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-black text-emerald-500 shrink-0">
-                    {isAr ? 'توجيه' : 'Send'}
+                  {isAr ? 'إغلاق' : 'Dismiss'}
+                </button>
+                <button
+                  type="button"
+                  disabled={callableSlotsCount === 0}
+                  onClick={() => callPatientToStation(selectedWaitingPatient.id)}
+                  className={`flex-1 min-h-[44px] px-4 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                    callableSlotsCount > 0
+                      ? hasRedFlag
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white shadow cursor-pointer'
+                        : 'bg-sky-600 hover:bg-sky-500 text-white shadow cursor-pointer'
+                      : isNight
+                        ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                        : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <BellRing className="w-4 h-4 shrink-0" />
+                  <span>
+                    {callableSlotsCount > 0
+                      ? isAr
+                        ? 'استدعاء لصالة العلاج'
+                        : 'Call to Treatment Hall'
+                      : isAr
+                        ? 'لا يوجد جهاز متاح'
+                        : 'No Free Station'}
                   </span>
                 </button>
-              ))}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
-      {/* Tapped Bed-Seated Patient Quick Start-Session Action Card */}
-      {selectedBedPatient && !firstPersonPatient && !visitingFriend && (
-        <div
-          dir={isAr ? 'rtl' : 'ltr'}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] sm:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-sm"
-        >
+      {/* Tapped Patient Waiting in Treatment Hall -> Clear Clinical Station Selector Card */}
+      {selectedTreatmentWaitPatient && !firstPersonPatient && !visitingFriend && (() => {
+        const c = selectedTreatmentWaitPatient.clinicalCase;
+        const vas = Math.round(c.vasPain || 0);
+        const isNight = lightingMode === 'night';
+        const hasRedFlag = Boolean(c.redFlagsPresent);
+        const specName = isAr
+          ? SPECIALTY_META[c.specialty]?.nameAr || c.specialty
+          : SPECIALTY_META[c.specialty]?.nameEn || c.specialty;
+        const vasCls =
+          vas >= 7
+            ? isNight
+              ? 'bg-rose-500/20 text-rose-200 border-rose-400/45'
+              : 'bg-rose-50 text-rose-700 border-rose-200'
+            : vas >= 4
+              ? isNight
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/45'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+              : isNight
+                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        return (
           <div
-            className={`rounded-3xl border shadow-2xl p-4 ${
-              lightingMode === 'night'
-                ? 'bg-slate-900 border-emerald-400/35 text-slate-100'
-                : 'bg-white border-emerald-200 text-slate-900'
-            }`}
+            dir={isAr ? 'rtl' : 'ltr'}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] sm:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md"
           >
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <Stethoscope className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span className="text-sm font-black truncate">
-                    {isAr
-                      ? selectedBedPatient.clinicalCase.patientNameAr
-                      : selectedBedPatient.clinicalCase.patientNameEn}
-                  </span>
+            <div
+              className={`rounded-3xl border shadow-2xl p-4 space-y-3 ${
+                isNight
+                  ? 'bg-slate-900 border-sky-400/40 text-slate-100'
+                  : 'bg-white border-sky-200 text-slate-900'
+              }`}
+            >
+              {/* Header */}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                      isNight
+                        ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
+                        : 'bg-sky-100 text-sky-700'
+                    }`}
+                  >
+                    <Stethoscope className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm sm:text-[15px] font-black leading-snug">
+                        {isAr ? c.patientNameAr : c.patientNameEn}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-black tabular-nums ${vasCls}`}>
+                        {isAr ? `ألم ${vas}/10` : `VAS ${vas}/10`}
+                      </span>
+                    </div>
+                    <div className={`text-xs mt-0.5 ${isNight ? 'text-slate-300' : 'text-slate-600'}`}>
+                      {c.age} {isAr ? 'سنة' : 'y'} · {specName}
+                    </div>
+                  </div>
                 </div>
-                <div
-                  className={`text-xs mt-0.5 truncate ${
-                    lightingMode === 'night' ? 'text-slate-300' : 'text-slate-600'
+                <button
+                  type="button"
+                  onClick={() => setSelectedTreatmentWaitPatientId(null)}
+                  aria-label={isAr ? 'إغلاق' : 'Close'}
+                  className={`p-1.5 rounded-xl shrink-0 transition-colors cursor-pointer ${
+                    isNight ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-400 hover:bg-slate-100'
                   }`}
                 >
-                  {selectedBedPatient.clinicalCase.age} {isAr ? 'سنة' : 'y'} ·{' '}
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {hasRedFlag && (
+                <div
+                  className={`rounded-2xl px-3 py-1.5 text-[11px] font-black flex items-center gap-1.5 border ${
+                    isNight
+                      ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isAr ? 'فرز عاجل — الأولوية لهذه الحالة' : 'Urgent Triage Case'}</span>
+                </div>
+              )}
+
+              {/* Diagnosis / chief complaint panel */}
+              <div
+                className={`rounded-2xl p-3 border ${
+                  isNight ? 'bg-slate-800/70 border-white/10' : 'bg-slate-50 border-slate-200/80'
+                }`}
+              >
+                <div className={`text-[10px] font-bold mb-0.5 ${isNight ? 'text-sky-300' : 'text-sky-700'}`}>
+                  {isAr ? 'الشكوى الرئيسية' : 'Chief Complaint'}
+                </div>
+                <p className={`text-xs leading-relaxed ${isNight ? 'text-slate-100' : 'text-slate-800'}`}>
+                  {isAr ? c.chiefComplaintAr : c.chiefComplaintEn}
+                </p>
+              </div>
+
+              <div className={`text-[11px] font-bold ${isNight ? 'text-sky-300' : 'text-sky-700'}`}>
+                {isAr
+                  ? 'اختر السرير أو الجهاز الأنسب للحالة:'
+                  : 'Select the best station for this case:'}
+              </div>
+
+              {freeStationsList.length === 0 ? (
+                <div
+                  className={`rounded-2xl px-3 py-2.5 text-xs font-semibold border ${
+                    isNight
+                      ? 'bg-amber-950/50 text-amber-200 border-amber-500/30'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
                   {isAr
-                    ? SPECIALTY_META[selectedBedPatient.clinicalCase.specialty]?.nameAr ||
-                      selectedBedPatient.clinicalCase.specialty
-                    : SPECIALTY_META[selectedBedPatient.clinicalCase.specialty]?.nameEn ||
-                      selectedBedPatient.clinicalCase.specialty}
+                    ? 'كل الأسرّة والأجهزة مشغولة حالياً — انتظر انتهاء جلسة.'
+                    : 'All stations are currently occupied — wait for a free bay.'}
                 </div>
-                <div
-                  className={`text-[11px] mt-1 truncate ${
-                    lightingMode === 'night' ? 'text-emerald-300' : 'text-emerald-700'
-                  }`}
-                >
+              ) : (
+                <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-0.5">
                   {(() => {
-                    const st = selectedBedPatient.assignedStationId
-                      ? clinic.placedItems.find(
-                          (it) => it.instanceId === selectedBedPatient.assignedStationId
-                        )
-                      : undefined;
-                    const spr = st ? catalogById.get(st.catalogId)?.sprite : undefined;
-                    if (spr === 'magnetotherapy') {
-                      return isAr ? 'على جهاز المغناطيسية — ' : 'On PEMF Magneto — ';
+                    const ptSpec = c.specialty;
+                    const ptHint = c.chiefComplaintEn.toLowerCase();
+                    const ptX = selectedTreatmentWaitPatient.gridX;
+                    const ptY = selectedTreatmentWaitPatient.gridY;
+
+                    const isEntryBestMatch = (cat: CatalogItem, room?: ClinicRoom) => {
+                      let match =
+                        cat.stationSpecialty === ptSpec ||
+                        (room?.specialty && room.specialty === ptSpec);
+                      if (!match && ptHint) {
+                        if (
+                          /lumbar|disc|sciatica|cervical|neck|spine/.test(ptHint) &&
+                          (cat.sprite === 'traction_table' ||
+                            cat.sprite === 'wall_bars' ||
+                            cat.sprite === 'magnetotherapy')
+                        ) {
+                          match = true;
+                        } else if (
+                          /knee|acl|meniscus|ankle|cardio|arthritis/.test(ptHint) &&
+                          (cat.sprite === 'exercise_bike' ||
+                            cat.sprite === 'treadmill' ||
+                            cat.sprite === 'balance_trainer')
+                        ) {
+                          match = true;
+                        } else if (
+                          /stroke|hemi|parkinson|gait|balance|vestibular/.test(ptHint) &&
+                          (cat.sprite === 'parallel_bars' ||
+                            cat.sprite === 'balance_trainer' ||
+                            cat.sprite === 'tilt_table' ||
+                            cat.sprite === 'treadmill')
+                        ) {
+                          match = true;
+                        } else if (
+                          /shoulder|rotator|frozen|scapula|thoracic/.test(ptHint) &&
+                          (cat.sprite === 'wall_bars' ||
+                            cat.sprite === 'multi_gym_pulley' ||
+                            cat.sprite === 'exercise_mat')
+                        ) {
+                          match = true;
+                        }
+                      }
+                      return Boolean(match);
+                    };
+
+                    const grouped = new Map<
+                      string,
+                      {
+                        item: PlacedItem;
+                        cat: CatalogItem;
+                        room?: ClinicRoom;
+                        bestMatch: boolean;
+                        distSq: number;
+                        count: number;
+                        roomIds: Set<string>;
+                      }
+                    >();
+
+                    for (const { item, cat, room } of freeStationsList) {
+                      const match = isEntryBestMatch(cat, room);
+                      const dx = item.gridX - ptX;
+                      const dy = item.gridY - ptY;
+                      const distSq = dx * dx + dy * dy;
+                      const existing = grouped.get(cat.id);
+                      if (!existing) {
+                        grouped.set(cat.id, {
+                          item,
+                          cat,
+                          room,
+                          bestMatch: match,
+                          distSq,
+                          count: 1,
+                          roomIds: new Set(room ? [room.id] : []),
+                        });
+                      } else {
+                        existing.count += 1;
+                        if (room) existing.roomIds.add(room.id);
+                        const betterCandidate =
+                          (match && !existing.bestMatch) ||
+                          (match === existing.bestMatch && distSq < existing.distSq);
+                        if (betterCandidate) {
+                          existing.item = item;
+                          existing.room = room;
+                          existing.bestMatch = match;
+                          existing.distSq = distSq;
+                        }
+                      }
                     }
-                    if (spr === 'traction_table') {
-                      return isAr ? 'على طاولة الشد — ' : 'On Traction Table — ';
-                    }
-                    if (spr === 'tilt_table') {
-                      return isAr ? 'على طاولة الإمالة — ' : 'On Tilt Table — ';
-                    }
-                    if (spr === 'exercise_bike') {
-                      return isAr ? 'جالس على الدراجة العلاجية — ' : 'Seated on Rehab Bike — ';
-                    }
-                    if (spr === 'treadmill') {
-                      return isAr ? 'على جهاز المشي العلاجي — ' : 'On Gait Treadmill — ';
-                    }
-                    if (spr === 'parallel_bars') {
-                      return isAr ? 'داخل المتوازي العلاجي — ' : 'In Parallel Bars — ';
-                    }
-                    if (spr === 'balance_trainer') {
-                      return isAr ? 'على منصة التوازن — ' : 'On Balance Platform — ';
-                    }
-                    if (spr === 'wall_bars') {
-                      return isAr ? 'أمام السلم الجداري — ' : 'At Swedish Wall Bars — ';
-                    }
-                    if (spr === 'multi_gym_pulley') {
-                      return isAr ? 'على جهاز البكرات والمقاومة — ' : 'At Pulley Station — ';
-                    }
-                    if (spr === 'exercise_mat') {
-                      return isAr ? 'على فرشة التمارين — ' : 'On Exercise Mat — ';
-                    }
-                    return isAr ? 'جالس على السرير — ' : 'Seated on bed — ';
+
+                    const deduped = Array.from(grouped.values());
+                    deduped.sort((a, b) => Number(b.bestMatch) - Number(a.bestMatch));
+
+                    return deduped.map(({ item, cat, room, bestMatch, count, roomIds }) => {
+                      const subtitle =
+                        count > 1
+                          ? roomIds.size <= 1 && room
+                            ? `${isAr ? room.nameAr : room.nameEn} (×${count})`
+                            : isAr
+                              ? `${count} متاح`
+                              : `${count} available`
+                          : room
+                            ? isAr
+                              ? room.nameAr
+                              : room.nameEn
+                            : '';
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() =>
+                            assignTreatmentPatientToStation(
+                              selectedTreatmentWaitPatient.id,
+                              item.instanceId
+                            )
+                          }
+                          className={`text-start px-3 py-2.5 rounded-2xl border transition-all active:scale-95 cursor-pointer flex flex-col justify-between gap-1 ${
+                            bestMatch
+                              ? isNight
+                                ? 'bg-emerald-950/60 hover:bg-emerald-900/70 border-emerald-500/50 text-emerald-100'
+                                : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950'
+                              : isNight
+                                ? 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-100'
+                                : 'bg-slate-50 hover:bg-sky-50 border-slate-200 text-slate-900'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-black leading-snug">
+                              {isAr ? cat.nameAr : cat.nameEn}
+                            </span>
+                            {bestMatch && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 text-[10px] font-black shrink-0 ${
+                                  isNight ? 'text-emerald-300' : 'text-emerald-700'
+                                }`}
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                {isAr ? 'مناسب' : 'Fit'}
+                              </span>
+                            )}
+                          </div>
+                          {subtitle && (
+                            <span
+                              className={`text-[10px] truncate ${
+                                isNight ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              {subtitle}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    });
                   })()}
-                  {isAr
-                    ? selectedBedPatient.clinicalCase.chiefComplaintAr
-                    : selectedBedPatient.clinicalCase.chiefComplaintEn}
                 </div>
-                {selectedBedPatient.attachedDevices &&
-                  selectedBedPatient.attachedDevices.length > 0 && (
-                    <div
-                      className={`text-[11px] mt-1 font-semibold tabular-nums ${
-                        lightingMode === 'night' ? 'text-sky-300' : 'text-sky-700'
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Tapped Empty Station When 2+ Patients Are Waiting in Treatment Hall */}
+      {pendingStationForPick && !selectedTreatmentWaitPatient && !firstPersonPatient && !visitingFriend && (() => {
+        const isNight = lightingMode === 'night';
+        return (
+          <div
+            dir={isAr ? 'rtl' : 'ltr'}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] sm:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md"
+          >
+            <div
+              className={`rounded-3xl border shadow-2xl p-4 space-y-3 ${
+                isNight
+                  ? 'bg-slate-900 border-emerald-400/40 text-slate-100'
+                  : 'bg-white border-emerald-200 text-slate-900'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                      isNight
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                        : 'bg-emerald-100 text-emerald-700'
+                    }`}
+                  >
+                    <MapPin className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm sm:text-[15px] font-black leading-snug">
+                      {isAr
+                        ? `توجيه إلى: ${pendingStationForPick.cat.nameAr}`
+                        : `Assign to: ${pendingStationForPick.cat.nameEn}`}
+                    </div>
+                    <div className={`text-xs mt-0.5 ${isNight ? 'text-slate-300' : 'text-slate-600'}`}>
+                      {isAr ? 'اختر المريض الذي سيتجه لهذا الجهاز:' : 'Pick which patient uses this station:'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingStationIdForPick(null)}
+                  aria-label={isAr ? 'إغلاق' : 'Close'}
+                  className={`p-1.5 rounded-xl shrink-0 cursor-pointer ${
+                    isNight ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-400 hover:bg-slate-100'
+                  }`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-0.5">
+                {treatmentHallWaitingPatients.map((pt) => {
+                  const c = pt.clinicalCase;
+                  const vas = Math.round(c.vasPain || 0);
+                  const hasRedFlag = Boolean(c.redFlagsPresent);
+                  const specName = isAr
+                    ? SPECIALTY_META[c.specialty]?.nameAr || c.specialty
+                    : SPECIALTY_META[c.specialty]?.nameEn || c.specialty;
+                  const vasCls =
+                    vas >= 7
+                      ? isNight
+                        ? 'bg-rose-500/20 text-rose-200 border-rose-400/45'
+                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                      : vas >= 4
+                        ? isNight
+                          ? 'bg-amber-500/20 text-amber-200 border-amber-400/45'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                        : isNight
+                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                  return (
+                    <button
+                      key={pt.id}
+                      type="button"
+                      onClick={() =>
+                        assignTreatmentPatientToStation(pt.id, pendingStationForPick.item.instanceId)
+                      }
+                      className={`w-full text-start p-3 rounded-2xl border transition-all active:scale-95 cursor-pointer flex items-start justify-between gap-2.5 ${
+                        isNight
+                          ? 'bg-slate-800 hover:bg-emerald-950/60 border-slate-700 hover:border-emerald-500/40 text-slate-100'
+                          : 'bg-slate-50 hover:bg-emerald-50 border-slate-200 hover:border-emerald-300 text-slate-900'
                       }`}
                     >
-                      {isAr
-                        ? `أجهزة متصلة حالياً: ${selectedBedPatient.attachedDevices.length}`
-                        : `Active bedside devices: ${selectedBedPatient.attachedDevices.length}`}
-                    </div>
-                  )}
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {hasRedFlag && <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
+                          <span className="text-xs font-black">
+                            {isAr ? c.patientNameAr : c.patientNameEn}
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-black tabular-nums ${vasCls}`}>
+                            {isAr ? `ألم ${vas}` : `VAS ${vas}`}
+                          </span>
+                        </div>
+                        <div className={`text-[11px] ${isNight ? 'text-slate-400' : 'text-slate-500'}`}>
+                          {c.age} {isAr ? 'سنة' : 'y'} · {specName}
+                        </div>
+                        <p className={`text-[11px] leading-snug line-clamp-2 ${isNight ? 'text-slate-200' : 'text-slate-700'}`}>
+                          {isAr ? c.chiefComplaintAr : c.chiefComplaintEn}
+                        </p>
+                      </div>
+                      <span className="text-xs font-black text-emerald-500 shrink-0 self-center">
+                        {isAr ? 'توجيه' : 'Send'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedBedPatientId(null)}
-                aria-label={isAr ? 'إغلاق' : 'Close'}
-                className={`p-1.5 rounded-xl shrink-0 transition-colors cursor-pointer ${
-                  lightingMode === 'night'
-                    ? 'text-slate-400 hover:bg-slate-800'
-                    : 'text-slate-400 hover:bg-slate-100'
-                }`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="mt-3 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedBedPatientId(null)}
-                className={`px-3.5 min-h-[42px] rounded-2xl text-xs font-extrabold transition-colors cursor-pointer ${
-                  lightingMode === 'night'
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                }`}
-              >
-                {isAr ? 'إغلاق' : 'Dismiss'}
-              </button>
-              <button
-                type="button"
-                onClick={() => startFirstPersonSession(selectedBedPatient.id)}
-                className="flex-1 min-h-[42px] px-4 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow cursor-pointer transition-all active:scale-95"
-              >
-                <Play className="w-4 h-4 shrink-0 fill-current" />
-                <span>
-                  {selectedBedPatient.state === 'in_exam'
-                    ? isAr
-                      ? 'استكمال الجلسة'
-                      : 'Resume Session'
-                    : isAr
-                      ? 'ابدأ الجلسة'
-                      : 'Start Session'}
-                </span>
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
+
+      {/* Tapped Bed-Seated Patient Quick Start-Session Action Card */}
+      {selectedBedPatient && !firstPersonPatient && !visitingFriend && (() => {
+        const c = selectedBedPatient.clinicalCase;
+        const vas = Math.round(c.vasPain || 0);
+        const isNight = lightingMode === 'night';
+        const hasRedFlag = Boolean(c.redFlagsPresent);
+        const specName = isAr
+          ? SPECIALTY_META[c.specialty]?.nameAr || c.specialty
+          : SPECIALTY_META[c.specialty]?.nameEn || c.specialty;
+        const vasCls =
+          vas >= 7
+            ? isNight
+              ? 'bg-rose-500/20 text-rose-200 border-rose-400/45'
+              : 'bg-rose-50 text-rose-700 border-rose-200'
+            : vas >= 4
+              ? isNight
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/45'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+              : isNight
+                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        const st = selectedBedPatient.assignedStationId
+          ? clinic.placedItems.find(
+              (it) => it.instanceId === selectedBedPatient.assignedStationId
+            )
+          : undefined;
+        const spr = st ? catalogById.get(st.catalogId)?.sprite : undefined;
+        const stationLabel = (() => {
+          if (spr === 'magnetotherapy') return isAr ? 'على جهاز المغناطيسية' : 'On PEMF Magneto';
+          if (spr === 'traction_table') return isAr ? 'على طاولة الشد' : 'On Traction Table';
+          if (spr === 'tilt_table') return isAr ? 'على طاولة الإمالة' : 'On Tilt Table';
+          if (spr === 'exercise_bike') return isAr ? 'جالس على الدراجة العلاجية' : 'Seated on Rehab Bike';
+          if (spr === 'treadmill') return isAr ? 'على جهاز المشي العلاجي' : 'On Gait Treadmill';
+          if (spr === 'parallel_bars') return isAr ? 'داخل المتوازي العلاجي' : 'In Parallel Bars';
+          if (spr === 'balance_trainer') return isAr ? 'على منصة التوازن' : 'On Balance Platform';
+          if (spr === 'wall_bars') return isAr ? 'أمام السلم الجداري' : 'At Swedish Wall Bars';
+          if (spr === 'multi_gym_pulley') return isAr ? 'على جهاز البكرات والمقاومة' : 'At Pulley Station';
+          if (spr === 'exercise_mat') return isAr ? 'على فرشة التمارين' : 'On Exercise Mat';
+          return isAr ? 'على سرير العلاج' : 'On treatment bed';
+        })();
+        const attachedCount = selectedBedPatient.attachedDevices?.length ?? 0;
+
+        return (
+          <div
+            dir={isAr ? 'rtl' : 'ltr'}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] sm:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md"
+          >
+            <div
+              className={`rounded-3xl border shadow-2xl p-4 space-y-3 ${
+                isNight
+                  ? hasRedFlag
+                    ? 'bg-[#1f1320] border-rose-400/55 text-slate-100'
+                    : 'bg-slate-900 border-emerald-400/35 text-slate-100'
+                  : hasRedFlag
+                    ? 'bg-white border-rose-300 text-slate-900'
+                    : 'bg-white border-emerald-200 text-slate-900'
+              }`}
+            >
+              {/* Header */}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                      isNight
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                        : 'bg-emerald-100 text-emerald-700'
+                    }`}
+                  >
+                    <Stethoscope className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm sm:text-[15px] font-black leading-snug">
+                        {isAr ? c.patientNameAr : c.patientNameEn}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-black tabular-nums ${vasCls}`}>
+                        {isAr ? `ألم ${vas}/10` : `VAS ${vas}/10`}
+                      </span>
+                    </div>
+                    <div className={`text-xs mt-0.5 ${isNight ? 'text-slate-300' : 'text-slate-600'}`}>
+                      {c.age} {isAr ? 'سنة' : 'y'} · {specName}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBedPatientId(null)}
+                  aria-label={isAr ? 'إغلاق' : 'Close'}
+                  className={`p-1.5 rounded-xl shrink-0 transition-colors cursor-pointer ${
+                    isNight ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-400 hover:bg-slate-100'
+                  }`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {hasRedFlag && (
+                <div
+                  className={`rounded-2xl px-3 py-1.5 text-[11px] font-black flex items-center gap-1.5 border ${
+                    isNight
+                      ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isAr ? 'فرز عاجل — انتبه لعلامات الإنذار أثناء الفحص' : 'Urgent Triage — Check red flags carefully'}</span>
+                </div>
+              )}
+
+              {/* Clinical summary box */}
+              <div
+                className={`rounded-2xl p-3 border space-y-2 ${
+                  isNight ? 'bg-slate-800/70 border-white/10' : 'bg-slate-50 border-slate-200/80'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-black ${
+                      isNight ? 'text-emerald-300' : 'text-emerald-700'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    {stationLabel}
+                  </span>
+                  {attachedCount > 0 && (
+                    <span
+                      className={`text-[10px] font-black tabular-nums px-2 py-0.5 rounded-lg border ${
+                        isNight
+                          ? 'bg-sky-500/20 text-sky-200 border-sky-400/35'
+                          : 'bg-sky-50 text-sky-700 border-sky-200'
+                      }`}
+                    >
+                      {isAr ? `أجهزة متصلة: ${attachedCount}` : `Devices: ${attachedCount}`}
+                    </span>
+                  )}
+                </div>
+
+                <div className={`pt-1.5 border-t ${isNight ? 'border-white/10' : 'border-slate-200'}`}>
+                  <div className={`text-[10px] font-bold mb-0.5 ${isNight ? 'text-sky-300' : 'text-sky-700'}`}>
+                    {isAr ? 'الشكوى الرئيسية' : 'Chief Complaint'}
+                  </div>
+                  <p className={`text-xs leading-relaxed ${isNight ? 'text-slate-100' : 'text-slate-800'}`}>
+                    {isAr ? c.chiefComplaintAr : c.chiefComplaintEn}
+                  </p>
+                </div>
+              </div>
+
+              {/* Action buttons */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedBedPatientId(null)}
+                  className={`px-4 min-h-[44px] rounded-2xl text-xs font-extrabold transition-colors cursor-pointer ${
+                    isNight
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {isAr ? 'إغلاق' : 'Dismiss'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startFirstPersonSession(selectedBedPatient.id)}
+                  className="flex-1 min-h-[44px] px-4 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow cursor-pointer transition-all active:scale-95"
+                >
+                  <Play className="w-4 h-4 shrink-0 fill-current" />
+                  <span>
+                    {selectedBedPatient.state === 'in_exam'
+                      ? isAr
+                        ? 'استكمال الجلسة'
+                        : 'Resume Session'
+                      : isAr
+                        ? 'ابدأ الجلسة'
+                        : 'Start Session'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Smart Waiting Room Queue Manager Modal */}
       <WaitingQueueModal

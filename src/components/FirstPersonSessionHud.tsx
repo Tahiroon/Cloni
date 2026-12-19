@@ -47,6 +47,7 @@ import {
   HistoryQuestionItem,
   HOME_PRECAUTION_OPTIONS,
   HomePrecautionId,
+  mapSpriteToModalityId,
   ModalityId,
   PRESCRIPTION_MODALITIES,
 } from '../data/clinicalReasoning';
@@ -70,6 +71,7 @@ import { PhysicalDeviceController } from './PhysicalDeviceController';
 import { useViewportProfile } from '../hooks/useViewportProfile';
 
 type SessionStep = 'subjective' | 'redflags' | 'objective' | 'diagnosis' | 'plan' | 'summary';
+type SessionPhase = 'welcome' | 'assess' | 'therapy' | 'summary';
 
 const OBJECTIVE_CATEGORY_EN: Record<'rom' | 'mmt' | 'special' | 'palpation', string> = {
   rom: 'ROM',
@@ -219,7 +221,7 @@ const VirtualJoystick: React.FC<{
               resetStick();
             }
           }}
-          className={`relative w-36 h-36 sm:w-40 sm:h-40 rounded-full border-2 touch-none flex items-center justify-center shadow-2xl transition-colors cursor-grab active:cursor-grabbing ${
+          className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 touch-none flex items-center justify-center shadow-2xl transition-colors cursor-grab active:cursor-grabbing ${
             isActive
               ? isNight
                 ? 'bg-slate-950/92 border-sky-400/80 ring-4 ring-sky-400/20'
@@ -719,8 +721,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
 
   const defaultPrescription = useMemo(() => getRecommendedPrescription(c), [c]);
 
+  const [sessionPhase, setSessionPhase] = useState<SessionPhase>('welcome');
   const [step, setStep] = useState<SessionStep>('subjective');
-  const [panelHidden, setPanelHidden] = useState(false);
+  const [panelHidden, setPanelHidden] = useState(true);
   const [chartExpanded, setChartExpanded] = useState(false);
   const [postureOpen, setPostureOpen] = useState(false);
   const postureDockRef = useRef<HTMLDivElement | null>(null);
@@ -733,20 +736,19 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
   const [redFlagChoice, setRedFlagChoice] = useState<'safe' | 'refer' | null>(null);
   const [selectedDiag, setSelectedDiag] = useState<string | null>(null);
   const [selectedTx, setSelectedTx] = useState<string | null>(null);
+  const [usedDeviceSprites, setUsedDeviceSprites] = useState<string[]>([]);
 
-  // Custom Treatment Prescription Builder state
-  const [plannedSessions, setPlannedSessions] = useState<number>(defaultPrescription.defaultSessions);
-  const [frequencyPerWeek, setFrequencyPerWeek] = useState<2 | 3 | 5>(defaultPrescription.defaultFreq);
-  const [selectedModalities, setSelectedModalities] = useState<ModalityId[]>(() =>
-    defaultPrescription.idealModalities.length > 0 ? [defaultPrescription.idealModalities[0]] : []
-  );
-  const [homePrecautions, setHomePrecautions] = useState<HomePrecautionId[]>(() =>
-    c.redFlagsPresent ? ['urgent_ref'] : ['hep']
-  );
+  // Custom Treatment Prescription Builder state (no auto-preselected giveaways!)
+  const [plannedSessions, setPlannedSessions] = useState<number>(6);
+  const [frequencyPerWeek, setFrequencyPerWeek] = useState<2 | 3 | 5>(3);
+  const [selectedModalities, setSelectedModalities] = useState<ModalityId[]>([]);
+  const [homePrecautions, setHomePrecautions] = useState<HomePrecautionId[]>([]);
 
   const [evaluating, setEvaluating] = useState(false);
   const [evaluationResult, setEvaluationResult] = useState<{
     score: number;
+    reasoningScore: number;
+    practicalScore: number;
     coinsEarned: number;
     starsEarned: number;
     feedback: string;
@@ -774,34 +776,37 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
     });
   };
 
-  // Reset prescription defaults when switching to a different patient
+  // Reset session state cleanly when switching to a different patient
   useEffect(() => {
-    setPlannedSessions(defaultPrescription.defaultSessions);
-    setFrequencyPerWeek(defaultPrescription.defaultFreq);
-    setSelectedModalities(
-      defaultPrescription.idealModalities.length > 0 ? [defaultPrescription.idealModalities[0]] : []
-    );
-    setHomePrecautions(c.redFlagsPresent ? ['urgent_ref'] : ['hep']);
-  }, [patient.id, defaultPrescription, c.redFlagsPresent]);
+    setSessionPhase('welcome');
+    setStep('subjective');
+    setPanelHidden(true);
+    setTherapyStarted(false);
+    setUsedDeviceSprites([]);
+    setPlannedSessions(6);
+    setFrequencyPerWeek(3);
+    setSelectedModalities([]);
+    setHomePrecautions([]);
+    setEvaluationResult(null);
+  }, [patient.id]);
+
+  // Automatically track any 3D device actually started inside the bay
+  useEffect(() => {
+    if (!activeDevice?.isRunning) return;
+    const spr = activeDevice.sprite;
+    setUsedDeviceSprites((prev) => (prev.includes(spr) ? prev : [...prev, spr]));
+  }, [activeDevice?.isRunning, activeDevice?.sprite]);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => setEntryReady(true));
-    let hideGreetTimer: number | null = null;
     if (!entryGreetedRef.current) {
       entryGreetedRef.current = true;
-      const greetAr = `أهلاً دكتور، أنا ${c.patientNameAr} — أشتكي من ${c.chiefComplaintAr}.`;
-      const greetEn = `Hello doctor, I'm ${c.patientNameEn} — dealing with ${c.chiefComplaintEn}.`;
-      setSpeechCaption(isAr ? greetAr : greetEn);
-      onPatientSpeak(patient.id, 2600);
-      hideGreetTimer = window.setTimeout(() => {
-        setSpeechCaption((cur) => (cur === (isAr ? greetAr : greetEn) ? null : cur));
-      }, 4200);
+      onPatientSpeak(patient.id, 2200);
     }
     return () => {
       cancelAnimationFrame(raf);
-      if (hideGreetTimer !== null) window.clearTimeout(hideGreetTimer);
     };
-  }, [patient.id, c.patientNameAr, c.patientNameEn, c.chiefComplaintAr, c.chiefComplaintEn, isAr, onPatientSpeak]);
+  }, [patient.id, onPatientSpeak]);
 
   // Clear floating speech bubble when the Clinical Chart is open so replies never duplicate
   useEffect(() => {
@@ -915,8 +920,8 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
     }
   };
 
-  const handleSubmitPlan = async () => {
-    if (!selectedDiag || !selectedTx || evaluating) return;
+  const runFinalEvaluation = async () => {
+    if (evaluating) return;
     setEvaluating(true);
 
     const diagObj = c.diagnosisOptions.find((d) => d.id === selectedDiag);
@@ -926,6 +931,12 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
       (!c.redFlagsPresent && redFlagChoice === 'safe');
     const correctDiag = Boolean(diagObj?.isCorrect);
     const correctTx = Boolean(txObj?.isRecommended);
+
+    const didRunDevice = usedDeviceSprites.length > 0;
+    const ranMatchedDevice = usedDeviceSprites.some((spr) => {
+      const mod = mapSpriteToModalityId(spr);
+      return Boolean(mod && (selectedModalities.includes(mod) || defaultPrescription.idealModalities.includes(mod)));
+    });
 
     const rubric = evaluateClinicalSubmission({
       clinicalCase: c,
@@ -938,6 +949,8 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
       frequencyPerWeek,
       selectedModalities,
       language,
+      didRunDevice,
+      ranMatchedDevice,
     });
 
     const modalityNames = selectedModalities.map(
@@ -964,7 +977,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
           frequencyPerWeek,
           selectedModalities: modalityNames,
           homePrecautions: precautionNames,
-          studentNote: '',
+          studentNote: didRunDevice ? `Applied devices: ${usedDeviceSprites.join(', ')}` : '',
           language,
         }),
       });
@@ -979,16 +992,36 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
       setSpeechCaption(null);
       setEvaluationResult({
         score: rubric.score,
+        reasoningScore: rubric.reasoningScore,
+        practicalScore: rubric.practicalScore,
         coinsEarned: rubric.coinsEarned,
         starsEarned: rubric.starsEarned,
         feedback: feedbackText,
         prescriptionNote: rubric.prescriptionNote,
         caughtRedFlag: rubric.caughtRedFlag,
       });
+      setSessionPhase('summary');
       setStep('summary');
-      onPatientSpeak(patient.id, 2200);
+      setPanelHidden(false);
+      onPatientSpeak(patient.id, 1800);
     }
   };
+
+  const handleSubmitPlan = async () => {
+    if (!selectedDiag || !selectedTx || evaluating) return;
+    if (redFlagChoice === 'refer') {
+      await runFinalEvaluation();
+      return;
+    }
+    // Smooth flow: move directly into real 3D therapy execution BEFORE showing final summary!
+    setTherapyStarted(true);
+    setSessionPhase('therapy');
+    setPanelHidden(true);
+    setSpeechCaption(null);
+    onPatientSpeak(patient.id, 1500);
+  };
+
+  const hasAskedRedFlagQs = askedIds.includes('rf_systemic') || askedIds.includes('rf_neuro');
 
   const stepDefs = useMemo<
     Array<{
@@ -1009,47 +1042,50 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
         num: 1,
         tabAr: 'التاريخ',
         tabEn: 'History',
-        labelAr: 'التاريخ المرضي (History)',
-        labelEn: 'History (Hx)',
-        done: askedIds.length >= 4,
+        labelAr: 'التاريخ المرضي',
+        labelEn: 'Patient History',
+        done: askedIds.length >= 2,
         badge: `${askedIds.length}/${categorizedHistory.length}`,
       },
       {
         id: 'redflags',
         num: 2,
-        tabAr: 'Red Flags',
+        tabAr: 'التحذيرات',
         tabEn: 'Red Flags',
-        labelAr: 'Red Flags · التحذيرات',
-        labelEn: 'Red Flags Screening',
+        labelAr: 'فرز علامات الخطر',
+        labelEn: 'Red Flags Screen',
         done: redFlagChoice !== null,
       },
       {
         id: 'objective',
         num: 3,
-        tabAr: 'Exam',
+        tabAr: 'الفحص',
         tabEn: 'Exam',
-        labelAr: 'الفحص السريري (Exam)',
+        labelAr: 'الفحص السريري',
         labelEn: 'Clinical Exam',
-        done: revealedTests.length > 0 && revealedTests.length === c.objectiveTests.length,
+        done: revealedTests.length > 0,
         badge: `${revealedTests.length}/${c.objectiveTests.length}`,
+        disabled: redFlagChoice === null,
       },
       {
         id: 'diagnosis',
         num: 4,
-        tabAr: 'Diagnosis',
+        tabAr: 'التشخيص',
         tabEn: 'Diagnosis',
-        labelAr: 'التشخيص (Diagnosis)',
+        labelAr: 'التشخيص السريري',
         labelEn: 'Clinical Diagnosis',
         done: Boolean(selectedDiag),
+        disabled: redFlagChoice === null,
       },
       {
         id: 'plan',
         num: 5,
         tabAr: 'الخطة',
         tabEn: 'Plan',
-        labelAr: 'الخطة العلاجية (Plan)',
+        labelAr: 'الخطة العلاجية',
         labelEn: 'Treatment Plan',
-        done: Boolean(evaluationResult),
+        done: therapyStarted || Boolean(evaluationResult),
+        disabled: !selectedDiag,
       },
       {
         id: 'summary',
@@ -1069,6 +1105,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
       revealedTests.length,
       c.objectiveTests.length,
       selectedDiag,
+      therapyStarted,
       evaluationResult,
     ]
   );
@@ -1078,7 +1115,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
     : 'bg-white/97 border-slate-200/95 text-slate-900';
 
   const currentStepMeta = stepDefs.find((s) => s.id === step) ?? stepDefs[0];
-  const activePostureLabelEn = activePostureRule?.labelEn ?? POSTURE_LABELS[posture].en;
+  const activePostureLabel = isAr
+    ? POSTURE_LABELS[posture].ar
+    : activePostureRule?.labelEn ?? POSTURE_LABELS[posture].en;
 
   // PC Keyboard Shortcuts inside First-Person Examination & Therapy Bay
   useEffect(() => {
@@ -1206,57 +1245,131 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
               <span className="text-rose-400 font-bold">VAS {c.vasPain}/10</span>
             </div>
 
+            {!screenExpanded && !activeDevice?.selectedProbeId && sessionPhase !== 'summary' && (
+              <div ref={postureDockRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPostureOpen((v) => !v)}
+                  aria-expanded={postureOpen}
+                  className={`h-8 px-2.5 rounded-xl border flex items-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    postureOpen
+                      ? 'bg-sky-500 border-sky-300 text-slate-950'
+                      : 'bg-slate-800/90 hover:bg-slate-700 border-white/10 text-slate-200'
+                  }`}
+                >
+                  <PersonStanding className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline whitespace-nowrap">
+                    {activePostureLabel}
+                  </span>
+                  {postureOpen ? (
+                    <ChevronUp className="w-3 h-3 shrink-0 opacity-80" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3 shrink-0 opacity-80" />
+                  )}
+                </button>
+
+                {postureOpen && (
+                  <div
+                    dir={isAr ? 'rtl' : 'ltr'}
+                    className={`absolute ${isAr ? 'left-0' : 'right-0'} top-10 z-50 w-[14.5rem] rounded-2xl bg-slate-950/96 border border-white/15 p-2 shadow-2xl text-white space-y-1.5`}
+                  >
+                    <div className="px-1 pb-1 border-b border-white/10 text-[10px] font-bold text-sky-400 truncate">
+                      {isAr ? 'وضعية المريض' : stationNameEn ?? 'Patient Posture'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {postureRules.map((rule) => {
+                        const isActive = rule.id === posture;
+                        const IconCmp =
+                          rule.id === 'standing'
+                            ? PersonStanding
+                            : rule.id === 'sitting'
+                              ? Armchair
+                              : BedDouble;
+                        const ruleLabel = isAr ? POSTURE_LABELS[rule.id].ar : rule.labelEn;
+                        return (
+                          <button
+                            key={rule.id}
+                            type="button"
+                            disabled={!rule.available}
+                            onClick={() => {
+                              if (!rule.available) return;
+                              onChangePosture(rule.id);
+                              setPostureOpen(false);
+                            }}
+                            title={!rule.available ? rule.reason : ruleLabel}
+                            className={`rounded-xl border px-2 py-2 flex items-center justify-between gap-1 text-[11px] font-extrabold ${
+                              !rule.available
+                                ? 'bg-slate-950/50 border-white/5 text-slate-500 opacity-50 cursor-not-allowed'
+                                : isActive
+                                  ? 'bg-sky-500 border-sky-300 text-slate-950 shadow-sm cursor-pointer'
+                                  : 'bg-slate-900/90 hover:bg-slate-800 border-white/10 text-slate-100 cursor-pointer'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <IconCmp className="w-3.5 h-3.5 shrink-0" />
+                              <span className="leading-tight truncate">{ruleLabel}</span>
+                            </span>
+                            {!rule.available ? (
+                              <Lock className="w-3 h-3 shrink-0 text-slate-500" />
+                            ) : isActive ? (
+                              <Check className="w-3 h-3 shrink-0" />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {onRecenterCamera && (
               <button
                 type="button"
                 onClick={onRecenterCamera}
                 aria-label={isAr ? 'توجيه الكاميرا نحو المريض' : 'Center on Patient'}
                 title={isAr ? 'التركيز على المريض' : 'Center on Patient'}
-                className="h-8 px-2.5 rounded-xl bg-slate-800/90 hover:bg-sky-600 border border-white/10 text-slate-200 hover:text-white flex items-center gap-1 text-[11px] font-bold transition-colors cursor-pointer"
+                className="h-8 w-8 sm:w-auto sm:px-2.5 rounded-xl bg-slate-800/90 hover:bg-sky-600 border border-white/10 text-slate-200 hover:text-white flex items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden md:inline">{isAr ? 'التركيز' : 'Center'}</span>
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setPanelHidden((v) => !v);
-                setSpeechCaption(null);
-              }}
-              aria-label={panelHidden ? (isAr ? 'إظهار الملف السريري' : 'Show Chart') : isAr ? 'المشي والحركة 3D' : '3D Move'}
-              title={panelHidden ? (isAr ? 'إظهار الملف السريري' : 'Show Chart') : isAr ? 'إخفاء للتحرك بحرية' : 'Hide Chart to Walk'}
-              className={`h-8 px-2.5 sm:px-3 rounded-xl border flex items-center gap-1.5 text-[11px] font-black transition-colors cursor-pointer ${
-                panelHidden
-                  ? 'bg-sky-500 hover:bg-sky-400 border-sky-300 text-slate-950 shadow-md'
-                  : 'bg-slate-800/90 hover:bg-slate-700 border-white/10 text-slate-200'
-              }`}
-            >
-              {panelHidden ? <ClipboardList className="w-3.5 h-3.5 shrink-0" /> : <Move className="w-3.5 h-3.5 shrink-0" />}
-              <span>
-                {panelHidden
-                  ? isAr
-                    ? `الملف السريري · ${currentStepMeta.num}/6`
-                    : `Chart · ${currentStepMeta.num}/6`
-                  : isAr
-                    ? 'تحرك 3D'
-                    : 'Walk'}
-              </span>
-            </button>
-
-            {therapyStarted && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10.5px] font-black whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                {isAr ? 'جلسة نشطة' : 'Therapy Active'}
-              </span>
+            {sessionPhase !== 'welcome' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPanelHidden((v) => !v);
+                  setSpeechCaption(null);
+                }}
+                aria-label={panelHidden ? (isAr ? 'إظهار الملف السريري' : 'Show Chart') : isAr ? 'المشي والحركة' : 'Walk'}
+                className={`h-8 px-2.5 sm:px-3 rounded-xl border flex items-center gap-1.5 text-[11px] font-black transition-colors cursor-pointer ${
+                  panelHidden
+                    ? 'bg-sky-500 hover:bg-sky-400 border-sky-300 text-slate-950 shadow-md'
+                    : 'bg-slate-800/90 hover:bg-slate-700 border-white/10 text-slate-200'
+                }`}
+              >
+                {panelHidden ? <ClipboardList className="w-3.5 h-3.5 shrink-0" /> : <Move className="w-3.5 h-3.5 shrink-0" />}
+                <span>
+                  {panelHidden
+                    ? isAr
+                      ? `الملف · ${currentStepMeta.num}/6`
+                      : `Chart · ${currentStepMeta.num}/6`
+                    : isAr
+                      ? 'مشاهدة الغرفة'
+                      : 'Room View'}
+                </span>
+              </button>
             )}
 
             <button
               type="button"
               onClick={() => {
-                if (therapyStarted) {
+                if (therapyStarted && !evaluationResult) {
                   setExitConfirmOpen(true);
+                } else if (evaluationResult) {
+                  completeActiveSession();
                 } else {
                   onExit();
                 }
@@ -1270,25 +1383,25 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
           </div>
         </div>
 
-        {/* Smart Floating Patient Speech Reply — positioned in the clear 3D area without colliding with the chart */}
-        {!activeDevice && !heldDevice && !nearbyDevice && speechCaption && (panelHidden || (!openQuestionId && revealedTests.length === 0)) && (
-          <div dir="ltr" className="w-full flex justify-end">
+        {/* Floating speech caption only when chart is hidden and not in welcome/therapy clutter */}
+        {!activeDevice && !heldDevice && !nearbyDevice && speechCaption && panelHidden && sessionPhase !== 'welcome' && (
+          <div dir="ltr" className="w-full flex justify-center">
             <div
               dir={isAr ? 'rtl' : 'ltr'}
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto max-w-[18.5rem] sm:max-w-xs rounded-2xl bg-slate-950/95 border border-sky-400/35 text-white px-3 py-2 shadow-xl flex items-start justify-between gap-2"
+              className="pointer-events-auto max-w-[20rem] rounded-2xl bg-slate-950/92 border border-sky-400/35 text-white px-3 py-2 shadow-xl flex items-start justify-between gap-2"
             >
               <div className="min-w-0 text-xs leading-relaxed">
-                <div className="text-[10px] font-extrabold text-sky-300 mb-0.5">
-                  {isAr ? c.patientNameAr : c.patientNameEn}
-                </div>
-                <p className="text-slate-100 font-semibold">{speechCaption}</p>
+                <span className="font-extrabold text-sky-300 me-1.5">
+                  {isAr ? c.patientNameAr : c.patientNameEn}:
+                </span>
+                <span className="text-slate-100 font-semibold">{speechCaption}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setSpeechCaption(null)}
                 aria-label={isAr ? 'إغلاق' : 'Close'}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0 cursor-pointer"
+                className="p-0.5 rounded-lg text-slate-400 hover:text-white shrink-0 cursor-pointer"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -1297,108 +1410,110 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
         )}
       </div>
 
-      {/* Compact Top-Left Patient Posture Switcher — closed by default, never blocks face or chart */}
-      {!screenExpanded && !activeDevice?.selectedProbeId && (
+      {/* Contextual Proximity Actions when Clinical Chart is open (keeps top clear of posture dropdown & bottom clear of chart) */}
+      {!panelHidden && !heldDevice && !activeDevice && sessionPhase !== 'welcome' && ((nearbyDevice && (nearbyDevice.canDeploy || nearbyDevice.isStationConsole)) || (handshakeReady && onHandshake)) && (
         <div
-          ref={postureDockRef}
-          dir="ltr"
+          dir={isAr ? 'rtl' : 'ltr'}
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed left-2.5 sm:left-4 top-[3.75rem] sm:top-[4.15rem] z-35 flex flex-col items-start gap-1.5"
+          className="therason-tip-enter pointer-events-auto fixed inset-x-0 top-[3.85rem] z-40 flex flex-wrap items-center justify-center gap-2 px-3"
         >
-          <button
-            type="button"
-            onClick={() => setPostureOpen((v) => !v)}
-            aria-expanded={postureOpen}
-            className={`h-8 px-2.5 rounded-xl border shadow-lg flex items-center gap-1.5 text-[11px] font-extrabold transition-colors cursor-pointer ${
-              postureOpen
-                ? 'bg-sky-500 border-sky-300 text-slate-950'
-                : 'bg-slate-950/90 hover:bg-slate-900 border-white/15 text-slate-100'
-            }`}
-          >
-            <PersonStanding className="w-3.5 h-3.5 shrink-0" />
-            <span dir="ltr" className="whitespace-nowrap">
-              {isAr ? `الوضعية: ${activePostureLabelEn}` : `Posture: ${activePostureLabelEn}`}
-            </span>
-            {postureOpen ? (
-              <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-80" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
-            )}
-          </button>
-
-          {postureOpen && (
-            <div
-              dir="ltr"
-              className="w-[15.5rem] rounded-2xl bg-slate-950/96 border border-white/15 p-2 shadow-2xl text-white space-y-1.5"
+          {handshakeReady && onHandshake && (
+            <button
+              type="button"
+              onClick={onHandshake}
+              className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 border border-emerald-300 text-slate-950 shadow-xl flex items-center gap-1.5 text-xs font-black transition-colors cursor-pointer"
             >
-              {stationNameEn && (
-                <div className="px-1 pb-1 border-b border-white/10 text-[10px] font-bold text-sky-400 truncate">
-                  {stationNameEn}
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-1.5">
-                {postureRules.map((rule) => {
-                  const isActive = rule.id === posture;
-                  const IconCmp =
-                    rule.id === 'standing'
-                      ? PersonStanding
-                      : rule.id === 'sitting'
-                        ? Armchair
-                        : BedDouble;
-                  return (
-                    <button
-                      key={rule.id}
-                      type="button"
-                      disabled={!rule.available}
-                      onClick={() => {
-                        if (!rule.available) return;
-                        onChangePosture(rule.id);
-                        setPostureOpen(false);
-                      }}
-                      title={!rule.available ? rule.reason : rule.labelEn}
-                      className={`rounded-xl border px-2 py-2 text-left transition-colors flex items-center justify-between gap-1 text-[11px] font-extrabold ${
-                        !rule.available
-                          ? 'bg-slate-950/50 border-white/5 text-slate-500 opacity-50 cursor-not-allowed'
-                          : isActive
-                            ? 'bg-sky-500 border-sky-300 text-slate-950 shadow-sm cursor-pointer'
-                            : 'bg-slate-900/90 hover:bg-slate-800 border-white/10 text-slate-100 cursor-pointer'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <IconCmp className="w-3.5 h-3.5 shrink-0" />
-                        <span className="leading-tight truncate">{rule.labelEn}</span>
-                      </span>
-                      {!rule.available ? (
-                        <Lock className="w-3 h-3 shrink-0 text-slate-500" />
-                      ) : isActive ? (
-                        <Check className="w-3 h-3 shrink-0" />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+              <Handshake className="w-4 h-4 shrink-0" />
+              <span>{isAr ? 'مصافحة' : 'Handshake'}</span>
+            </button>
+          )}
+          {nearbyDevice && nearbyDevice.canDeploy && (
+            <button
+              type="button"
+              onClick={() => onGrabDevice?.(nearbyDevice.instanceId || nearbyDevice.catalogId)}
+              className="h-9 px-3.5 rounded-xl bg-sky-500 hover:bg-sky-400 border border-sky-300 text-slate-950 shadow-xl flex items-center gap-1.5 text-xs font-black transition-colors cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+              <span>{isAr ? 'استخدام' : 'Use'}</span>
+              <span dir="ltr" className="text-[11px] font-bold opacity-85 whitespace-nowrap">
+                {nearbyDevice.nameEn}
+              </span>
+            </button>
+          )}
+          {nearbyDevice && nearbyDevice.isStationConsole && (
+            <button
+              type="button"
+              onClick={() => onOpenStationConsole?.(nearbyDevice.instanceId || nearbyDevice.catalogId)}
+              className="h-9 px-3.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 border border-cyan-300 text-slate-950 shadow-xl flex items-center gap-1.5 text-xs font-black transition-colors cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>{isAr ? 'لوحة التحكم' : 'Control Panel'}</span>
+              <span dir="ltr" className="text-[11px] font-bold opacity-85 whitespace-nowrap">
+                {nearbyDevice.nameEn}
+              </span>
+            </button>
           )}
         </div>
       )}
 
-      {/* Direct 3D Electrode / Probe Placement Guide Bar — only for bedside-deployed devices */}
-      {!heldDevice &&
-        activeDevice &&
-        activeDevice.placementMode === 'bed' &&
-        !screenExpanded &&
-        activeDevice.selectedProbeId && (() => {
-          const probes =
-            activeDevice.probeAnchors && activeDevice.probeAnchors.length > 0
-              ? activeDevice.probeAnchors
-              : getDefaultProbeAnchors(activeDevice.sprite);
-          const curProbe = probes.find((p) => p.id === activeDevice.selectedProbeId);
-          const multiProbe = probes.length > 1;
-          return (
-            <div
-              onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto fixed left-1/2 -translate-x-1/2 bottom-2.5 sm:bottom-4 z-50 max-w-[95%] rounded-2xl bg-slate-950/94 border-2 border-emerald-400/75 px-3 py-1.5 text-white shadow-2xl flex flex-wrap items-center justify-center gap-2"
-            >
+      {/* Fullscreen Physical Device Screen Overlay */}
+      {!heldDevice && activeDevice && activeDevice.placementMode === 'bed' && activeDevice.hasScreen && screenExpanded && (
+        <PhysicalDeviceController
+          device={activeDevice}
+          language={language}
+          onUpdate={(next) => onUpdateActiveDevice?.(next)}
+          onSelectProbeToPlace={(probeId) => {
+            setScreenExpanded(false);
+            onUpdateActiveDevice?.({
+              ...activeDevice,
+              screenTapped: false,
+              selectedProbeId: probeId,
+            });
+          }}
+          onPickUp={() => {
+            setScreenExpanded(false);
+            onGrabDevice?.(activeDevice.instanceId || activeDevice.catalogId);
+          }}
+          onReturn={() => {
+            setScreenExpanded(false);
+            onReturnDevice?.(activeDevice.instanceId || activeDevice.catalogId);
+          }}
+          onClose={() => {
+            setScreenExpanded(false);
+            onUpdateActiveDevice?.({
+              ...activeDevice,
+              screenTapped: false,
+            });
+          }}
+        />
+      )}
+
+      {/* UNIFIED BOTTOM ACTION DOCK — single flex stack so FPP buttons NEVER overlap each other or the Virtual Joystick */}
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        className={`pointer-events-none fixed inset-x-0 bottom-3 sm:bottom-4 z-40 flex flex-col gap-2 px-3 ${
+          !showPcFppControls && panelHidden && sessionPhase !== 'welcome' && !activeDevice
+            ? 'items-stretch pr-[8.5rem] sm:items-center sm:pr-[10rem]'
+            : 'items-center'
+        }`}
+      >
+        {/* Direct 3D Electrode / Probe Placement Guide Bar */}
+        {!heldDevice &&
+          activeDevice &&
+          activeDevice.placementMode === 'bed' &&
+          !screenExpanded &&
+          activeDevice.selectedProbeId && (() => {
+            const probes =
+              activeDevice.probeAnchors && activeDevice.probeAnchors.length > 0
+                ? activeDevice.probeAnchors
+                : getDefaultProbeAnchors(activeDevice.sprite);
+            const curProbe = probes.find((p) => p.id === activeDevice.selectedProbeId);
+            const multiProbe = probes.length > 1;
+            return (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto w-fit max-w-full rounded-2xl bg-slate-950/95 border border-emerald-400/70 px-3 py-2 text-white shadow-2xl flex flex-wrap items-center justify-center gap-2"
+              >
               <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-black text-emerald-300">
                 <Crosshair className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -1427,12 +1542,12 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                             selectedProbeId: p.id,
                           })
                         }
-                        className={`h-6 px-2 rounded-md text-[10px] font-black border cursor-pointer ${
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-black border cursor-pointer ${
                           isSel
                             ? 'bg-emerald-400 border-emerald-200 text-slate-950'
                             : p.placed
                               ? 'bg-sky-600/80 border-sky-400 text-white'
-                              : 'bg-slate-800 border-white/15 text-slate-300'
+                              : 'bg-slate-800 border-white/15 text-slate-200'
                         }`}
                       >
                         {p.placed ? `✓ ${p.label}` : p.label}
@@ -1453,9 +1568,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                     });
                     setScreenExpanded(true);
                   }}
-                  className="h-6 px-2.5 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 text-[10px] font-black cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-black cursor-pointer"
                 >
-                  {isAr ? 'الجهاز' : 'Machine'}
+                  {isAr ? 'فتح الجهاز' : 'Machine'}
                 </button>
               ) : (
                 <button
@@ -1466,7 +1581,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                       selectedProbeId: null,
                     })
                   }
-                  className="h-6 px-2.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer"
                 >
                   {isAr ? 'تم ✓' : 'Done ✓'}
                 </button>
@@ -1475,21 +1590,17 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
           );
         })()}
 
-      {/* Direct Single "Use", Station Console, & Close-Proximity "Handshake" Buttons */}
-      {!heldDevice && !activeDevice && ((nearbyDevice && (nearbyDevice.canDeploy || nearbyDevice.isStationConsole)) || (handshakeReady && onHandshake)) && (
+      {/* Proximity Actions Row (free-walk mode — cleanly stacked ABOVE the therapy card) */}
+      {panelHidden && !heldDevice && !activeDevice && sessionPhase !== 'welcome' && ((nearbyDevice && (nearbyDevice.canDeploy || nearbyDevice.isStationConsole)) || (handshakeReady && onHandshake)) && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className={`therason-tip-enter pointer-events-auto fixed z-40 flex flex-wrap items-center gap-2 ${
-            panelHidden
-              ? 'left-1/2 -translate-x-1/2 bottom-6 sm:bottom-8'
-              : 'right-2.5 top-[3.75rem] sm:right-auto sm:top-auto sm:left-5 sm:bottom-48'
-          }`}
+          className="therason-tip-enter pointer-events-auto flex flex-wrap items-center justify-center gap-2 max-w-full"
         >
           {handshakeReady && onHandshake && (
             <button
               type="button"
               onClick={onHandshake}
-              className="h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 border border-emerald-300 text-slate-950 shadow-2xl flex items-center gap-1.5 text-xs font-black transition-colors cursor-pointer"
+              className="h-10 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 border border-emerald-300 text-slate-950 shadow-2xl flex items-center gap-1.5 text-xs font-black transition-colors cursor-pointer"
             >
               <Handshake className="w-4 h-4 shrink-0" />
               <span>{isAr ? 'مصافحة' : 'Handshake'}</span>
@@ -1533,14 +1644,13 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
         </div>
       )}
 
+      {/* Held Device Action Card */}
       {heldDevice && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className={`therason-tip-enter pointer-events-auto fixed left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-1.5 ${
-            panelHidden ? 'bottom-6 sm:bottom-8' : 'top-[3.75rem] sm:top-auto sm:bottom-8'
-          }`}
+          className="therason-tip-enter pointer-events-auto w-full max-w-[26rem] rounded-2xl bg-slate-950/95 border border-sky-400/40 px-3.5 py-2.5 text-white shadow-2xl flex flex-col gap-2"
         >
-          <div className="px-3 py-1 rounded-xl bg-slate-950/90 border border-white/15 text-[11px] font-bold text-slate-200 shadow-lg flex items-center gap-1.5 whitespace-nowrap">
+          <div className="text-[11.5px] font-bold text-slate-200 flex items-center justify-center gap-1.5 text-center flex-wrap">
             <span dir="ltr" className="text-sky-300 font-black">
               {heldDevice.nameEn}
             </span>
@@ -1555,7 +1665,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
               </span>
             ) : (
               <span className="text-slate-300">
-                {isAr ? 'تحرك للمكان المطلوب ثم اضغط وضع' : 'Walk to target & tap Place'}
+                {isAr ? 'اقترب من السرير ثم اضغط وضع' : 'Walk to bed & tap Place'}
               </span>
             )}
           </div>
@@ -1564,7 +1674,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
             <button
               type="button"
               onClick={() => onPlaceHeldDevice?.()}
-              className={`h-10 px-5 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-2xl border transition-colors cursor-pointer ${
+              className={`flex-1 h-10 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-lg border transition-colors cursor-pointer ${
                 heldDevice.nearBed
                   ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300 text-slate-950'
                   : 'bg-sky-500 hover:bg-sky-400 border-sky-300 text-slate-950'
@@ -1577,8 +1687,8 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                     ? 'وضع عند المريض'
                     : 'Place at Patient'
                   : isAr
-                    ? 'وضع'
-                    : 'Place'}
+                    ? 'وضع الجهاز'
+                    : 'Place Device'}
               </span>
               {showPcFppControls && (
                 <kbd className="px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-mono">E</kbd>
@@ -1589,7 +1699,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
               type="button"
               onClick={() => onReturnDevice?.(heldDevice.instanceId || heldDevice.catalogId)}
               title={isAr ? 'إرجاع لمكانه' : 'Return to standby'}
-              className="h-10 px-3 rounded-xl bg-slate-900/95 hover:bg-rose-600 border border-white/15 text-white text-xs font-bold flex items-center gap-1 shadow-xl transition-colors cursor-pointer"
+              className="h-10 px-3.5 rounded-xl bg-slate-800 hover:bg-rose-600 border border-white/15 text-white text-xs font-bold flex items-center gap-1.5 shadow transition-colors cursor-pointer shrink-0"
             >
               <Undo2 className="w-3.5 h-3.5 shrink-0" />
               <span>{isAr ? 'إرجاع' : 'Return'}</span>
@@ -1598,42 +1708,11 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
         </div>
       )}
 
-      {!heldDevice && activeDevice && activeDevice.placementMode === 'bed' && activeDevice.hasScreen && screenExpanded && (
-        <PhysicalDeviceController
-          device={activeDevice}
-          language={language}
-          onUpdate={(next) => onUpdateActiveDevice?.(next)}
-          onSelectProbeToPlace={(probeId) => {
-            setScreenExpanded(false);
-            onUpdateActiveDevice?.({
-              ...activeDevice,
-              screenTapped: false,
-              selectedProbeId: probeId,
-            });
-          }}
-          onPickUp={() => {
-            setScreenExpanded(false);
-            onGrabDevice?.(activeDevice.instanceId || activeDevice.catalogId);
-          }}
-          onReturn={() => {
-            setScreenExpanded(false);
-            onReturnDevice?.(activeDevice.instanceId || activeDevice.catalogId);
-          }}
-          onClose={() => {
-            setScreenExpanded(false);
-            onUpdateActiveDevice?.({
-              ...activeDevice,
-              screenTapped: false,
-            });
-          }}
-        />
-      )}
-
       {!heldDevice && activeDevice && activeDevice.placementMode === 'bed' && activeDevice.sprite === 'infrared_lamp' && !activeDevice.selectedProbeId && (
         <div
           dir="ltr"
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 bottom-2.5 sm:bottom-4 z-40 w-[min(95vw,25.5rem)] rounded-[18px] bg-gradient-to-b from-[#2f3642] via-[#202630] to-[#141820] border-2 border-[#545f72] shadow-[0_14px_34px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.18)] p-2 text-white space-y-1.5"
+          className="pointer-events-auto w-[min(95vw,25.5rem)] rounded-[18px] bg-gradient-to-b from-[#2f3642] via-[#202630] to-[#141820] border-2 border-[#545f72] shadow-[0_14px_34px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.18)] p-2 text-white space-y-1.5"
         >
           {/* Steel Column Chassis Top Plate */}
           <div className="flex items-center justify-between gap-1.5 pb-1.5 border-b border-white/10">
@@ -1835,7 +1914,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
         <div
           dir={isAr ? 'rtl' : 'ltr'}
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 bottom-2.5 sm:bottom-4 z-40 max-w-[95%] rounded-2xl bg-slate-950/94 border border-sky-400/35 px-3 py-2 text-white shadow-2xl flex flex-wrap items-center justify-center gap-2"
+          className="pointer-events-auto w-fit max-w-full rounded-2xl bg-slate-950/95 border border-sky-400/35 px-3 py-2 text-white shadow-2xl flex flex-wrap items-center justify-center gap-2"
         >
           <div className="flex items-center gap-2 text-[11px] font-bold px-1">
             <span dir="ltr" className="font-black text-sky-300 whitespace-nowrap">
@@ -1853,9 +1932,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
             <button
               type="button"
               onClick={() => onGrabDevice?.(activeDevice.instanceId || activeDevice.catalogId)}
-              className="h-7 px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[10px] font-black flex items-center gap-1 transition-colors cursor-pointer"
+              className="h-8 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-black flex items-center gap-1 transition-colors cursor-pointer"
             >
-              <Hand className="w-3 h-3 shrink-0" />
+              <Hand className="w-3.5 h-3.5 shrink-0" />
               <span>{isAr ? 'حمل وتقريب' : 'Move Closer'}</span>
             </button>
 
@@ -1863,9 +1942,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
               type="button"
               onClick={() => onReturnDevice?.(activeDevice.instanceId || activeDevice.catalogId)}
               title={isAr ? 'إرجاع لمكانه' : 'Return'}
-              className="h-7 px-2 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              className="h-8 px-2.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
             >
-              <Undo2 className="w-3 h-3 shrink-0" />
+              <Undo2 className="w-3.5 h-3.5 shrink-0" />
               <span>{isAr ? 'إرجاع' : 'Return'}</span>
             </button>
 
@@ -1873,7 +1952,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
               type="button"
               onClick={() => onCloseActiveDevice?.()}
               aria-label={isAr ? 'إغلاق' : 'Close'}
-              className="h-7 w-7 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+              className="h-8 w-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1885,7 +1964,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
         <div
           dir="ltr"
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 bottom-2.5 sm:bottom-4 z-40 max-w-[95%] rounded-2xl bg-slate-950/94 border border-sky-400/40 px-2.5 py-1.5 text-white shadow-2xl flex flex-wrap items-center justify-center gap-1.5"
+          className="pointer-events-auto w-fit max-w-full rounded-2xl bg-slate-950/95 border border-sky-400/40 px-3 py-2 text-white shadow-2xl flex flex-wrap items-center justify-center gap-1.5"
         >
           <span className="text-[11px] font-black text-sky-300 px-1 flex items-center gap-1.5 whitespace-nowrap">
             <span
@@ -1920,9 +1999,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 });
                 setScreenExpanded(true);
               }}
-              className="h-7 px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 border border-sky-300 text-slate-950 text-[10px] font-black flex items-center gap-1 transition-colors cursor-pointer"
+              className="h-8 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 border border-sky-300 text-slate-950 text-[11px] font-black flex items-center gap-1 transition-colors cursor-pointer"
             >
-              <Maximize2 className="w-3 h-3 shrink-0" />
+              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
               <span>{isAr ? 'الجهاز' : 'Machine'}</span>
             </button>
           )}
@@ -1944,9 +2023,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                   selectedProbeId: nextId,
                 });
               }}
-              className="h-7 px-2.5 rounded-lg border bg-slate-900 hover:bg-emerald-600 border-emerald-400/50 text-emerald-300 hover:text-white text-[10px] font-black flex items-center gap-1 cursor-pointer"
+              className="h-8 px-3 rounded-lg border bg-slate-900 hover:bg-emerald-600 border-emerald-400/50 text-emerald-300 hover:text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
             >
-              <Crosshair className="w-3 h-3 shrink-0" />
+              <Crosshair className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {isContinuousHandheldDevice(activeDevice.sprite)
                   ? activeDevice.probeAnchors?.some((p) => p.placed)
@@ -1971,16 +2050,16 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 isRunning: !activeDevice.isRunning,
               })
             }
-            className={`h-7 px-2.5 rounded-lg text-[10px] font-black border flex items-center gap-1 transition-colors cursor-pointer ${
+            className={`h-8 px-3 rounded-lg text-[11px] font-black border flex items-center gap-1 transition-colors cursor-pointer ${
               activeDevice.isRunning
                 ? 'bg-amber-500 hover:bg-amber-400 border-amber-300 text-slate-950'
                 : 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300 text-slate-950'
             }`}
           >
             {activeDevice.isRunning ? (
-              <Pause className="w-3 h-3 fill-current shrink-0" />
+              <Pause className="w-3.5 h-3.5 fill-current shrink-0" />
             ) : (
-              <Play className="w-3 h-3 fill-current shrink-0" />
+              <Play className="w-3.5 h-3.5 fill-current shrink-0" />
             )}
             <span>
               {activeDevice.isRunning
@@ -2019,7 +2098,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                     deviceParams: { ...(activeDevice.deviceParams ?? {}), tool: tl },
                   })
                 }
-                className={`h-7 px-2 rounded-lg text-[10px] font-extrabold border cursor-pointer ${
+                className={`h-8 px-2.5 rounded-lg text-[10.5px] font-extrabold border cursor-pointer ${
                   curTool === tl
                     ? 'bg-sky-500 border-sky-300 text-slate-950'
                     : 'bg-slate-900 hover:bg-slate-800 border-white/10 text-slate-200'
@@ -2043,18 +2122,18 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 type="button"
                 onClick={() => onGrabDevice?.(activeDevice.instanceId || activeDevice.catalogId)}
                 title={isAr ? 'نقل الجهاز' : 'Move'}
-                className="h-7 w-7 rounded-lg bg-slate-800 hover:bg-sky-500 hover:text-slate-950 border border-white/15 text-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-sky-500 hover:text-slate-950 border border-white/15 text-slate-100 flex items-center justify-center transition-colors cursor-pointer"
               >
-                <Hand className="w-3 h-3" />
+                <Hand className="w-3.5 h-3.5" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onReturnDevice?.(activeDevice.instanceId || activeDevice.catalogId)}
                 title={isAr ? 'إرجاع لمكانه' : 'Return'}
-                className="h-7 w-7 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer"
+                className="h-8 w-8 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer"
               >
-                <Undo2 className="w-3 h-3" />
+                <Undo2 className="w-3.5 h-3.5" />
               </button>
             </>
           )}
@@ -2063,30 +2142,135 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
             type="button"
             onClick={() => onCloseActiveDevice?.()}
             aria-label={isAr ? 'إغلاق' : 'Close'}
-            className="h-7 w-7 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+            className="h-8 w-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Bottom Row: Touch Joystick on Mobile/Touch Tablets OR Sleek PC Controls Bar + Spacious Clinical Chart */}
+      {/* Clean Welcome Entry Pill (3D First!) */}
+      {sessionPhase === 'welcome' && panelHidden && !activeDevice && !heldDevice && (
+        <div
+          dir={isAr ? 'rtl' : 'ltr'}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto w-full max-w-[30rem] rounded-2xl bg-slate-950/94 border border-sky-400/35 px-4 py-3 text-white shadow-2xl flex flex-col gap-2.5"
+        >
+          <div className="text-xs sm:text-[13px] leading-snug text-slate-100">
+            <span className="font-black text-sky-300 me-1.5">
+              {isAr ? c.patientNameAr : c.patientNameEn}:
+            </span>
+            <span className="font-semibold opacity-95">
+              {isAr ? c.chiefComplaintAr : c.chiefComplaintEn}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {handshakeReady && onHandshake && (
+              <button
+                type="button"
+                onClick={onHandshake}
+                className="h-10 px-3.5 rounded-xl bg-slate-800 hover:bg-emerald-600 border border-white/15 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <Handshake className="w-4 h-4 shrink-0" />
+                <span>{isAr ? 'مصافحة' : 'Greet'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSessionPhase('assess');
+                setStep('subjective');
+                setPanelHidden(false);
+                setSpeechCaption(null);
+              }}
+              className="flex-1 h-10 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-[13px] font-black flex items-center justify-center gap-1.5 shadow-lg cursor-pointer transition-colors"
+            >
+              <ClipboardList className="w-4 h-4 shrink-0" />
+              <span>{isAr ? 'ابدأ الفحص السريري' : 'Start Assessment'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Clean Active 3D Therapy Guide Pill */}
+      {sessionPhase === 'therapy' && panelHidden && !activeDevice && !heldDevice && (
+        <div
+          dir={isAr ? 'rtl' : 'ltr'}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto w-full max-w-[30rem] rounded-2xl bg-slate-950/94 border border-emerald-400/45 px-3.5 py-2.5 text-white shadow-2xl flex flex-col gap-2"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+            <span className="flex items-center gap-1.5 text-emerald-300 font-black min-w-0 truncate">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <span className="truncate">
+                {usedDeviceSprites.length > 0
+                  ? isAr
+                    ? `تم تشغيل ${usedDeviceSprites.length} جهاز خلال الجلسة ✓`
+                    : `${usedDeviceSprites.length} device(s) applied ✓`
+                  : isAr
+                    ? 'اقترب من الجهاز ثم اضغط «استخدام»'
+                    : 'Approach a device and tap Use'}
+              </span>
+            </span>
+            {selectedModalities.length > 0 && (
+              <span dir="ltr" className="hidden sm:inline text-[10px] font-mono text-sky-300 truncate max-w-[40%] shrink-0">
+                {selectedModalities
+                  .map((id) => PRESCRIPTION_MODALITIES.find((m) => m.id === id)?.nameEn)
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPanelHidden(false);
+                setStep('plan');
+              }}
+              className="h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-slate-200 text-[11px] font-extrabold cursor-pointer shrink-0"
+            >
+              {isAr ? 'مراجعة الخطة' : 'Review Plan'}
+            </button>
+            <button
+              type="button"
+              disabled={evaluating}
+              onClick={runFinalEvaluation}
+              className="flex-1 h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {evaluating
+                  ? isAr
+                    ? 'جارٍ احتساب النتيجة...'
+                    : 'Scoring...'
+                  : isAr
+                    ? 'إنهاء الجلسة وعرض النتيجة'
+                    : 'Finish & Score'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+      </div>
+
+      {/* Dedicated Corner Virtual Joystick (touch only) OR Wide-Desktop PC Controls Chip + Spacious Clinical Chart */}
       {!activeDevice && (
         <div dir="ltr" className="relative w-full h-0">
-          {/* Virtual Joystick: hidden ONLY when keyboard+mouse PC mode is active; preserved on phones & touch tablets */}
+          {/* Virtual Joystick locked strictly to bottom-right corner — bottom Action Dock reserves matching right margin */}
           {!showPcFppControls ? (
             <div
-              className={`fixed right-4 bottom-24 sm:right-6 sm:bottom-28 z-30 transition-all ${
-                panelHidden ? 'block' : 'hidden'
+              className={`fixed right-3 bottom-3 sm:right-5 sm:bottom-5 z-30 transition-all ${
+                panelHidden && sessionPhase !== 'welcome' ? 'block' : 'hidden'
               }`}
             >
               <VirtualJoystick isAr={isAr} isNight={isNight} moveInputRef={moveInputRef} />
             </div>
-          ) : (
+          ) : sessionPhase === 'therapy' || (sessionPhase === 'assess' && !panelHidden) ? (
             <div
               dir={isAr ? 'rtl' : 'ltr'}
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto fixed left-4 bottom-4 z-30 hidden md:flex flex-col gap-1.5 max-w-[min(42vw,28rem)] rounded-2xl bg-slate-950/94 border border-white/15 px-3.5 py-2.5 text-white shadow-2xl"
+              className="pointer-events-auto fixed left-4 bottom-4 z-30 hidden xl:flex flex-col gap-1.5 max-w-[24rem] rounded-2xl bg-slate-950/92 border border-white/15 px-3.5 py-2.5 text-white shadow-2xl"
             >
               <div className="flex items-center justify-between gap-3 text-[11px] font-black text-sky-300">
                 <span className="flex items-center gap-1.5">
@@ -2113,7 +2297,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">C</kbd> {isAr ? 'توسيط' : 'Center'}</span>
               </div>
             </div>
-          )}
+          ) : null}
 
           {/* Spacious, Unified Clinical Chart Tablet (replaces tiny multi-window cards) */}
           {!panelHidden && (
@@ -2177,9 +2361,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 </div>
               </div>
 
-              {/* Integrated 6-Step Wizard Tabs */}
+              {/* Integrated 6-Step Single-Row Wizard Tabs */}
               <div
-                className={`px-2.5 py-1.5 border-b shrink-0 grid grid-cols-3 sm:grid-cols-6 gap-1 ${
+                className={`px-2.5 py-1.5 border-b shrink-0 flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-6 gap-1 ${
                   isNight ? 'border-slate-800 bg-slate-900/60' : 'border-slate-200 bg-slate-100/75'
                 }`}
               >
@@ -2194,7 +2378,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                         setStep(s.id);
                         setSpeechCaption(null);
                       }}
-                      className={`px-1.5 py-1.5 rounded-lg text-[10.5px] font-extrabold border transition-all flex items-center justify-center gap-1 ${
+                      className={`shrink-0 sm:shrink px-2.5 sm:px-1.5 py-1.5 rounded-lg text-[10.5px] font-extrabold border transition-all flex items-center justify-center gap-1 ${
                         active
                           ? 'bg-sky-500 border-sky-400 text-slate-950 shadow-sm'
                           : s.disabled
@@ -2361,33 +2545,52 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 {step === 'redflags' && (
                   <div className="space-y-2.5">
                     <div
-                      className={`border rounded-xl p-3 flex items-start gap-2.5 text-xs ${
+                      className={`border rounded-xl p-3 space-y-2 text-xs ${
                         isNight
                           ? 'bg-amber-950/40 border-amber-800/60'
                           : 'bg-amber-50 border-amber-200'
                       }`}
                     >
-                      <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                      <div className="space-y-1 min-w-0">
-                        <div dir="ltr" className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-amber-500 text-start">
-                          Red Flag Clinical Screen
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 font-black text-amber-500">
+                          <ShieldAlert className="w-4 h-4 shrink-0" />
+                          <span>{isAr ? 'مراجعة العلامات الحيوية وأسئلة الخطر' : 'Vitals & Safety Check'}</span>
                         </div>
-                        <p dir="ltr" className="font-bold leading-relaxed text-[12px] text-start">
-                          {c.redFlagClueEn}
-                        </p>
-                        {isAr && (
-                          <p className="text-[11px] font-medium opacity-80 leading-relaxed">
-                            {c.redFlagClueAr}
-                          </p>
-                        )}
-                        <div
-                          dir="ltr"
-                          className="text-[10.5px] font-mono tabular-nums opacity-80 pt-0.5 text-start"
-                        >
-                          BP {c.vitals?.bp ?? '120/78'} · HR {c.vitals?.hr ?? 74} · Temp{' '}
-                          {c.vitals?.temp ?? '36.7°C'}
-                        </div>
+                        <span dir="ltr" className="text-[10.5px] font-mono tabular-nums opacity-85">
+                          BP {c.vitals?.bp ?? '120/78'} · HR {c.vitals?.hr ?? 74} · Temp {c.vitals?.temp ?? '36.7°C'}
+                        </span>
                       </div>
+
+                      {!hasAskedRedFlagQs ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <p className="text-[11.5px] font-semibold opacity-90 leading-relaxed">
+                            {isAr
+                              ? 'لم تسأل المريض عن علامات الخطر بعد. راجع قسم «علامات الخطر» في التاريخ أولاً.'
+                              : 'You have not asked the Red Flag history questions yet.'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHistoryCategory('redflags');
+                              setStep('subjective');
+                            }}
+                            className="h-7 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer shrink-0"
+                          >
+                            {isAr ? 'اسأل المريض الآن' : 'Ask Patient'}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-1 text-[11.5px] font-semibold leading-relaxed pt-1 border-t border-amber-500/20">
+                          {categorizedHistory
+                            .filter((q) => q.category === 'redflags' && askedIds.includes(q.id))
+                            .map((q) => (
+                              <div key={q.id}>
+                                <span className="font-black text-amber-600 dark:text-amber-400 me-1">•</span>
+                                {isAr ? q.aAr : q.aEn}
+                              </div>
+                            ))}
+                        </div>
+                      )}
                     </div>
 
                     <button
@@ -2581,7 +2784,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                       </span>
                     </div>
 
-                    <div dir="ltr" className="space-y-2">
+                    <div className="space-y-2">
                       {c.diagnosisOptions.map((d) => {
                         const isPicked = selectedDiag === d.id;
                         return (
@@ -2589,7 +2792,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                             key={d.id}
                             type="button"
                             onClick={() => setSelectedDiag(d.id)}
-                            className={`w-full text-left p-3 rounded-xl border-2 transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
+                            className={`w-full text-start p-3 rounded-xl border-2 transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                               isPicked
                                 ? 'border-sky-500 bg-sky-500/15'
                                 : isNight
@@ -2597,9 +2800,16 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                                   : 'border-slate-200 bg-white hover:border-slate-300'
                             }`}
                           >
-                            <span className="text-xs sm:text-[13px] font-black leading-snug min-w-0">
-                              {d.labelEn}
-                            </span>
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-xs sm:text-[13px] font-black leading-snug">
+                                {isAr ? d.labelAr : d.labelEn}
+                              </div>
+                              {isAr && (
+                                <div dir="ltr" className="text-[10.5px] font-mono opacity-65 text-start">
+                                  {d.labelEn}
+                                </div>
+                              )}
+                            </div>
                             <span
                               className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
                                 isPicked
@@ -2883,10 +3093,20 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                     <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center mx-auto">
                       <ClipboardCheck className="w-5 h-5" />
                     </div>
-                    <div className="text-sm font-black tabular-nums">
+                    <div className="text-base font-black tabular-nums">
                       {isAr
-                        ? `الدقة السريرية: ${evaluationResult.score}%`
-                        : `Clinical Accuracy: ${evaluationResult.score}%`}
+                        ? `التقييم النهائي: ${evaluationResult.score}%`
+                        : `Final Score: ${evaluationResult.score}%`}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] font-bold">
+                      <div className={`rounded-xl border py-2 px-2 ${isNight ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                        <div className="opacity-70">{isAr ? 'التفكير السريري' : 'Clinical Reasoning'}</div>
+                        <div className="text-sm font-black text-sky-500 tabular-nums">{evaluationResult.reasoningScore}%</div>
+                      </div>
+                      <div className={`rounded-xl border py-2 px-2 ${isNight ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                        <div className="opacity-70">{isAr ? 'التنفيذ العملي' : 'Hands-On Therapy'}</div>
+                        <div className="text-sm font-black text-emerald-500 tabular-nums">{evaluationResult.practicalScore}%</div>
+                      </div>
                     </div>
                     <div className="flex items-center justify-center gap-3 text-xs font-black tabular-nums">
                       <span className="flex items-center gap-1 text-amber-500">
@@ -3062,15 +3282,22 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                         type="button"
                         disabled={!selectedTx || evaluating}
                         onClick={handleSubmitPlan}
-                        className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-45 text-white text-xs font-extrabold cursor-pointer"
+                        className="flex-1 h-10 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        {evaluating
-                          ? isAr
-                            ? 'جارٍ تقييم الخطة...'
-                            : 'Evaluating Plan...'
-                          : isAr
-                            ? 'اعتماد الخطة ← الخلاصة'
-                            : 'Confirm Plan → Summary'}
+                        <span>
+                          {evaluating
+                            ? isAr
+                              ? 'جارٍ تقييم الحالة...'
+                              : 'Evaluating...'
+                            : redFlagChoice === 'refer'
+                              ? isAr
+                                ? 'اعتماد التحويل وعرض الخلاصة'
+                                : 'Confirm Referral'
+                              : isAr
+                                ? 'بدء تنفيذ الجلسة بالأجهزة'
+                                : 'Start 3D Therapy Session'}
+                        </span>
+                        {!evaluating && (isAr ? <ArrowLeft className="w-3.5 h-3.5 shrink-0" /> : <ArrowRight className="w-3.5 h-3.5 shrink-0" />)}
                       </button>
                     )}
                   </>
@@ -3079,33 +3306,15 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 {step === 'summary' && evaluationResult && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!therapyStarted) {
-                        setTherapyStarted(true);
-                        setPanelHidden(true);
-                        setSpeechCaption(
-                          isAr
-                            ? 'تفضل دكتور، أنا مستعد لبدء الجلسة العلاجية.'
-                            : 'Ready whenever you are, doctor.'
-                        );
-                        onPatientSpeak(patient.id, 1800);
-                      } else {
-                        completeActiveSession();
-                      }
-                    }}
-                    className={`w-full py-2.5 rounded-xl text-xs font-black cursor-pointer ${
-                      therapyStarted
-                        ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
-                        : 'game-btn-gold text-slate-950'
-                    }`}
+                    onClick={completeActiveSession}
+                    className="w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    {therapyStarted
-                      ? isAr
-                        ? 'إنهاء الجلسة واحتساب النتيجة ✓'
-                        : 'Complete Session & Claim Rewards ✓'
-                      : isAr
-                        ? 'بدء العلاج وتنفيذ الجلسة ✓'
-                        : 'Start Therapy Session ✓'}
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isAr
+                        ? 'إنهاء الجلسة والعودة للعيادة'
+                        : 'Complete & Return to Clinic'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -3145,7 +3354,11 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 type="button"
                 onClick={() => {
                   setExitConfirmOpen(false);
-                  completeActiveSession();
+                  if (evaluationResult) {
+                    completeActiveSession();
+                  } else {
+                    void runFinalEvaluation();
+                  }
                 }}
                 className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-[13px] font-black flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition-colors"
               >
