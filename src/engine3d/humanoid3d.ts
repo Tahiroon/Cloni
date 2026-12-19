@@ -38,6 +38,7 @@ interface HumanoidAppearance {
   isPlayer?: boolean;
   role?: StaffRole;
   medicalWear?: 'none' | 'lab_coat' | 'scrubs';
+  scrubColorOverride?: string;
   hasStethoscope?: boolean;
   hasNiqab?: boolean;
   contactShadowTex?: THREE.Texture;
@@ -85,6 +86,10 @@ interface RocketboxState {
   idleModeName: string;
   mixerAccumDt: number;
   morphSkipTick: number;
+  scaleY: number;
+  scaleXZ: number;
+  soleOffset: number;
+  footLiftSmooth: number;
 }
 
 export interface HumanoidRig {
@@ -230,8 +235,11 @@ let humanoidMobileMode =
   (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 1 && typeof window !== 'undefined' && window.innerWidth < 1024));
 
-export function setHumanoidMobileMode(mobile: boolean): void {
+let humanoidSkipShadows = false;
+
+export function setHumanoidMobileMode(mobile: boolean, skipCharShadows = false): void {
   humanoidMobileMode = mobile;
+  humanoidSkipShadows = skipCharShadows;
 }
 
 const RICH_SKIN_PALETTE = ['#d9ad8a', '#cc9872', '#be8760', '#af7650', '#9d6642', '#8c5838'];
@@ -283,12 +291,20 @@ const JALABIYA_PALETTE = [
 ];
 
 const ABAYA_PALETTE = [
-  '#1f232b', // soft charcoal
-  '#1b2436', // midnight navy
-  '#2d1f2b', // deep plum
-  '#2b221e', // dark espresso
-  '#1f2b29', // deep forest slate
-  '#26262a', // classic ink
+  '#0d0e11', // classic jet black abaya
+  '#101216', // soft matte black abaya
+  '#13151a', // deep silk black abaya
+  '#0f1014', // pure black abaya
+];
+
+const SUDANESE_TOUB_PALETTE = [
+  '#f4efe4', // classic ivory/white Sudanese toub
+  '#7a1e34', // rich maroon toub
+  '#0e645c', // Nile emerald-teal toub
+  '#1e3f73', // royal indigo toub
+  '#b5751f', // warm saffron gold toub
+  '#63275a', // dignified plum toub
+  '#9e3e29', // henna terracotta toub
 ];
 
 const CASUAL_CLOTH_PALETTE = [
@@ -327,27 +343,53 @@ function pickOutfitTintForAvatar(
   avatarKey: string,
   appearance: HumanoidAppearance,
   seed: number
-): { color: THREE.Color; strength: number; isWhiteGarment: boolean } {
+): { color: THREE.Color; strength: number; isWhiteGarment: boolean; clothMode: 'default' | 'black_abaya' | 'sudanese_toub' } {
   const h = seedHash(seed + 53);
+  const outfit = resolveOutfitStyle(appearance);
+  // Classic black Abaya for female patients & player abaya/niqab outfits
+  if (
+    appearance.isFemale &&
+    !appearance.isStaff &&
+    (outfit === 'abaya' || avatarKey === 'rb_female_abaya' || avatarKey === 'rb_female_niqab' || appearance.hasNiqab) &&
+    outfit !== 'sudanese_thobe' &&
+    outfit !== 'abaya_open'
+  ) {
+    const hex = appearance.isPlayer ? '#101216' : ABAYA_PALETTE[h % ABAYA_PALETTE.length];
+    return { color: new THREE.Color(hex), strength: 0.94, isWhiteGarment: false, clothMode: 'black_abaya' };
+  }
+  // Light open Abaya for female player
+  if (appearance.isFemale && appearance.isPlayer && outfit === 'abaya_open') {
+    const hex = appearance.shirtColor || '#cbbba6';
+    return { color: new THREE.Color(hex), strength: 0.78, isWhiteGarment: false, clothMode: 'default' };
+  }
+  // Authentic Sudanese Toub for older women (or explicit sudanese_thobe outfit)
+  if (
+    appearance.isFemale &&
+    !appearance.isStaff &&
+    !appearance.isPlayer &&
+    (outfit === 'sudanese_thobe' || avatarKey === 'rb_female_elder')
+  ) {
+    const hex =
+      appearance.shirtColor && outfit === 'sudanese_thobe'
+        ? appearance.shirtColor
+        : SUDANESE_TOUB_PALETTE[h % SUDANESE_TOUB_PALETTE.length];
+    return { color: new THREE.Color(hex), strength: 0.84, isWhiteGarment: hex.toLowerCase() === '#f4efe4' || hex.toLowerCase() === '#f6f2e7', clothMode: 'sudanese_toub' };
+  }
   if (avatarKey === 'rb_male_jalabiya') {
     const hex = JALABIYA_PALETTE[h % JALABIYA_PALETTE.length];
-    return { color: new THREE.Color(hex), strength: 0.52, isWhiteGarment: true };
+    return { color: new THREE.Color(hex), strength: 0.52, isWhiteGarment: true, clothMode: 'default' };
   }
-  if (avatarKey === 'rb_female_abaya' || avatarKey === 'rb_female_niqab') {
-    const hex = ABAYA_PALETTE[h % ABAYA_PALETTE.length];
-    return { color: new THREE.Color(hex), strength: 0.46, isWhiteGarment: false };
-  }
-  // Prefer patient's own shirtColor if it's nicely saturated/mid-toned, else curated palette
+  // Prefer patient's own shirtColor for casual shirt & trousers diversity
   let pickedHex = CASUAL_CLOTH_PALETTE[h % CASUAL_CLOTH_PALETTE.length];
   if (appearance.shirtColor && h % 2 === 0) {
     const c = new THREE.Color(appearance.shirtColor);
     const hsl = { h: 0, s: 0, l: 0 };
     c.getHSL(hsl);
-    if (hsl.l > 0.16 && hsl.l < 0.72 && hsl.s < 0.78) {
+    if (hsl.l > 0.14 && hsl.l < 0.78 && hsl.s < 0.82) {
       pickedHex = appearance.shirtColor;
     }
   }
-  return { color: new THREE.Color(pickedHex), strength: 0.62, isWhiteGarment: false };
+  return { color: new THREE.Color(pickedHex), strength: 0.64, isWhiteGarment: false, clothMode: 'default' };
 }
 
 /**
@@ -365,14 +407,16 @@ function applyRocketboxToneShader(
     clothColor: THREE.Color;
     clothStrength: number;
     isWhiteGarment: boolean;
+    clothMode?: 'default' | 'black_abaya' | 'sudanese_toub';
     tintCloth: boolean;
   }
 ) {
-  const { part, skin, clothColor, clothStrength, isWhiteGarment, tintCloth } = opts;
-  const cacheKey = `rb-smart-tone-${part}-v2`;
+  const { part, skin, clothColor, clothStrength, isWhiteGarment, clothMode = 'default', tintCloth } = opts;
+  const cacheKey = `rb-smart-tone-${part}-v3`;
   const minLum = part === 'head' ? 0.12 : 0.22;
   const doCloth = tintCloth && part !== 'head' ? 1.0 : 0.0;
   const whiteFlag = isWhiteGarment ? 1.0 : 0.0;
+  const blackAbayaFlag = clothMode === 'black_abaya' ? 1.0 : 0.0;
   const upperBand = part === 'combined' ? 0.0 : 1.0;
 
   mat.customProgramCacheKey = () => cacheKey;
@@ -385,6 +429,7 @@ function applyRocketboxToneShader(
     shader.uniforms.uClothStrength = { value: clothStrength };
     shader.uniforms.uDoCloth = { value: doCloth };
     shader.uniforms.uWhiteGarment = { value: whiteFlag };
+    shader.uniforms.uBlackAbaya = { value: blackAbayaFlag };
     shader.uniforms.uUpperBand = { value: upperBand };
 
     shader.fragmentShader =
@@ -396,6 +441,7 @@ uniform vec3 uClothColor;
 uniform float uClothStrength;
 uniform float uDoCloth;
 uniform float uWhiteGarment;
+uniform float uBlackAbaya;
 uniform float uUpperBand;
 ` + shader.fragmentShader;
 
@@ -423,13 +469,15 @@ uniform float uUpperBand;
 
   // Patient clothing recolor (non-skin fabric pixels on *_body only)
   if (uDoCloth > 0.5) {
-    float rbClothMask = (1.0 - rbSkinMask) * smoothstep(0.035, 0.11, rbLum);
-    vec3 rbClothTarget = mix(
+    float rbClothMask = (1.0 - rbSkinMask) * smoothstep(0.03, 0.095, rbLum);
+    vec3 rbAbayaCol = uClothColor + vec3(clamp(rbLum * 0.14, 0.01, 0.095));
+    vec3 rbStdCol = mix(
       uClothColor * clamp(rbLum * 2.15, 0.14, 1.38),
       rbSrgb * uClothColor * 1.05,
       uWhiteGarment
     );
-    float rbBand = mix(1.0, smoothstep(0.96, 0.82, rbLum), 1.0 - uWhiteGarment);
+    vec3 rbClothTarget = mix(rbStdCol, rbAbayaCol, uBlackAbaya);
+    float rbBand = mix(1.0, smoothstep(0.96, 0.82, rbLum), (1.0 - uWhiteGarment) * (1.0 - uBlackAbaya));
     rbOut = mix(rbOut, rbClothTarget, rbClothMask * uClothStrength * rbBand);
     if (uUpperBand < 0.5) {
       rbOut = mix(rbSrgb, rbOut, smoothstep(0.03, 0.09, rbLum));
@@ -565,8 +613,54 @@ export function pickRocketboxAvatarKey(appearance: HumanoidAppearance): {
   const isFemale = Boolean(appearance.isFemale);
   const outfit = resolveOutfitStyle(appearance);
 
-  // Staff / Player Doctor
-  if (appearance.isPlayer || appearance.isStaff) {
+  // Staff / Player Doctor (respecting player Abaya / Light Abaya / Niqab / Casual outfits!)
+  if (appearance.isPlayer) {
+    if (isFemale) {
+      if (appearance.hasNiqab) {
+        const key = glbRegistry.hasModel('rb_female_niqab')
+          ? 'rb_female_niqab'
+          : glbRegistry.hasModel('rb_female_abaya')
+            ? 'rb_female_abaya'
+            : 'rb_female_hijab';
+        return { key, genderKey: 'female', isChild: false };
+      }
+      if (outfit === 'abaya' || outfit === 'abaya_open') {
+        const key = glbRegistry.hasModel('rb_female_abaya')
+          ? 'rb_female_abaya'
+          : 'rb_female_hijab';
+        return { key, genderKey: 'female', isChild: false };
+      }
+      if (appearance.medicalWear === 'none') {
+        const key = glbRegistry.hasModel('rb_female_hijab')
+          ? 'rb_female_hijab'
+          : glbRegistry.hasModel('rb_female_abaya')
+            ? 'rb_female_abaya'
+            : 'rb_doc_female';
+        return { key, genderKey: 'female', isChild: false };
+      }
+      if (appearance.medicalWear === 'scrubs' && glbRegistry.hasModel('rb_scrubs_female')) {
+        return { key: 'rb_scrubs_female', genderKey: 'female', isChild: false };
+      }
+      const key = glbRegistry.hasModel('rb_doc_female')
+        ? 'rb_doc_female'
+        : 'rb_female_hijab';
+      return { key, genderKey: 'female', isChild: false };
+    }
+    if (appearance.medicalWear === 'none') {
+      const key = glbRegistry.hasModel('rb_male_casual')
+        ? 'rb_male_casual'
+        : glbRegistry.hasModel('rb_male_young_1')
+          ? 'rb_male_young_1'
+          : 'rb_male_jalabiya';
+      return { key, genderKey: 'male', isChild: false };
+    }
+    const key = glbRegistry.hasModel('rb_doc_male')
+      ? 'rb_doc_male'
+      : 'rb_male_jalabiya';
+    return { key, genderKey: 'male', isChild: false };
+  }
+
+  if (appearance.isStaff) {
     if (isFemale) {
       const preferScrubs =
         appearance.role === 'receptionist' ||
@@ -599,32 +693,39 @@ export function pickRocketboxAvatarKey(appearance: HumanoidAppearance): {
     return { key, genderKey: 'male', isChild: key.startsWith('rb_boy_') };
   }
 
-  // Adult & Elderly Women
+  // Adult & Elderly Women:
+  // - Elderly women: Sudanese Toub (using elder female model)
+  // - Adult women: Classic black Abaya (using abaya model first)
   if (isFemale) {
     if (appearance.hasNiqab && glbRegistry.hasModel('rb_female_niqab')) {
       return { key: 'rb_female_niqab', genderKey: 'female', isChild: false };
     }
-    if (outfit === 'abaya' || outfit === 'abaya_open') {
-      const abayaPool = ['rb_female_abaya', 'rb_female_hijab'].filter((k) => glbRegistry.hasModel(k));
-      if (abayaPool.length > 0) {
-        return { key: abayaPool[seed % abayaPool.length], genderKey: 'female', isChild: false };
-      }
-    }
-    if (age >= 50 && glbRegistry.hasModel('rb_female_elder')) {
+    if ((outfit === 'sudanese_thobe' || age >= 48) && glbRegistry.hasModel('rb_female_elder')) {
       return { key: 'rb_female_elder', genderKey: 'female', isChild: false };
     }
-    const fPool = ['rb_female_hijab', 'rb_female_abaya', 'rb_female_elder'].filter((k) =>
+    if (glbRegistry.hasModel('rb_female_abaya')) {
+      return { key: 'rb_female_abaya', genderKey: 'female', isChild: false };
+    }
+    const fPool = ['rb_female_hijab', 'rb_female_elder'].filter((k) =>
       glbRegistry.hasModel(k)
     );
     const key = fPool.length > 0 ? fPool[seed % fPool.length] : 'rb_female_hijab';
     return { key, genderKey: 'female', isChild: false };
   }
 
-  // Adult & Elderly Men
+  // Adult & Elderly Men:
+  // - Jalabiya (with turban/taqiyah)
+  // - Shirt & trousers (casual model pool)
   if (outfit === 'jalabiya' || appearance.hasTurban || appearance.headwearStyle === 'turban') {
     if (glbRegistry.hasModel('rb_male_jalabiya')) {
       return { key: 'rb_male_jalabiya', genderKey: 'male', isChild: false };
     }
+  }
+  const mCasualPool = ['rb_male_casual', 'rb_male_young_1', 'rb_male_young_2'].filter((k) =>
+    glbRegistry.hasModel(k)
+  );
+  if (outfit === 'casual' && mCasualPool.length > 0) {
+    return { key: mCasualPool[seed % mCasualPool.length], genderKey: 'male', isChild: false };
   }
   if (age >= 52 && glbRegistry.hasModel('rb_male_elder')) {
     return {
@@ -633,7 +734,7 @@ export function pickRocketboxAvatarKey(appearance: HumanoidAppearance): {
       isChild: false,
     };
   }
-  const mPool = ['rb_male_jalabiya', 'rb_male_young_1', 'rb_male_young_2', 'rb_male_casual', 'rb_male_elder'].filter(
+  const mPool = [...mCasualPool, 'rb_male_jalabiya', 'rb_male_elder'].filter(
     (k) => glbRegistry.hasModel(k)
   );
   const key = mPool.length > 0 ? mPool[seed % mPool.length] : 'rb_male_jalabiya';
@@ -706,14 +807,17 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
   hitMesh.scale.y = pick.isChild ? 0.8 : 1.15;
   root.add(hitMesh);
 
-  // Body pivot carries cloned SkeletonUtils Rocketbox mesh
+  // Body pivot carries cloned SkeletonUtils Rocketbox mesh with authentic body height & build variation
   const bodyPivot = new THREE.Group();
   const cloned = SkeletonUtils.clone(template);
-  // Slight organic variation without breaking real-world child vs adult scale
-  const gentleScale = pick.isChild
-    ? 1.0
-    : THREE.MathUtils.clamp(0.95 + ((seed % 7) * 0.015), 0.94, 1.04);
-  bodyPivot.scale.setScalar(gentleScale);
+  const rawH = appearance.heightScale ?? (pick.isChild ? 0.78 : 0.95 + ((seed % 7) * 0.017));
+  const scaleY = pick.isChild
+    ? THREE.MathUtils.clamp(rawH / 0.78, 0.90, 1.08)
+    : THREE.MathUtils.clamp(rawH, 0.90, 1.11);
+  const rawBuild = appearance.buildScale ?? (0.94 + ((seed % 9) * 0.016));
+  const scaleXZ = scaleY * THREE.MathUtils.lerp(1.0, THREE.MathUtils.clamp(rawBuild, 0.88, 1.15), 0.72);
+  const gentleScale = scaleY;
+  bodyPivot.scale.set(scaleXZ, scaleY, scaleXZ);
   bodyPivot.add(cloned);
   root.add(bodyPivot);
 
@@ -721,8 +825,28 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
   const nameToObj = new Map<string, THREE.Object3D>();
   const morphMeshes: RocketboxState['morphMeshes'] = [];
   const skinPreset = pickSkinPresetForAppearance(appearance, seed);
-  const clothCfg = pickOutfitTintForAvatar(pick.key, appearance, seed);
-  const tintPatientCloth = !appearance.isStaff && !appearance.isPlayer;
+  const baseClothCfg = pickOutfitTintForAvatar(pick.key, appearance, seed);
+  const outfit = resolveOutfitStyle(appearance);
+  const playerIsAbaya = Boolean(
+    appearance.isPlayer &&
+      appearance.isFemale &&
+      (outfit === 'abaya' || outfit === 'abaya_open' || appearance.hasNiqab)
+  );
+  const playerHasColorOverride = Boolean(
+    appearance.isPlayer && appearance.scrubColorOverride && /^#[0-9a-fA-F]{6}$/.test(appearance.scrubColorOverride)
+  );
+  const clothCfg = playerHasColorOverride && !playerIsAbaya
+    ? {
+        color: new THREE.Color(appearance.scrubColorOverride!),
+        strength: appearance.medicalWear === 'lab_coat' ? 0.56 : 0.72,
+        isWhiteGarment: false,
+        clothMode: 'default' as const,
+      }
+    : baseClothCfg;
+  const tintPatientCloth =
+    (!appearance.isStaff && !appearance.isPlayer) ||
+    playerHasColorOverride ||
+    playerIsAbaya;
 
   cloned.traverse((obj) => {
     if (obj.name && !nameToObj.has(obj.name)) {
@@ -730,9 +854,18 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
     }
     if ((obj as THREE.Mesh).isMesh) {
       const m = obj as THREE.Mesh;
-      // On mobile skip dynamic shadow map passes on heavy SkinnedMeshes (contact shadow disc grounds them cleanly & keeps faces bright)
-      m.castShadow = !humanoidMobileMode;
-      m.receiveShadow = !humanoidMobileMode;
+      // Preserve crisp grounded character shadows on desktop & modern phones; skip only on truly low-memory phones
+      m.castShadow = !humanoidSkipShadows;
+      m.receiveShadow = !humanoidSkipShadows;
+
+      const meshNameLow = (m.name || '').toLowerCase();
+      if (
+        appearance.isPlayer &&
+        appearance.hasStethoscope === false &&
+        (meshNameLow.includes('stetoskop') || meshNameLow.includes('stethoscope'))
+      ) {
+        m.visible = false;
+      }
 
       // Clone material per actor (sharing textures/geometries) so every patient has unique skin & outfit tones
       const patchMat = (srcMat: THREE.Material): THREE.Material => {
@@ -741,7 +874,13 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
         }
         const mName = (srcMat.name || '').toLowerCase();
         // Keep transparent hair/eyelashes & medical stethoscopes untouched
-        if (mName.includes('opacity') || mName.includes('stetoskop') || mName.includes('stethoscope')) {
+        if (mName.includes('stetoskop') || mName.includes('stethoscope')) {
+          if (appearance.isPlayer && appearance.hasStethoscope === false) {
+            m.visible = false;
+          }
+          return srcMat;
+        }
+        if (mName.includes('opacity')) {
           return srcMat;
         }
         const clonedMat = (srcMat as THREE.MeshStandardMaterial).clone();
@@ -757,6 +896,7 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
           clothColor: clothCfg.color,
           clothStrength: clothCfg.strength,
           isWhiteGarment: clothCfg.isWhiteGarment,
+          clothMode: clothCfg.clothMode,
           tintCloth: tintPatientCloth,
         });
         // Subtle natural matte finish for skin/fabric under clinic lights
@@ -795,8 +935,210 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
     }
   }
 
+  // Subtle draped Sudanese Toub shoulder-wrap sash with gold border for elderly women wearing Toub
+  if (clothCfg.clothMode === 'sudanese_toub' && !pick.isChild) {
+    const spineBone = nameToObj.get('Bip01 Spine2') || nameToObj.get('Bip01 Spine1');
+    if (spineBone) {
+      const toubMat = trackMat(
+        mats,
+        new THREE.MeshStandardMaterial({
+          color: clothCfg.color.clone(),
+          roughness: 0.78,
+          metalness: 0.02,
+          side: THREE.DoubleSide,
+        })
+      );
+      const borderMat = trackMat(
+        mats,
+        new THREE.MeshStandardMaterial({
+          color: 0xe6c88a,
+          roughness: 0.56,
+          metalness: 0.22,
+          side: THREE.DoubleSide,
+        })
+      );
+      const sashGroup = new THREE.Group();
+      const drapeGeo = new THREE.TorusGeometry(0.185, 0.042, 6, 18, Math.PI * 1.48);
+      const drape = new THREE.Mesh(drapeGeo, toubMat);
+      drape.rotation.set(Math.PI * 0.5 + 0.34, 0.42, -0.35);
+      drape.scale.set(1.12, 0.85, 1.45);
+      drape.position.set(0.02, 0.02, 0.0);
+      const trimGeo = new THREE.TorusGeometry(0.188, 0.009, 5, 18, Math.PI * 1.42);
+      const trim = new THREE.Mesh(trimGeo, borderMat);
+      trim.rotation.copy(drape.rotation);
+      trim.scale.copy(drape.scale);
+      trim.position.set(0.02, -0.02, 0.008);
+      sashGroup.add(drape, trim);
+      sashGroup.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = !humanoidSkipShadows;
+          c.receiveShadow = !humanoidSkipShadows;
+        }
+      });
+      spineBone.add(sashGroup);
+    }
+  }
+
+  // Authentic draped modest Hijab wrap + full-coverage matte-black Niqab veil for Rocketbox avatars
+  if (
+    appearance.isFemale &&
+    (appearance.hasNiqab ||
+      (appearance.isPlayer && (outfit === 'abaya' || outfit === 'abaya_open' || appearance.hasHijab)))
+  ) {
+    const headBone = nameToObj.get('Bip01 Head');
+    if (headBone) {
+      cloned.updateMatrixWorld(true);
+      const headWorldPos = new THREE.Vector3();
+      const headWorldQuat = new THREE.Quaternion();
+      headBone.getWorldPosition(headWorldPos);
+      headBone.getWorldQuaternion(headWorldQuat);
+      const invHeadQ = headWorldQuat.clone().invert();
+
+      const veilColor =
+        appearance.hasNiqab || outfit === 'abaya'
+          ? 0x0f1116
+          : outfit === 'abaya_open'
+            ? 0xbba993
+            : 0xe2e8f0;
+      const veilMat = trackMat(
+        mats,
+        new THREE.MeshStandardMaterial({
+          color: veilColor,
+          roughness: 0.9,
+          metalness: 0.02,
+          side: THREE.DoubleSide,
+        })
+      );
+
+      const headwearGroup = new THREE.Group();
+
+      // Draped headscarf / tarha hood covering hair & wrapping softly around the neck
+      if (appearance.hasNiqab || outfit === 'abaya' || outfit === 'abaya_open') {
+        const capGeo = new THREE.SphereGeometry(0.118, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.68);
+        const cap = new THREE.Mesh(capGeo, veilMat);
+        cap.position.set(0, 0.015, -0.014);
+        cap.scale.set(1.04, 1.06, 1.12);
+        headwearGroup.add(cap);
+
+        const drapeBackGeo = new THREE.CylinderGeometry(0.118, 0.148, 0.24, 14, 1, true, Math.PI * 0.28, Math.PI * 1.44);
+        const drapeBack = new THREE.Mesh(drapeBackGeo, veilMat);
+        drapeBack.position.set(0, -0.09, -0.018);
+        headwearGroup.add(drapeBack);
+      }
+
+      // Layered matte-black Niqab face veil (nose-to-chest drape + upper forehead eyeband)
+      if (appearance.hasNiqab) {
+        const browBandGeo = new THREE.CylinderGeometry(0.111, 0.113, 0.044, 16, 1, true, -Math.PI * 0.44, Math.PI * 0.88);
+        const browBand = new THREE.Mesh(browBandGeo, veilMat);
+        browBand.position.set(0, 0.056, 0.004);
+        headwearGroup.add(browBand);
+
+        const faceVeilGeo = new THREE.CylinderGeometry(0.104, 0.128, 0.175, 18, 1, true, -Math.PI * 0.48, Math.PI * 0.96);
+        const faceVeil = new THREE.Mesh(faceVeilGeo, veilMat);
+        faceVeil.position.set(0, -0.072, 0.014);
+        faceVeil.scale.set(0.98, 1.0, 1.02);
+        headwearGroup.add(faceVeil);
+      }
+
+      if (headwearGroup.children.length > 0) {
+        const anchorWorldPos = headWorldPos.clone().add(new THREE.Vector3(0, 0.088, 0.0));
+        headwearGroup.position.copy(headBone.worldToLocal(anchorWorldPos));
+        headwearGroup.quaternion.copy(invHeadQ);
+        headwearGroup.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            c.castShadow = !humanoidSkipShadows;
+            c.receiveShadow = !humanoidSkipShadows;
+          }
+        });
+        headBone.add(headwearGroup);
+      }
+    }
+  }
+
+  // Optional eyewear mounted cleanly onto Rocketbox head bone in model-forward (+Z) space
+  if (appearance.eyewearStyle && appearance.eyewearStyle !== 'none' && appearance.isPlayer) {
+    const headBone = nameToObj.get('Bip01 Head');
+    if (headBone) {
+      cloned.updateMatrixWorld(true);
+      const frameColor = appearance.eyewearColor || '#1e293b';
+      const isSunglasses = appearance.eyewearStyle === 'sunglasses';
+      const frameMat = trackMat(
+        mats,
+        new THREE.MeshStandardMaterial({
+          color: frameColor,
+          roughness: 0.28,
+          metalness: 0.62,
+        })
+      );
+      const lensMat = trackMat(
+        mats,
+        new THREE.MeshStandardMaterial({
+          color: isSunglasses ? 0x0f172a : 0xdbeafe,
+          roughness: isSunglasses ? 0.14 : 0.08,
+          metalness: isSunglasses ? 0.35 : 0.08,
+          transparent: true,
+          opacity: isSunglasses ? 0.86 : 0.22,
+        })
+      );
+      const glassesGroup = new THREE.Group();
+      const rimGeo =
+        appearance.eyewearStyle === 'round'
+          ? new THREE.TorusGeometry(0.021, 0.0032, 6, 16)
+          : new THREE.BoxGeometry(0.044, 0.028, 0.006);
+      const lensGeo =
+        appearance.eyewearStyle === 'round'
+          ? new THREE.CircleGeometry(0.0195, 14)
+          : new THREE.PlaneGeometry(0.036, 0.021);
+      const bridgeGeo = new THREE.BoxGeometry(0.018, 0.0045, 0.005);
+      const templeGeo = new THREE.BoxGeometry(0.0038, 0.0045, 0.095);
+
+      const leftRim = new THREE.Mesh(rimGeo, frameMat);
+      leftRim.position.set(0.029, 0, 0);
+      const rightRim = new THREE.Mesh(rimGeo, frameMat);
+      rightRim.position.set(-0.029, 0, 0);
+      const leftLens = new THREE.Mesh(lensGeo, lensMat);
+      leftLens.position.set(0.029, 0, 0.0035);
+      const rightLens = new THREE.Mesh(lensGeo, lensMat);
+      rightLens.position.set(-0.029, 0, 0.0035);
+      const bridge = new THREE.Mesh(bridgeGeo, frameMat);
+      bridge.position.set(0, appearance.eyewearStyle === 'half_rim' ? 0.011 : 0.003, 0.002);
+      const leftTemple = new THREE.Mesh(templeGeo, frameMat);
+      leftTemple.position.set(0.051, 0.004, -0.046);
+      const rightTemple = new THREE.Mesh(templeGeo, frameMat);
+      rightTemple.position.set(-0.051, 0.004, -0.046);
+      glassesGroup.add(leftRim, rightRim, leftLens, rightLens, bridge, leftTemple, rightTemple);
+
+      // Compute head-local placement so lenses always sit straight across the eyes facing cloned +Z
+      const headWorldPos = new THREE.Vector3();
+      const headWorldQuat = new THREE.Quaternion();
+      headBone.getWorldPosition(headWorldPos);
+      headBone.getWorldQuaternion(headWorldQuat);
+      const invHeadQ = headWorldQuat.clone().invert();
+      const eyeWorldPos = headWorldPos.clone().add(
+        new THREE.Vector3(0, pick.genderKey === 'female' ? 0.072 : 0.082, pick.genderKey === 'female' ? 0.098 : 0.106)
+      );
+      glassesGroup.position.copy(headBone.worldToLocal(eyeWorldPos));
+      glassesGroup.quaternion.copy(invHeadQ);
+      headBone.add(glassesGroup);
+    }
+  }
+
   const pelvisObj = nameToObj.get('Bip01 Pelvis');
   const pelvisY = pelvisObj ? Math.max(0.45, pelvisObj.position.y) : RB_REF_PELVIS_Y[pick.genderKey];
+
+  // Measure real bind-pose shoe sole thickness beneath ankle joint so feet never sink into tiles
+  cloned.updateMatrixWorld(true);
+  const bindBox = new THREE.Box3().setFromObject(cloned);
+  const footLObj = nameToObj.get('Bip01 L Foot');
+  const footRObj = nameToObj.get('Bip01 R Foot');
+  const fLY = footLObj ? footLObj.getWorldPosition(_tmpVec).y : bindBox.min.y + 0.08 * scaleY;
+  const fRY = footRObj ? footRObj.getWorldPosition(_tmpVec).y : fLY;
+  const ankleMinY = Math.min(fLY, fRY);
+  const soleOffset = Number.isFinite(bindBox.min.y)
+    ? THREE.MathUtils.clamp((ankleMinY - bindBox.min.y) / Math.max(0.5, scaleY), 0.055, 0.135)
+    : pick.isChild
+      ? 0.068
+      : 0.088;
 
   const clipsMap = getNormalizedRocketboxClips(pick.genderKey, pelvisY);
   const mixer = new THREE.AnimationMixer(cloned);
@@ -845,6 +1187,10 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
       idleModeName: defaultClip || 'idle_breathe',
       mixerAccumDt: 0,
       morphSkipTick: seed % 4,
+      scaleY,
+      scaleXZ,
+      soleOffset,
+      footLiftSmooth: 0,
     },
   };
 }
@@ -961,22 +1307,34 @@ function animateRocketboxHumanoid(
   const isBedEdgeSit = sit > 0.35 && seatHeight >= 0.46 && !activeBike;
   const sideLieAmt = Math.min(1, rightSideBlend + leftSideBlend);
 
-  // Grounded Rocketbox seated Y (reference sit_chair_idle butt cushion is ~0.45m)
-  const chairSitY = THREE.MathUtils.clamp(seatHeight - 0.445, -0.09, 0.12);
-  // Grounded lying Y so back/stomach/side rests flush on mattress instead of floating above it
-  const lieFlushY = lyingHeight - (rb.isChild ? 0.025 : 0.015) + sideLieAmt * 0.02;
-  const lieZ = (bedBodyZOffset ?? 0.66 * (rig.heightScale ?? 1)) + (rb.isChild ? 0.04 : 0.08);
+  // Exact floor-compensated seated/lying Y (never plunges feet beneath the floor tiles!)
+  // Waiting chairs (seatHeight ≈ 0.375) sit squarely on the cushion while keeping soles on the tile.
+  const chairSitY = THREE.MathUtils.clamp(seatHeight - 0.445, -0.045, 0.055);
+  const bodyDepthPad = (rb.scaleXZ - 1.0) * 0.088;
+  const rollLiftArc = Math.sin(Math.min(Math.PI, Math.abs(bodyRoll))) * 0.068;
+  const lieFlushY =
+    lyingHeight -
+    0.062 -
+    (rb.isChild ? 0.022 : 0.012) +
+    sideLieAmt * 0.026 +
+    bodyDepthPad +
+    rollLiftArc;
+  const lieZ =
+    (bedBodyZOffset ?? 0.65 * (rig.heightScale ?? 1)) +
+    (rb.isChild ? 0.035 : 0.072);
+  const vehDuck = Math.max(0, Math.min(1, opts.vehicleDuck ?? 0));
 
   if (lie > 0.02) {
     // Smoothly recline from sitting on the bed edge into supine / prone / side-lying
     const targetClip = lie > 0.32 ? 'idle_breathe' : 'sit_chair_idle';
     const clipName = rb.actions.has(targetClip) ? targetClip : 'idle_breathe';
-    switchRocketboxClip(rb, clipName, lie > 0.32 ? 0.72 + stimAmp * 0.32 : 0.9, 0.38);
+    switchRocketboxClip(rb, clipName, lie > 0.32 ? 0.72 + stimAmp * 0.32 : 0.9, 0.42);
 
     const swayX = Math.sin(t * 22) * st.spike * 0.007 * lieSmooth;
     const breathY = Math.sin(t * 1.9 + phaseOff) * 0.004 * lieSmooth;
+    const rollShiftX = Math.sin(bodyRoll) * 0.028 * lieSmooth;
     rig.bodyPivot.position.set(
-      swayX,
+      swayX + rollShiftX,
       THREE.MathUtils.lerp(chairSitY, lieFlushY, lieSmooth) + breathY,
       THREE.MathUtils.lerp(0, lieZ, lieSmooth)
     );
@@ -998,15 +1356,17 @@ function animateRocketboxHumanoid(
     } else if (!rb.actions.has('sit_chair_idle')) {
       sitClip = 'idle_breathe';
     }
-    switchRocketboxClip(rb, sitClip, activeBike ? 1.15 : isBedEdgeSit ? 0.88 : 0.96, 0.3);
+    switchRocketboxClip(rb, sitClip, activeBike ? 1.15 : isBedEdgeSit ? 0.88 : 0.94, 0.32);
     const bikeLean = activeBike ? 0.14 : isBedEdgeSit ? 0.03 : 0;
-    rig.bodyPivot.rotation.set(bikeLean, 0, 0);
-    rig.bodyPivot.position.set(0, chairSitY, 0);
+    const seatedShiftPitch = !activeBike && !isBedEdgeSit ? Math.sin(t * 0.55 + phaseOff) * 0.022 : 0;
+    const seatedShiftRoll = !activeBike && !isBedEdgeSit ? Math.sin(t * 0.37 + phaseOff * 1.7) * 0.024 : 0;
+    rig.bodyPivot.rotation.set(bikeLean + seatedShiftPitch, 0, seatedShiftRoll);
+    rig.bodyPivot.position.set(0, chairSitY + rb.footLiftSmooth, 0);
   } else {
     const movingNow = wb > 0.12 || activeGait || activeParallelBars;
     if (movingNow) {
       const preferStroll =
-        wb < 0.62 || age >= 55 || vasPain >= 7 || hasMobilityAid;
+        wb < 0.62 || age >= 55 || vasPain >= 7 || hasMobilityAid || vehDuck > 0.15;
       const clipName = preferStroll && rb.actions.has('stroll') ? 'stroll' : 'walk';
       const speedMul = activeGait
         ? 0.85
@@ -1021,11 +1381,11 @@ function animateRocketboxHumanoid(
     } else if (isSpeaking && isFppSession && rb.actions.has('talk')) {
       switchRocketboxClip(rb, 'talk', 1.0, 0.26);
     } else {
-      // Natural idle cycling so waiting patients look around, breathe, and occasionally yawn
+      // Natural idle cycling so waiting patients look around, breathe, shift weight, and occasionally yawn
       rb.idleModeTimer -= dt;
       if (rb.idleModeTimer <= 0) {
         const roll = seedHash(actorSeed + Math.floor(t * 7));
-        if (roll % 5 === 0 && rb.actions.has('idle_look_around')) {
+        if (roll % 4 === 0 && rb.actions.has('idle_look_around')) {
           rb.idleModeName = 'idle_look_around';
           rb.idleModeTimer = 3.8 + (roll % 3);
         } else if (roll % 11 === 0 && !isFppSession && rb.actions.has('yawn')) {
@@ -1033,27 +1393,76 @@ function animateRocketboxHumanoid(
           rb.idleModeTimer = 3.2;
         } else if (roll % 2 === 0 && rb.actions.has('idle')) {
           rb.idleModeName = 'idle';
-          rb.idleModeTimer = 4.5 + (roll % 5);
+          rb.idleModeTimer = 4.2 + (roll % 5);
         } else {
           rb.idleModeName = 'idle_breathe';
-          rb.idleModeTimer = 5.0 + (roll % 4);
+          rb.idleModeTimer = 4.8 + (roll % 4);
         }
       }
       const idleClip = rb.actions.has(rb.idleModeName) ? rb.idleModeName : 'idle_breathe';
-      switchRocketboxClip(rb, idleClip, 0.92, 0.34);
+      switchRocketboxClip(rb, idleClip, 0.92, 0.36);
     }
-    rig.bodyPivot.rotation.set(0, 0, -turnLean * 0.36);
-    rig.bodyPivot.position.set(0, 0, 0);
+    const stairAmt = Math.min(1, Math.abs(opts.stairClimb ?? 0));
+    const stairDir = opts.stairClimb ?? 0;
+    const stairBob =
+      movingNow && stairAmt > 0.08
+        ? Math.abs(Math.sin(opts.walkPhase ?? t * 4.2)) * 0.026 * stairAmt
+        : 0;
+    const idleWeightShift = !movingNow ? Math.sin(t * 0.62 + phaseOff) * 0.016 : 0;
+    const stairPitch = movingNow && stairAmt > 0.08 ? stairDir * 0.085 : 0;
+    const duckPitch = vehDuck * 0.36;
+    const duckDrop = vehDuck * -0.14 * rb.scaleY;
+    rig.bodyPivot.rotation.set(stairPitch + duckPitch, 0, -turnLean * 0.36 + idleWeightShift * 1.1);
+    rig.bodyPivot.position.set(idleWeightShift, stairBob + duckDrop + rb.footLiftSmooth, 0);
   }
 
   // Throttle idle/seated background character skeletal updates on mobile (~18 Hz) while keeping walking/FPP at full rate
   const isHighPriorityActor =
-    isFppSession || isSelected || wb > 0.12 || activeGait || activeParallelBars || activeBike || handshakeBlend > 0.05 || stimAmp > 0.08;
+    isFppSession || isSelected || wb > 0.12 || activeGait || activeParallelBars || activeBike || handshakeBlend > 0.05 || stimAmp > 0.08 || vehDuck > 0.05;
   rb.mixerAccumDt += dt;
   const minMixerInterval = humanoidMobileMode && !isHighPriorityActor ? 0.055 : 0;
   if (rb.mixerAccumDt >= minMixerInterval) {
     rb.mixer.update(Math.min(0.12, rb.mixerAccumDt));
     rb.mixerAccumDt = 0;
+
+    // Bulletproof real-time anti-sink sole guard: guarantees feet ALWAYS rest ON or ABOVE the floor tile!
+    if (lie <= 0.04 && vehDuck < 0.08) {
+      const fLBone = rig.bones?.FootL?.bone;
+      const fRBone = rig.bones?.FootR?.bone;
+      if (fLBone && fRBone) {
+        rig.root.updateMatrixWorld(false);
+        fLBone.updateWorldMatrix(true, false);
+        fRBone.updateWorldMatrix(true, false);
+        const fLWorldY = fLBone.matrixWorld.elements[13];
+        const fRWorldY = fRBone.matrixWorld.elements[13];
+        const minAnkleLocalY = Math.min(fLWorldY, fRWorldY) - rig.root.position.y;
+        const soleClearance = minAnkleLocalY - rb.soleOffset * rb.scaleY;
+        const currentShift = rb.footLiftSmooth;
+        const rawSoleUnshifted = soleClearance - currentShift;
+        let targetLift = 0;
+        if (rawSoleUnshifted < 0.008) {
+          targetLift = Math.min(0.22, 0.008 - rawSoleUnshifted);
+        } else if (sit < 0.25 && wb < 0.12 && rawSoleUnshifted > 0.032) {
+          targetLift = -Math.min(0.05, rawSoleUnshifted - 0.012);
+        }
+        rb.footLiftSmooth = THREE.MathUtils.damp(
+          rb.footLiftSmooth,
+          targetLift,
+          targetLift > rb.footLiftSmooth ? 22.0 : 12.0,
+          dt
+        );
+        if (sit > 0.35) {
+          rig.bodyPivot.position.y = chairSitY + rb.footLiftSmooth;
+        } else {
+          rig.bodyPivot.position.y =
+            (wb > 0.12 && Math.abs(opts.stairClimb ?? 0) > 0.08
+              ? Math.abs(Math.sin(opts.walkPhase ?? t * 4.2)) * 0.026 * Math.min(1, Math.abs(opts.stairClimb ?? 0))
+              : 0) + rb.footLiftSmooth;
+        }
+      }
+    } else if (vehDuck >= 0.08 || lie > 0.04) {
+      rb.footLiftSmooth = THREE.MathUtils.damp(rb.footLiftSmooth, 0, 12.0, dt);
+    }
   }
 
   // Layer ARKit facial blendshapes (skip heavy per-vertex morph math for distant/background actors on mobile)
@@ -1138,6 +1547,19 @@ function animateRocketboxHumanoid(
         }
         headRef.quaternion.copy(_parentWorldQ.invert()).multiply(_headWorldQ);
       }
+    } else if (lie < 0.15 && !isFppSession && !isDrinking) {
+      // Spontaneous subtle head look-around so waiting/seated/standing patients feel naturally aware
+      const lookYaw =
+        Math.sin(t * 0.42 + phaseOff) * 0.24 + Math.sin(t * 0.17 + phaseOff * 2.1) * 0.14;
+      const lookPitch = Math.sin(t * 0.29 + phaseOff * 1.4) * 0.07;
+      headRef.parent.getWorldQuaternion(_parentWorldQ);
+      headRef.getWorldQuaternion(_headWorldQ);
+      _deltaQ.setFromAxisAngle(_worldUp, lookYaw);
+      _headWorldQ.premultiply(_deltaQ);
+      _localRight.set(Math.cos(facingRad), 0, -Math.sin(facingRad)).normalize();
+      _deltaQ.setFromAxisAngle(_localRight, lookPitch);
+      _headWorldQ.premultiply(_deltaQ);
+      headRef.quaternion.copy(_parentWorldQ.invert()).multiply(_headWorldQ);
     }
   }
 }
@@ -1773,6 +2195,7 @@ export function animateHumanoid3D(
     sitBlend?: number;
     lieBlend?: number;
     doorPush?: number;
+    vehicleDuck?: number;
     seatHeight?: number;
     lyingHeight?: number;
     bedBodyZOffset?: number;
@@ -1977,9 +2400,9 @@ export function animateHumanoid3D(
   const robeLower = rig.bodyPivot.userData.robeLower as THREE.Mesh | undefined;
 
   if (lie > 0.45) {
-    // Lying pose on treatment bed / mat / tilt table
+    // Lying pose on treatment bed / mat / tilt table (compensated for true floorY = 0.345)
     const lieZ = bedBodyZOffset ?? 0.67 * hScale;
-    rig.bodyPivot.position.set(0, lyingHeight, lieZ);
+    rig.bodyPivot.position.set(0, lyingHeight - 0.065, lieZ);
     rig.bodyPivot.rotation.set(tiltPitch, bodyRoll, 0);
     hips.position.set(0, 0.67, 0);
     hips.rotation.set(0, 0, 0);
@@ -2000,10 +2423,11 @@ export function animateHumanoid3D(
   }
 
   // Upright or seated body pivot
-  rig.bodyPivot.rotation.set(0, 0, -turnLean * 0.45);
+  const vehDuckFallback = Math.max(0, Math.min(1, opts.vehicleDuck ?? 0));
+  rig.bodyPivot.rotation.set(vehDuckFallback * 0.34, 0, -turnLean * 0.45);
   const standBob = wb > 0.05 && sit < 0.2 ? Math.abs(Math.sin(walkPhase)) * 0.028 * wb : 0;
-  const seatDrop = (seatHeight - 0.36) * sit;
-  rig.bodyPivot.position.set(0, standBob + seatDrop, 0);
+  const seatDrop = Math.max(-0.035, (seatHeight - 0.425) * sit);
+  rig.bodyPivot.position.set(0, standBob + seatDrop - vehDuckFallback * 0.12 * hScale, 0);
 
   if (sit > 0.45) {
     // Seated posture (waiting bench, reception desk, wheelchair, exercise bike)

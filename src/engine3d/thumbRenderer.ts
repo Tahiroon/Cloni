@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { PLAYER_DEFAULT_SKIN, resolvePlayerOutfitMeta } from '../data/catalog';
-import { PlayerGender, PlayerOutfitId, SpriteKind } from '../types/clinic';
+import { EyewearStyle, PlayerGender, PlayerOutfitId, SpriteKind } from '../types/clinic';
 import { glbRegistry, startPreloadGlbs } from './glbRegistry';
 import { animateHumanoid3D, createHumanoid3D, disposeHumanoid3D } from './humanoid3d';
 import { createCatalogMesh3D, disposeObject3D } from './models3d';
@@ -14,7 +14,15 @@ export interface CatalogThumbSpec {
   depth: number;
 }
 
-interface PlayerThumbSpec {
+export interface PlayerThumbCustomOpts {
+  skinTone?: string;
+  scrubColorOverride?: string;
+  eyewearStyle?: EyewearStyle;
+  eyewearColor?: string;
+  showStethoscope?: boolean;
+}
+
+interface PlayerThumbSpec extends PlayerThumbCustomOpts {
   gender: PlayerGender;
   outfitId: PlayerOutfitId;
   hasTarha: boolean;
@@ -29,7 +37,7 @@ interface PersistedThumbRecord {
 const THUMB_DB_NAME = 'therason_thumb_cache_v1';
 const THUMB_DB_VERSION = 1;
 const THUMB_STORE = 'thumbs';
-const THUMB_SCHEMA_VERSION = 2;
+const THUMB_SCHEMA_VERSION = 3;
 
 const thumbCache = new Map<string, string>();
 const glbRenderedKeys = new Set<string>();
@@ -475,11 +483,22 @@ export function useCatalogThumb(
 function getPlayerOutfitThumbKey(
   gender: PlayerGender,
   outfitId: PlayerOutfitId,
-  hasTarha: boolean
+  hasTarha: boolean,
+  opts?: PlayerThumbCustomOpts
 ): string {
   const outfit = resolvePlayerOutfitMeta(outfitId);
   const effectiveTarha = gender === 'female' ? (outfit.forceTarha ? true : hasTarha) : false;
-  return `pchar_${gender}_${outfit.id}_${effectiveTarha ? 1 : 0}`;
+  const skin = opts?.skinTone || PLAYER_DEFAULT_SKIN;
+  const scrub = opts?.scrubColorOverride || '';
+  const eye = opts?.eyewearStyle || 'none';
+  const eyeCol = opts?.eyewearColor || '#1e293b';
+  const steth = opts?.showStethoscope === false ? 0 : 1;
+  const isDefault =
+    skin === PLAYER_DEFAULT_SKIN && !scrub && eye === 'none' && steth === 1;
+  if (isDefault) {
+    return `pchar_${gender}_${outfit.id}_${effectiveTarha ? 1 : 0}`;
+  }
+  return `pchar_${gender}_${outfit.id}_${effectiveTarha ? 1 : 0}_${skin.slice(1)}_${scrub ? scrub.slice(1) : 'def'}_${eye}_${eyeCol.slice(1)}_${steth}`;
 }
 
 function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
@@ -487,7 +506,7 @@ function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
 
   const deduped = new Map<string, PlayerThumbSpec>();
   for (const s of specs) {
-    const key = getPlayerOutfitThumbKey(s.gender, s.outfitId, s.hasTarha);
+    const key = getPlayerOutfitThumbKey(s.gender, s.outfitId, s.hasTarha, s);
     if (!thumbCache.has(key)) {
       deduped.set(key, s);
     }
@@ -535,23 +554,29 @@ function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
   const persisted: Array<{ key: string; url: string; glb: boolean }> = [];
 
   for (const spec of missing) {
-    const key = getPlayerOutfitThumbKey(spec.gender, spec.outfitId, spec.hasTarha);
+    const key = getPlayerOutfitThumbKey(spec.gender, spec.outfitId, spec.hasTarha, spec);
     const outfit = resolvePlayerOutfitMeta(spec.outfitId);
     const isFemale = spec.gender === 'female';
     const effectiveTarha = isFemale ? (outfit.forceTarha ? true : spec.hasTarha) : false;
     const hasNiqab = Boolean(isFemale && outfit.hasNiqab);
+    const effectiveSteth =
+      spec.showStethoscope === false ? false : outfit.hasStethoscope;
+    const effScrub = spec.scrubColorOverride || '';
 
     const rig = createHumanoid3D({
-      skinTone: PLAYER_DEFAULT_SKIN,
+      skinTone: spec.skinTone || PLAYER_DEFAULT_SKIN,
       hairColor: '#18100c',
-      shirtColor: outfit.shirtColor,
+      shirtColor: effScrub || outfit.shirtColor,
       pantsColor: outfit.pantsColor,
       hasHijab: effectiveTarha,
       hasNiqab,
       isFemale,
       outfitStyle: outfit.outfitStyle,
       medicalWear: outfit.medicalWear,
-      hasStethoscope: outfit.hasStethoscope,
+      scrubColorOverride: effScrub || undefined,
+      hasStethoscope: effectiveSteth,
+      eyewearStyle: spec.eyewearStyle || 'none',
+      eyewearColor: spec.eyewearColor || '#1e293b',
       shirtStyle: outfit.medicalWear === 'none' && !isFemale ? 'shirt' : undefined,
       isStaff: false,
       isPlayer: true,
@@ -575,6 +600,33 @@ function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
     scene.add(rig.root);
     rig.root.updateMatrixWorld(true);
 
+    // Dynamically frame the actual full character bounds (head-to-toe with clean margin) so nothing is cropped!
+    const box = new THREE.Box3().setFromObject(rig.root);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    if (box.isEmpty()) {
+      size.set(0.6, 1.72, 0.4);
+      center.set(0, 0.86, 0);
+    } else {
+      box.getSize(size);
+      box.getCenter(center);
+    }
+    const fovRad = THREE.MathUtils.degToRad(26);
+    const fitH = Math.max(1.5, size.y * 1.18);
+    const fitW = Math.max(0.7, size.x * 1.25);
+    const distY = fitH / (2 * Math.tan(fovRad / 2));
+    const aspect = width / height;
+    const distX = fitW / (2 * Math.tan(fovRad / 2) * aspect);
+    const dist = Math.max(distY, distX, 2.8);
+
+    camera.fov = 26;
+    camera.near = 0.1;
+    camera.far = 25;
+    camera.aspect = aspect;
+    camera.position.set(center.x + 0.34, center.y + 0.08, center.z + dist);
+    camera.lookAt(center.x, center.y + 0.02, center.z);
+    camera.updateProjectionMatrix();
+
     renderer.clear();
     renderer.render(scene, camera);
     try {
@@ -597,7 +649,7 @@ function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
 }
 
 function schedulePlayerThumbRender(spec: PlayerThumbSpec) {
-  const key = getPlayerOutfitThumbKey(spec.gender, spec.outfitId, spec.hasTarha);
+  const key = getPlayerOutfitThumbKey(spec.gender, spec.outfitId, spec.hasTarha, spec);
   if (thumbCache.has(key)) return;
   pendingPlayerQueue.set(key, spec);
   if (flushPlayerScheduled) return;
@@ -614,9 +666,21 @@ function schedulePlayerThumbRender(spec: PlayerThumbSpec) {
 export function usePlayerOutfitThumb(
   gender: PlayerGender,
   outfitId: PlayerOutfitId,
-  hasTarha: boolean
+  hasTarha: boolean,
+  customOpts?: PlayerThumbCustomOpts
 ): string | null {
-  const key = getPlayerOutfitThumbKey(gender, outfitId, hasTarha);
+  const skinTone = customOpts?.skinTone;
+  const scrubColorOverride = customOpts?.scrubColorOverride;
+  const eyewearStyle = customOpts?.eyewearStyle;
+  const eyewearColor = customOpts?.eyewearColor;
+  const showStethoscope = customOpts?.showStethoscope;
+  const key = getPlayerOutfitThumbKey(gender, outfitId, hasTarha, {
+    skinTone,
+    scrubColorOverride,
+    eyewearStyle,
+    eyewearColor,
+    showStethoscope,
+  });
   const [url, setUrl] = useState<string | null>(() => thumbCache.get(key) || null);
 
   useEffect(() => {
@@ -634,7 +698,16 @@ export function usePlayerOutfitThumb(
       update();
       unsubGlb = glbRegistry.onReady(() => {
         if (!thumbCache.has(key)) {
-          schedulePlayerThumbRender({ gender, outfitId, hasTarha });
+          schedulePlayerThumbRender({
+            gender,
+            outfitId,
+            hasTarha,
+            skinTone,
+            scrubColorOverride,
+            eyewearStyle,
+            eyewearColor,
+            showStethoscope,
+          });
         }
       });
     });
@@ -645,7 +718,7 @@ export function usePlayerOutfitThumb(
       subscribers.delete(update);
       unsubGlb();
     };
-  }, [key, gender, outfitId, hasTarha]);
+  }, [key, gender, outfitId, hasTarha, skinTone, scrubColorOverride, eyewearStyle, eyewearColor, showStethoscope]);
 
   return url;
 }

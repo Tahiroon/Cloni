@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SOLAR_ZONE } from '../engine/isometricMath';
-import { TextureBundle } from './textures3d';
+import { applyCrispSignageShader, TextureBundle } from './textures3d';
 
 export interface SudaneseExteriorOptions {
   root: THREE.Group;
@@ -22,8 +22,31 @@ export interface SudaneseExteriorOptions {
   anisotropy?: number;
 }
 
+export interface PatientTransportRequest {
+  id: string;
+  kind: 'car' | 'raksha';
+  purpose: 'dropoff' | 'pickup';
+  colorIdx?: number;
+}
+
+export interface PatientTransportStatus {
+  phase: 'approaching' | 'stopped' | 'departing' | 'done';
+  kind: 'car' | 'raksha';
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  doorX: number;
+  doorZ: number;
+  curbX: number;
+  curbZ: number;
+}
+
 export interface SudaneseExteriorHandle {
   updateExterior: (timeSec: number, nightBlend: number) => void;
+  dispatchPatientTransport: (req: PatientTransportRequest) => void;
+  getPatientTransportState: (id: string) => PatientTransportStatus | null;
+  notifyPassengerTransferred: (id: string) => void;
   gateLeftPivot: THREE.Group;
   gateRightPivot: THREE.Group;
   dispose: () => void;
@@ -4279,9 +4302,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
 
   // Larger, taller double-sided VERTICAL clinic street signboard resting on TWO SHORT steel poles
   // that stop cleanly at the bottom edge of the frame (never extending behind or above the sign!).
-  const pylonW = 2.48;
-  const pylonH = 3.72; // exact 2:3 vertical aspect matching 1024x1536 portrait canvas
-  const pylonCenterY = 4.08; // bottom at y=2.22, top at y=5.94 (high above cars, vans & walls)
+  const pylonW = 3.04;
+  const pylonH = 4.56; // exact 2:3 vertical aspect matching high-res portrait canvas
+  const pylonCenterY = 4.56; // bottom at y=2.28, top at y=6.84 (prominent & readable from afar)
   const boardBottomY = pylonCenterY - pylonH / 2;
   const pylonGroup = new THREE.Group();
   pylonGroup.position.set(28.05, 0.0, 22.72);
@@ -4291,20 +4314,23 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const signPoleMat = trackMat(makeMat({ color: 0x2a313b, roughness: 0.6, metalness: 0.58 }));
   const signFrameMat = trackMat(makeMat({ color: 0x353c46, roughness: 0.66, metalness: 0.52 }));
   const signBackMat = trackMat(makeMat({ color: 0xcbd1d8, roughness: 0.78, metalness: 0.25 }));
-  const pylonFaceMat = trackMat(
-    makeMat({
-      map: textures.therasonMonument,
-      emissiveMap: textures.therasonMonument,
-      emissive: 0xffe8c2,
-      emissiveIntensity: 0.0,
-      roughness: 0.9,
-      metalness: 0.01,
-      envMapIntensity: 0.14,
-    })
+  const pylonFaceMat = applyCrispSignageShader(
+    trackMat(
+      makeMat({
+        map: textures.therasonMonument,
+        emissiveMap: textures.therasonMonument,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.34,
+        roughness: 0.94,
+        metalness: 0.0,
+        envMapIntensity: 0.05,
+      })
+    ),
+    -0.52
   );
 
   // Two grounded weathered concrete footings + short steel poles ending right at the bottom sign frame
-  const poleOffsetX = 0.88;
+  const poleOffsetX = 1.06;
   const signPoleH = Math.max(1.2, boardBottomY - 0.08);
   const poleG = trackGeom(new THREE.CylinderGeometry(0.068, 0.078, signPoleH, 12));
   const footG = trackGeom(new THREE.BoxGeometry(0.42, 0.22, 0.42));
@@ -9154,12 +9180,256 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const SIGN_Z = 22.72;
   const SIGN_KEEP_OUT_R = 0.98;
 
+  // =========================================================================
+  // PATIENT DROP-OFF & PICKUP TRANSPORT FLEET (Car & Raksha at Clinic Gate)
+  // =========================================================================
+  const ptRaksha = buildRaksha(30.15, -28, 0, 0, 5);
+  ptRaksha.group.visible = false;
+  ptRaksha.setPassengers(0);
+  root.add(ptRaksha.group);
+
+  const ptCarMats = [carWhiteMat, carSilverMat, carTaxiYellowMat, carNavyMat, carMaroonMat, carBeigeMat];
+  const ptCars = ptCarMats.map((mat, ci) => {
+    const built = buildSedan(30.42, -28, 0, mat, ci % 3 === 0 ? plateCarMat : ci % 3 === 1 ? plateCarMat2 : plateCarMat3);
+    built.group.visible = false;
+    root.add(built.group);
+    return built;
+  });
+
+  type ActiveTransportState = {
+    req: PatientTransportRequest;
+    phase: 'approaching' | 'stopped' | 'departing' | 'done';
+    x: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    steer: number;
+    waitAfterTransfer: number;
+    transferred: boolean;
+    carIdx: number;
+    stopX: number;
+    stopZ: number;
+    cruiseX: number;
+    halfL: number;
+    halfW: number;
+    wheelR: number;
+    pitch: number;
+  };
+
+  const transportQueue: PatientTransportRequest[] = [];
+  const transportStatusMap = new Map<string, PatientTransportStatus>();
+  let activeTransport: ActiveTransportState | null = null;
+
+  const PT_CURB_X = 27.98;
+  const PT_CURB_Z = 14.95;
+
+  const getCurbRoadY = (wx: number): number => {
+    if (wx <= 28.98) return 0.065;
+    if (wx >= 29.24) return 0.012;
+    const t = (wx - 28.98) / 0.26;
+    return 0.065 + t * (0.012 - 0.065);
+  };
+
+  const hideAllPtVehicles = () => {
+    ptRaksha.group.visible = false;
+    for (let k = 0; k < ptCars.length; k++) ptCars[k].group.visible = false;
+  };
+
+  const syncActiveTransportStatus = (tr: ActiveTransportState) => {
+    const doorOffX = tr.req.kind === 'raksha' ? 0.56 : 0.86;
+    const doorOffZ = tr.req.kind === 'raksha' ? -0.10 : -0.08;
+    const curbX = tr.req.kind === 'raksha' ? 27.86 : 28.18;
+    transportStatusMap.set(tr.req.id, {
+      phase: tr.phase,
+      kind: tr.req.kind,
+      x: tr.x,
+      y: getCurbRoadY(tr.x) + 0.008,
+      z: tr.z,
+      yaw: tr.yaw,
+      doorX: tr.x - doorOffX,
+      doorZ: tr.z + doorOffZ,
+      curbX,
+      curbZ: PT_CURB_Z,
+    });
+  };
+
+  const startNextTransport = () => {
+    if (activeTransport || transportQueue.length === 0) return;
+    const req = transportQueue.shift()!;
+    const isRak = req.kind === 'raksha';
+    const colorIdx = Math.abs(req.colorIdx ?? 0);
+    const carIdx = colorIdx % ptCars.length;
+    const cruiseX = isRak ? 30.12 : 30.42;
+    // Raksha hugs the clinic gate shoulder closely (climbs slightly onto the curb edge!)
+    const stopX = isRak ? 28.60 : 29.46;
+    const stopZ = 14.95;
+    hideAllPtVehicles();
+    if (isRak) {
+      ptRaksha.setLivery(colorIdx % 5);
+      ptRaksha.setPassengers(req.purpose === 'dropoff' ? 1 : 0);
+      ptRaksha.group.position.set(cruiseX, getCurbRoadY(cruiseX) + 0.008, -20.5);
+      ptRaksha.group.rotation.set(0, 0, 0);
+      ptRaksha.group.visible = true;
+    } else {
+      const car = ptCars[carIdx];
+      car.group.position.set(cruiseX, 0.02, -21.5);
+      car.group.rotation.set(0, 0, 0);
+      car.group.visible = true;
+    }
+    activeTransport = {
+      req,
+      phase: 'approaching',
+      x: cruiseX,
+      z: isRak ? -20.5 : -21.5,
+      yaw: 0,
+      speed: isRak ? 6.8 : 7.6,
+      steer: 0,
+      waitAfterTransfer: 0,
+      transferred: false,
+      carIdx,
+      stopX,
+      stopZ,
+      cruiseX,
+      halfL: isRak ? 1.24 : 2.12,
+      halfW: isRak ? 0.62 : 0.85,
+      wheelR: isRak ? 0.215 : 0.295,
+      pitch: 0,
+    };
+    syncActiveTransportStatus(activeTransport);
+  };
+
+  const dispatchPatientTransport = (req: PatientTransportRequest) => {
+    if (activeTransport && activeTransport.req.id === req.id) return;
+    if (transportQueue.some((q) => q.id === req.id)) return;
+    if (transportStatusMap.size > 24) {
+      const keepIds = new Set<string>(transportQueue.map((q) => q.id));
+      if (activeTransport) keepIds.add(activeTransport.req.id);
+      for (const k of transportStatusMap.keys()) {
+        if (!keepIds.has(k)) transportStatusMap.delete(k);
+        if (transportStatusMap.size <= 12) break;
+      }
+    }
+    transportQueue.push(req);
+    transportStatusMap.set(req.id, {
+      phase: 'approaching',
+      kind: req.kind,
+      x: req.kind === 'raksha' ? 30.12 : 30.42,
+      y: 0.02,
+      z: -20.5,
+      yaw: 0,
+      doorX: req.kind === 'raksha' ? 28.04 : 28.60,
+      doorZ: 14.85,
+      curbX: req.kind === 'raksha' ? 27.86 : 28.18,
+      curbZ: PT_CURB_Z,
+    });
+    startNextTransport();
+  };
+
+  const getPatientTransportState = (id: string): PatientTransportStatus | null => {
+    return transportStatusMap.get(id) ?? null;
+  };
+
+  const notifyPassengerTransferred = (id: string) => {
+    if (!activeTransport || activeTransport.req.id !== id) return;
+    activeTransport.transferred = true;
+    if (activeTransport.req.kind === 'raksha') {
+      ptRaksha.setPassengers(activeTransport.req.purpose === 'pickup' ? 1 : 0);
+    }
+    activeTransport.waitAfterTransfer = activeTransport.req.purpose === 'pickup' ? 0.85 : 0.7;
+  };
+
   const updateExterior = (timeSec: number, nightBlend: number) => {
     const rawDt = lastVehTime === 0 ? 0.016 : timeSec - lastVehTime;
     lastVehTime = timeSec;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     for (let i = 0; i < carBumpCd.length; i++) if (carBumpCd[i] > 0) carBumpCd[i] -= dt;
     for (let i = 0; i < rqBumpCd.length; i++) if (rqBumpCd[i] > 0) rqBumpCd[i] -= dt;
+
+    // 0. Dedicated patient drop-off / pickup vehicle controller
+    if (!activeTransport && transportQueue.length > 0) {
+      startNextTransport();
+    }
+    if (activeTransport) {
+      const tr = activeTransport;
+      const isRak = tr.req.kind === 'raksha';
+      const prevZ = tr.z;
+      const prevX = tr.x;
+      const prevSpeed = tr.speed;
+      if (tr.phase === 'approaching') {
+        const remZ = tr.stopZ - tr.z;
+        const maxSpd = isRak ? 7.0 : 7.8;
+        const wantSpd = remZ > 0.08 ? Math.min(maxSpd, Math.max(0.65, Math.sqrt(Math.max(0, remZ * 4.1)))) : 0;
+        tr.speed = THREE.MathUtils.damp(tr.speed, wantSpd, remZ < 5.0 ? 5.8 : 3.2, dt);
+        tr.z += tr.speed * dt;
+        const pullIn = THREE.MathUtils.clamp((tr.z - 2.0) / 11.5, 0, 1);
+        const easedPull = pullIn * pullIn * (3 - 2 * pullIn);
+        const wantX = THREE.MathUtils.lerp(tr.cruiseX, tr.stopX, easedPull);
+        tr.x = THREE.MathUtils.damp(tr.x, wantX, 4.6, dt);
+        if (tr.z >= tr.stopZ - 0.04) {
+          tr.z = tr.stopZ;
+          tr.x = THREE.MathUtils.damp(tr.x, tr.stopX, 10.0, dt);
+          tr.speed = 0;
+          tr.phase = 'stopped';
+        }
+      } else if (tr.phase === 'stopped') {
+        tr.speed = THREE.MathUtils.damp(tr.speed, 0, 10.0, dt);
+        tr.x = THREE.MathUtils.damp(tr.x, tr.stopX, 8.0, dt);
+        if (tr.transferred) {
+          tr.waitAfterTransfer -= dt;
+          if (tr.waitAfterTransfer <= 0) {
+            tr.phase = 'departing';
+          }
+        }
+      } else if (tr.phase === 'departing') {
+        const maxSpd = isRak ? 8.2 : 9.4;
+        tr.speed = THREE.MathUtils.damp(tr.speed, maxSpd, 1.9, dt);
+        tr.z += tr.speed * dt;
+        const mergeT = THREE.MathUtils.clamp((tr.z - tr.stopZ) / 9.0, 0, 1);
+        const wantX = THREE.MathUtils.lerp(tr.stopX, tr.cruiseX, mergeT * mergeT * (3 - 2 * mergeT));
+        tr.x = THREE.MathUtils.damp(tr.x, wantX, 4.2, dt);
+        if (tr.z > 39.0) {
+          tr.phase = 'done';
+          syncActiveTransportStatus(tr);
+          hideAllPtVehicles();
+          activeTransport = null;
+          startNextTransport();
+        }
+      }
+      if (activeTransport === tr) {
+        const dx = tr.x - prevX;
+        const dz = tr.z - prevZ;
+        const ds = Math.hypot(dx, dz);
+        const wantYaw = dz > 0.0005 ? THREE.MathUtils.clamp(Math.atan2(dx, dz), -0.24, 0.24) : 0;
+        tr.yaw = THREE.MathUtils.damp(tr.yaw, wantYaw, 6.2, dt);
+        const wantSteer = THREE.MathUtils.clamp((wantYaw - tr.yaw) * 2.2, -0.45, 0.45);
+        tr.steer = THREE.MathUtils.damp(tr.steer, wantSteer, 8.5, dt);
+        const accel = (tr.speed - prevSpeed) / Math.max(0.001, dt);
+        const wantPitch = THREE.MathUtils.clamp(accel * -0.0045, -0.025, 0.025);
+        tr.pitch = THREE.MathUtils.damp(tr.pitch, wantPitch, 7.0, dt);
+        const wheelSpin = ds / tr.wheelR;
+        const vehGroundY = getCurbRoadY(tr.x) + 0.008;
+        if (isRak) {
+          ptRaksha.group.position.set(tr.x, vehGroundY, tr.z);
+          ptRaksha.group.rotation.set(tr.pitch, tr.yaw, 0);
+          ptRaksha.frontForkSteer.rotation.y = tr.steer;
+          ptRaksha.handlebarSteer.rotation.y = tr.steer;
+          for (let wi = 0; wi < ptRaksha.wheelPivots.length; wi++) {
+            ptRaksha.wheelPivots[wi].rotation.x += wheelSpin;
+          }
+        } else {
+          const car = ptCars[tr.carIdx];
+          car.group.position.set(tr.x, vehGroundY, tr.z);
+          car.group.rotation.set(tr.pitch, tr.yaw, 0);
+          for (let si = 0; si < car.frontSteerPivots.length; si++) {
+            car.frontSteerPivots[si].rotation.y = tr.steer;
+          }
+          for (let wi = 0; wi < car.wheelPivots.length; wi++) {
+            car.wheelPivots[wi].rotation.x += wheelSpin;
+          }
+        }
+        syncActiveTransportStatus(tr);
+      }
+    }
 
     eastJamTimer -= dt;
     if (eastJamPhase === 'free' && eastJamTimer <= 0) {
@@ -9275,6 +9545,27 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         if (gap > -2.6 && gap < 4.8) {
           if (Math.abs(car.x - leftPassX) < cHalfX + 0.58) leftBlocked = true;
           if (Math.abs(car.x - rightPassX) < cHalfX + 0.58) rightBlocked = true;
+        }
+      }
+      // Also avoid active patient drop-off/pickup vehicle near the clinic gate
+      if (activeTransport && activeTransport.z > -18 && activeTransport.z < 36) {
+        const tGap = activeTransport.z - rq.z;
+        const tLat = Math.abs(activeTransport.x - rq.x);
+        if (tGap > 0.1 && tGap < 10.5 && tLat < 0.62 + activeTransport.halfW) {
+          if (tGap < blockerGap) {
+            blockerGap = tGap;
+            blocker = {
+              x: activeTransport.x,
+              z: activeTransport.z,
+              speed: activeTransport.speed,
+              halfZ: activeTransport.halfL,
+              halfX: activeTransport.halfW,
+            };
+          }
+        }
+        if (tGap > -3.0 && tGap < 5.5) {
+          if (Math.abs(activeTransport.x - leftPassX) < activeTransport.halfW + 0.62) leftBlocked = true;
+          if (Math.abs(activeTransport.x - rightPassX) < activeTransport.halfW + 0.62) rightBlocked = true;
         }
       }
 
@@ -9764,6 +10055,20 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
               aheadLatOffset = rq.x - c.laneCoord;
               aheadHalfW = 0.62;
               aheadHalfL = 1.22;
+              aheadIdx = -1;
+              aheadIsCross = false;
+            }
+          }
+        }
+        if (activeTransport && activeTransport.z > -18 && activeTransport.z < 36) {
+          const tGap = (activeTransport.z - c.z) * c.dir;
+          if (tGap > 0 && tGap < 7.5 && Math.abs(activeTransport.x - c.x) < c.halfW + activeTransport.halfW + 0.15) {
+            if (tGap < minGap) {
+              minGap = tGap;
+              aheadSpeed = activeTransport.speed;
+              aheadLatOffset = activeTransport.x - c.laneCoord;
+              aheadHalfW = activeTransport.halfW;
+              aheadHalfL = activeTransport.halfL;
               aheadIdx = -1;
               aheadIsCross = false;
             }
@@ -10745,11 +11050,14 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     bollardLampMat.emissiveIntensity = 0.25 + nightBlend * 1.95;
     cyanAccentMat.emissiveIntensity = 0.5 + nightBlend * 1.35;
     shopGoodsMat.emissiveIntensity = 0.14 + nightBlend * 0.95;
-    pylonFaceMat.emissiveIntensity = nightBlend * 0.06;
+    pylonFaceMat.emissiveIntensity = 0.28 + nightBlend * 0.42;
   };
 
   return {
     updateExterior,
+    dispatchPatientTransport,
+    getPatientTransportState,
+    notifyPassengerTransferred,
     gateLeftPivot,
     gateRightPivot,
     dispose: () => {

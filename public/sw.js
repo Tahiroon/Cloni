@@ -1,8 +1,8 @@
-// THERASON CLINIC — Lightweight Smart-Update Service Worker
-const SW_VERSION = '2026-12-19-v7';
-const ASSET_CACHE = 'therason-clinic-assets-v7';
+// THERASON CLINIC — Safe Lightweight Smart-Update Service Worker
+const SW_VERSION = '2026-12-19-v8';
+const ASSET_CACHE = 'therason-clinic-assets-v8';
 const FONT_CACHE = 'therason-clinic-fonts-v2';
-const SHELL_CACHE = 'therason-clinic-shell-v7';
+const SHELL_CACHE = 'therason-clinic-shell-v8';
 
 // Keep install precache tiny (only splash art) so mobile first-open never freezes downloading MBs of GLBs
 const PRECACHE_ASSETS = [
@@ -19,7 +19,7 @@ self.addEventListener('install', (event) => {
           try {
             const hit = await cache.match(assetUrl);
             if (hit) return;
-            const res = await fetch(assetUrl, { cache: 'default' });
+            const res = await fetch(assetUrl);
             if (res && res.ok && res.status === 200) {
               await cache.put(assetUrl, res);
             }
@@ -160,21 +160,6 @@ async function cacheFirst(request, cacheName) {
   return networkRes;
 }
 
-async function networkFirstHtml(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  try {
-    const fresh = await fetch(request, { cache: 'no-store' });
-    if (fresh && fresh.ok && fresh.status === 200) {
-      cache.put(request, fresh.clone()).catch(() => {});
-      return fresh;
-    }
-  } catch {
-    // Offline fallback below
-  }
-  const cached = (await cache.match(request)) || (await cache.match('/'));
-  return cached || Response.error();
-}
-
 async function staleWhileRevalidate(request, cacheName, event) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
@@ -206,6 +191,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never intercept HTML navigations — server sends no-store headers, so letting the browser handle
+  // navigation directly guarantees iframe/proxy redirects work and returning users always get fresh HTML.
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
+    return;
+  }
+
   // Google Fonts: fast Stale-While-Revalidate so typography paints immediately
   if (
     url.origin === 'https://fonts.googleapis.com' ||
@@ -233,11 +224,5 @@ self.addEventListener('fetch', (event) => {
   // Production hashed bundles (/assets/*.js, /assets/*.css, fonts, images)
   if (pathname.startsWith('/assets/') && /\.(js|css|woff2|png|webp|svg|ico)$/i.test(pathname)) {
     event.respondWith(cacheFirst(req, SHELL_CACHE));
-    return;
-  }
-
-  // App shell HTML navigation: Network-First so returning users ALWAYS get the newest update immediately
-  if (req.mode === 'navigate' || pathname === '/' || pathname.endsWith('.html')) {
-    event.respondWith(networkFirstHtml(req, SHELL_CACHE));
   }
 });

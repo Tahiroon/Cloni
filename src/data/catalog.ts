@@ -1388,6 +1388,99 @@ export interface PlayerOutfitDef {
 
 export const PLAYER_DEFAULT_SKIN = '#be8760';
 
+export const PLAYER_SKIN_TONES: Array<{ hex: string; labelAr: string; labelEn: string }> = [
+  { hex: '#e2bfa0', labelAr: 'فاتح', labelEn: 'Fair' },
+  { hex: '#d4a682', labelAr: 'قمحي', labelEn: 'Wheat' },
+  { hex: '#be8760', labelAr: 'أسمر فاتح', labelEn: 'Light Brown' },
+  { hex: '#9e6844', labelAr: 'أسمر', labelEn: 'Warm Brown' },
+  { hex: '#7c4c2f', labelAr: 'أسمر داكن', labelEn: 'Rich Brown' },
+  { hex: '#593420', labelAr: 'داكن', labelEn: 'Deep' },
+];
+
+export const PLAYER_SCRUB_COLORS: Array<{ hex: string; labelAr: string; labelEn: string }> = [
+  { hex: '', labelAr: 'الافتراضي', labelEn: 'Default' },
+  { hex: '#0284c7', labelAr: 'أزرق طبي', labelEn: 'Medical Blue' },
+  { hex: '#0f766e', labelAr: 'تيل زمردي', labelEn: 'Teal' },
+  { hex: '#065f46', labelAr: 'أخضر جراحي', labelEn: 'Surgical Green' },
+  { hex: '#1e3a8a', labelAr: 'كحلي', labelEn: 'Navy' },
+  { hex: '#6d28d9', labelAr: 'بنفسجي', labelEn: 'Plum' },
+  { hex: '#9f1239', labelAr: 'عنابي', labelEn: 'Burgundy' },
+  { hex: '#334155', labelAr: 'رمادي داكن', labelEn: 'Slate' },
+];
+
+export const PLAYER_EYEWEAR_COLORS: Array<{ hex: string; labelAr: string; labelEn: string }> = [
+  { hex: '#1e293b', labelAr: 'أسود', labelEn: 'Black' },
+  { hex: '#64748b', labelAr: 'فضي', labelEn: 'Silver' },
+  { hex: '#92400e', labelAr: 'ذهبي بني', labelEn: 'Tortoise' },
+  { hex: '#0369a1', labelAr: 'أزرق', labelEn: 'Blue' },
+];
+
+export interface ClinicalRankInfo {
+  id: 'intern' | 'specialist_2' | 'specialist_1' | 'consultant';
+  minLevel: number;
+  maxLevel: number | null;
+  titleAr: string;
+  titleEn: string;
+  colorClass: string;
+  accentHex: string;
+}
+
+export const CLINICAL_RANKS: ClinicalRankInfo[] = [
+  {
+    id: 'intern',
+    minLevel: 1,
+    maxLevel: 2,
+    titleAr: 'متدرب',
+    titleEn: 'PT Intern',
+    colorClass: 'from-sky-500 to-cyan-500',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'specialist_2',
+    minLevel: 3,
+    maxLevel: 5,
+    titleAr: 'أخصائي ثاني علاج طبيعي',
+    titleEn: 'PT Specialist II',
+    colorClass: 'from-emerald-500 to-teal-500',
+    accentHex: '#10b981',
+  },
+  {
+    id: 'specialist_1',
+    minLevel: 6,
+    maxLevel: 9,
+    titleAr: 'أخصائي أول علاج طبيعي',
+    titleEn: 'Senior PT Specialist I',
+    colorClass: 'from-indigo-500 to-blue-600',
+    accentHex: '#6366f1',
+  },
+  {
+    id: 'consultant',
+    minLevel: 10,
+    maxLevel: null,
+    titleAr: 'استشاري علاج طبيعي',
+    titleEn: 'Consultant PT',
+    colorClass: 'from-amber-400 to-orange-500',
+    accentHex: '#f59e0b',
+  },
+];
+
+export function getClinicalRank(level = 1): ClinicalRankInfo {
+  const lv = Math.max(1, Math.floor(level));
+  if (lv >= 10) return CLINICAL_RANKS[3];
+  if (lv >= 6) return CLINICAL_RANKS[2];
+  if (lv >= 3) return CLINICAL_RANKS[1];
+  return CLINICAL_RANKS[0];
+}
+
+export function formatClinicSignTitle(displayName?: string): string {
+  const raw = (displayName || '').trim();
+  if (!raw) return 'عيادة د. demo';
+  if (raw.startsWith('عيادة')) return raw;
+  const withoutPrefix = raw.replace(/^(د\.|د\/|د\s+|dr\.?\s+)/i, '').trim();
+  const firstName = withoutPrefix.split(/\s+/)[0] || 'demo';
+  return `عيادة د. ${firstName}`;
+}
+
 export const PLAYER_OUTFITS: PlayerOutfitDef[] = [
   {
     id: 'lab_coat',
@@ -1487,6 +1580,11 @@ export const DEFAULT_PLAYER_PROFILE: PlayerCharacterConfig = {
   gender: 'male',
   outfitId: 'lab_coat',
   hasTarha: true,
+  skinTone: PLAYER_DEFAULT_SKIN,
+  eyewearStyle: 'none',
+  eyewearColor: '#1e293b',
+  scrubColorOverride: '',
+  showStethoscope: true,
 };
 
 export function resolvePlayerOutfitMeta(outfitId?: string): PlayerOutfitDef {
@@ -1509,10 +1607,33 @@ export function normalizePlayerProfile(raw: unknown): PlayerCharacterConfig {
   const mappedId = (obj.outfitId && legacyMap[obj.outfitId]) || (obj.outfitId as PlayerOutfitId);
   const meta = resolvePlayerOutfitMeta(mappedId);
   const validOutfitId = meta.genders.includes(gender) ? meta.id : 'lab_coat';
+  const validEyewear =
+    obj.eyewearStyle === 'round' ||
+    obj.eyewearStyle === 'square' ||
+    obj.eyewearStyle === 'half_rim' ||
+    obj.eyewearStyle === 'sunglasses'
+      ? obj.eyewearStyle
+      : 'none';
   return {
     gender,
     outfitId: validOutfitId,
     hasTarha: typeof obj.hasTarha === 'boolean' ? obj.hasTarha : true,
+    displayName: typeof obj.displayName === 'string' ? obj.displayName.slice(0, 32) : undefined,
+    skinTone:
+      typeof obj.skinTone === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.skinTone)
+        ? obj.skinTone
+        : PLAYER_DEFAULT_SKIN,
+    eyewearStyle: validEyewear,
+    eyewearColor:
+      typeof obj.eyewearColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.eyewearColor)
+        ? obj.eyewearColor
+        : '#1e293b',
+    scrubColorOverride:
+      typeof obj.scrubColorOverride === 'string' &&
+      (obj.scrubColorOverride === '' || /^#[0-9a-fA-F]{6}$/.test(obj.scrubColorOverride))
+        ? obj.scrubColorOverride
+        : '',
+    showStethoscope: typeof obj.showStethoscope === 'boolean' ? obj.showStethoscope : true,
   };
 }
 

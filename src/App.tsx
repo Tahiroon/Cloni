@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, BellRing, CheckCircle2, Clock, Coins, MapPin, Play, Stethoscope, Trash2, Trees, X } from 'lucide-react';
 import { BottomNavBar } from './components/BottomNavBar';
-import { BonusQuizModal } from './components/BonusQuizModal';
-import { ClinicCanvas, PlacementDraft } from './components/ClinicCanvas';
+import { ClinicCanvas, PatientTransportApi, PlacementDraft } from './components/ClinicCanvas';
 import { FirstPersonSessionHud } from './components/FirstPersonSessionHud';
 import { FriendsModal } from './components/FriendsModal';
 import { GameLoadingScreen } from './components/GameLoadingScreen';
 import { MissionsModal } from './components/MissionsModal';
 import { PlayerCharacterModal } from './components/PlayerCharacterModal';
 import { RoomUnlockModal } from './components/RoomUnlockModal';
-import { SettingsModal } from './components/SettingsModal';
+import { GraphicsQualityMode, SettingsModal } from './components/SettingsModal';
 import { StoreSheet } from './components/StoreSheet';
 import { TopHudBar } from './components/TopHudBar';
 import { WaitingQueueModal } from './components/WaitingQueueModal';
@@ -19,6 +18,7 @@ import {
   createInitialSaveState,
   DEFAULT_PLAYER_PROFILE,
   FALLBACK_CLINICAL_CASES,
+  formatClinicSignTitle,
   FRIEND_CLINICS,
   getDefaultPostureForStation,
   normalizePlayerProfile,
@@ -76,6 +76,7 @@ import {
   NavTab,
   PatientAttachedDevice,
   PatientEntity,
+  PatientTransportMode,
   PlacedItem,
   PlayerCharacterConfig,
   RoomSpecialty,
@@ -114,13 +115,10 @@ const MALE_CASUAL_LOOKS: Array<{ shirt: string; pants: string; shirtStyle: 'tshi
 ];
 
 const FEMALE_ABAYA_COLORS = [
-  '#141418',
-  '#1e293b',
-  '#172554',
-  '#4c1d32',
-  '#0f4c52',
-  '#423026',
-  '#3b2f4a',
+  '#0d0e11',
+  '#101216',
+  '#13151a',
+  '#0f1014',
 ];
 const FEMALE_OPEN_ABAYA_LOOKS = [
   { outer: '#141418', inner: '#f4efe6' },
@@ -456,6 +454,7 @@ export default function App() {
   const [floatingFeedbacks, setFloatingFeedbacks] = useState<FloatingFeedback[]>([]);
   const [friends, setFriends] = useState<FriendClinic[]>(FRIEND_CLINICS);
   const [visitingFriend, setVisitingFriend] = useState<FriendClinic | null>(null);
+  const propInteractCooldownRef = useRef<Map<string, number>>(new Map());
 
   const [activeNavTab, setActiveNavTab] = useState<NavTab | null>(null);
   const [storeOpen, setStoreOpen] = useState(false);
@@ -464,7 +463,21 @@ export default function App() {
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [bonusOpen, setBonusOpen] = useState(false);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQualityMode>(() => {
+    try {
+      const raw = localStorage.getItem('therason_graphics_quality');
+      return raw === 'eco' || raw === 'high' ? raw : 'balanced';
+    } catch {
+      return 'balanced';
+    }
+  });
+  const [showPlayerInClinic, setShowPlayerInClinic] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('therason_show_player') !== '0';
+    } catch {
+      return true;
+    }
+  });
 
   const [unlockTargetRoom, setUnlockTargetRoom] = useState<ClinicRoom | null>(null);
   const [selectedWorldTree, setSelectedWorldTree] = useState<WorldTreeDef | null>(null);
@@ -477,6 +490,7 @@ export default function App() {
   const [fppHandshakeReady, setFppHandshakeReady] = useState(false);
   const [fppHoverBodyZone, setFppHoverBodyZone] = useState<{ ar: string; en: string } | null>(null);
   const fppDeviceCmdRef = useRef<FppDeviceCommandApi | null>(null);
+  const transportApiRef = useRef<PatientTransportApi | null>(null);
   const [fppBlinkPhase, setFppBlinkPhase] = useState<'idle' | 'closing' | 'hold' | 'opening'>('idle');
   const [fppRecenterNonce, setFppRecenterNonce] = useState(0);
   const [speakingPatientId, setSpeakingPatientId] = useState<string | null>(null);
@@ -1146,7 +1160,10 @@ export default function App() {
 
   useEffect(() => {
     activePatientCountRef.current = patients.filter(
-      (p) => p.state !== 'treated_leaving'
+      (p) =>
+        p.state !== 'treated_leaving' &&
+        p.state !== 'waiting_for_pickup' &&
+        p.state !== 'boarding_vehicle'
     ).length;
   }, [patients]);
 
@@ -1158,10 +1175,21 @@ export default function App() {
     let spawnTimer: ReturnType<typeof setTimeout> | null = null;
     const MAX_CONCURRENT_PATIENTS = 4;
 
+    const isLeavingState = (s: PatientEntity['state']) =>
+      s === 'treated_leaving' || s === 'waiting_for_pickup' || s === 'boarding_vehicle';
+
     const spawnCheck = () => {
       setPatients((prev) => {
-        const activeCount = prev.filter((p) => p.state !== 'treated_leaving').length;
-        if (activeCount >= MAX_CONCURRENT_PATIENTS || prev.length >= MAX_CONCURRENT_PATIENTS + 1) {
+        const activeCount = prev.filter((p) => !isLeavingState(p.state)).length;
+        // Admit strictly one patient at a time while another is still arriving by vehicle or stepping out
+        const someoneIncoming = prev.some(
+          (p) => p.state === 'arriving_by_vehicle' || p.state === 'exiting_vehicle'
+        );
+        if (
+          someoneIncoming ||
+          activeCount >= MAX_CONCURRENT_PATIENTS ||
+          prev.length >= MAX_CONCURRENT_PATIENTS + 2
+        ) {
           return prev;
         }
 
@@ -1191,26 +1219,61 @@ export default function App() {
               ? '#4b5563'
               : YOUTH_HAIR_TONES[Math.floor(Math.random() * YOUTH_HAIR_TONES.length)];
 
+        // Choose natural arrival & departure transport modes (raksha / car / walk)
+        const hasAid = chosenCase.mobilityAid && chosenCase.mobilityAid !== 'none';
+        const rollArr = Math.random();
+        let arrivalMode: PatientTransportMode = 'walk';
+        if (chosenCase.age >= 52 || hasAid) {
+          arrivalMode = rollArr < 0.46 ? 'car' : rollArr < 0.88 ? 'raksha' : 'walk';
+        } else {
+          arrivalMode = rollArr < 0.38 ? 'raksha' : rollArr < 0.70 ? 'car' : 'walk';
+        }
+        const rollDep = Math.random();
+        const departureMode: PatientTransportMode =
+          chosenCase.age >= 52 || hasAid
+            ? rollDep < 0.46
+              ? 'car'
+              : rollDep < 0.88
+                ? 'raksha'
+                : 'walk'
+            : rollDep < 0.38
+              ? 'raksha'
+              : rollDep < 0.68
+                ? 'car'
+                : 'walk';
+        const walkSideDir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+        const transportColorIdx = Math.floor(Math.random() * 6);
+
         const receptionSpot = getReceptionCheckinSpot(prev);
-        const startX = 27.85 + Math.random() * 0.95;
-        const startY = 14.0 + Math.random() * 1.35;
-        const path = findGridPath(
-          startX,
-          startY,
-          receptionSpot.x,
-          receptionSpot.y,
-          clinic.rooms,
-          clinic.placedItems,
-          itemFootprints,
-          obstacleBoxes
-        );
+        // Walkers stroll in along the East interlock sidewalk from North or South (never popping at the gate!)
+        const startX =
+          arrivalMode === 'walk' ? 27.55 + Math.random() * 0.35 : 28.18;
+        const startY =
+          arrivalMode === 'walk' ? (walkSideDir === -1 ? 1.85 : 21.85) : 14.33;
+        const path =
+          arrivalMode === 'walk'
+            ? findGridPath(
+                startX,
+                startY,
+                receptionSpot.x,
+                receptionSpot.y,
+                clinic.rooms,
+                clinic.placedItems,
+                itemFootprints,
+                obstacleBoxes
+              )
+            : [];
 
         let outfitStyle: 'casual' | 'jalabiya' | 'abaya' | 'abaya_open' | 'dress' | 'sudanese_thobe' = 'casual';
         let shirtStyle: 'tshirt' | 'shirt' | undefined;
         const heightScale =
-          chosenCase.age < 15 ? 0.78 : Number((0.95 + Math.random() * 0.11).toFixed(2));
+          chosenCase.age < 15
+            ? Number((0.76 + Math.random() * 0.06).toFixed(2))
+            : Number((0.91 + Math.random() * 0.18).toFixed(2));
         const buildScale =
-          chosenCase.age < 15 ? 0.94 : Number((0.94 + Math.random() * 0.13).toFixed(2));
+          chosenCase.age < 15
+            ? Number((0.92 + Math.random() * 0.10).toFixed(2))
+            : Number((0.90 + Math.random() * 0.22).toFixed(2));
         let shirtColor = '#ece9e1';
         let pantsColor = '#1e293b';
         let hasHijab = false;
@@ -1229,9 +1292,11 @@ export default function App() {
         };
 
         if (isFemale) {
-          hasHijab = true; // Women wear a Tarha/Hijab or Sudanese Thobe cleanly
-          const thobeChance = chosenCase.age >= 48 ? 0.72 : chosenCase.age >= 28 ? 0.36 : 0.16;
-          if (Math.random() < thobeChance) {
+          hasHijab = true;
+          // Authentic Sudanese women's dress:
+          // Older women (>= 48) primarily wear the dignified Sudanese Toub; adult women wear the classic black Abaya.
+          const toubChance = chosenCase.age >= 48 ? 0.82 : 0.15;
+          if (Math.random() < toubChance) {
             outfitStyle = 'sudanese_thobe';
             const thobeLook = pickDistinct(
               FEMALE_SUDANESE_THOBE_LOOKS,
@@ -1240,33 +1305,13 @@ export default function App() {
             shirtColor = thobeLook.thobe;
             pantsColor = thobeLook.inner;
           } else {
-            const roll = Math.random();
-            if (roll < 0.34) {
-              outfitStyle = 'abaya';
-              shirtColor = pickDistinct(FEMALE_ABAYA_COLORS, (c) => `abaya_${c}_${c}_none`);
-              pantsColor = shirtColor;
-            } else if (roll < 0.64) {
-              outfitStyle = 'abaya_open';
-              const openLook = pickDistinct(
-                FEMALE_OPEN_ABAYA_LOOKS,
-                (l) => `abaya_open_${l.outer}_${l.inner}_none`
-              );
-              shirtColor = openLook.outer;
-              pantsColor = openLook.inner;
-            } else if (roll < 0.82) {
-              outfitStyle = 'dress';
-              shirtColor = pickDistinct(FEMALE_DRESS_COLORS, (c) => `dress_${c}_${c}_none`);
-              pantsColor = shirtColor;
-            } else {
-              outfitStyle = 'casual';
-              const c = pickDistinct(FEMALE_CASUAL_LOOKS, (l) => `casual_${l.shirt}_${l.pants}_none`);
-              shirtColor = c.shirt;
-              pantsColor = c.pants;
-            }
+            outfitStyle = 'abaya';
+            shirtColor = pickDistinct(FEMALE_ABAYA_COLORS, (c) => `abaya_${c}_${c}_none`);
+            pantsColor = shirtColor;
           }
         } else {
-          // Stylized men: mix trousers + t-shirt/shirt, athletic cap, or Jalabiya with taqiyah/turban
-          const jalabiyaChance = chosenCase.age < 15 ? 0 : chosenCase.age >= 40 ? 0.52 : 0.14;
+          // Men: authentic Jalabiya or crisp shirt/t-shirt + trousers
+          const jalabiyaChance = chosenCase.age < 15 ? 0 : chosenCase.age >= 40 ? 0.42 : 0.15;
           const wearJalabiya = Math.random() < jalabiyaChance;
           outfitStyle = wearJalabiya ? 'jalabiya' : 'casual';
           if (wearJalabiya) {
@@ -1280,7 +1325,7 @@ export default function App() {
             shirtColor = c.shirt;
             pantsColor = c.pants;
             shirtStyle = c.shirtStyle;
-            if (c.shirtStyle === 'tshirt' && Math.random() < 0.42) {
+            if (c.shirtStyle === 'tshirt' && Math.random() < 0.35) {
               headwearStyle = 'cap';
             }
           }
@@ -1308,10 +1353,11 @@ export default function App() {
         }
 
         const isFirstEntry = clinic.patientsTreatedTotal === 0 && prev.length === 0;
+        const patientId = isFirstEntry
+          ? 'pat_' + Date.now() + '_a3'
+          : 'pat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
         const newPatient: PatientEntity = {
-          id: isFirstEntry
-            ? 'pat_' + Date.now() + '_a3'
-            : 'pat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          id: patientId,
           gridX: startX,
           gridY: startY,
           targetX: receptionSpot.x,
@@ -1336,12 +1382,18 @@ export default function App() {
           headwearStyle,
           orthosisType: chosenCase.orthosisType ?? 'none',
           hasBeard: facialHairStyle === 'full_beard',
-          state: 'arriving',
+          state: arrivalMode === 'walk' ? 'arriving' : 'arriving_by_vehicle',
           assignedStationId: null,
           waitTimer: 0,
           clinicalCase: chosenCase,
           isAiGenerated: false,
           modelKey: chosenModelKey,
+          arrivalMode,
+          departureMode,
+          transportVehicleId: arrivalMode === 'walk' ? undefined : patientId,
+          transportTimer: 0,
+          transportColorIdx,
+          walkExitDir: walkSideDir,
         };
         return [...prev, newPatient];
       });
@@ -1353,15 +1405,16 @@ export default function App() {
         if (cancelled) return;
         spawnCheck();
         const curActive = activePatientCountRef.current;
+        // Stagger arrivals cleanly one by one (~9.5s–15.5s apart) so the clinic feels natural and alive
         const nextDelay =
           curActive < MAX_CONCURRENT_PATIENTS
-            ? 1400 + Math.random() * 1100
-            : 2200 + Math.random() * 1400;
+            ? 9500 + Math.random() * 6000
+            : 5000 + Math.random() * 3000;
         scheduleNext(nextDelay);
       }, delayMs);
     };
 
-    scheduleNext(900);
+    scheduleNext(1200);
     return () => {
       cancelled = true;
       if (spawnTimer) clearTimeout(spawnTimer);
@@ -1423,13 +1476,24 @@ export default function App() {
 
   const buildPathToWaitSeat = useCallback(
     (patient: PatientEntity, seat: WaitSeatSlot): Array<{ x: number; y: number }> => {
+      const distAlreadyToApp = Math.hypot(
+        patient.gridX - seat.approachTileX,
+        patient.gridY - seat.approachTileY
+      );
+      if (distAlreadyToApp <= 0.38) {
+        return [{ x: seat.seatTileX, y: seat.seatTileY }];
+      }
       const toFront = buildPatientPath(patient, seat.approachTileX, seat.approachTileY);
       const lastApp =
         toFront.length > 0
           ? toFront[toFront.length - 1]
           : { x: patient.gridX, y: patient.gridY };
-      if (Math.hypot(lastApp.x - seat.approachTileX, lastApp.y - seat.approachTileY) > 0.78) {
+      if (Math.hypot(lastApp.x - seat.approachTileX, lastApp.y - seat.approachTileY) > 0.65) {
         return [];
+      }
+      // Guarantee the exact front-facing approach tile is the penultimate waypoint
+      if (Math.hypot(lastApp.x - seat.approachTileX, lastApp.y - seat.approachTileY) > 0.14) {
+        toFront.push({ x: seat.approachTileX, y: seat.approachTileY });
       }
       return [...toFront, { x: seat.seatTileX, y: seat.seatTileY }];
     },
@@ -1961,7 +2025,10 @@ export default function App() {
           }
         } else if (p.state === 'treated_leaving') {
           const up = { ...p };
-          up.path = buildPatientPath(up, 32, 15, up.leavingItemId);
+          const depMode = up.departureMode || 'walk';
+          const exitX = depMode === 'walk' ? 27.65 : 27.98;
+          const exitY = depMode === 'walk' ? (up.walkExitDir === -1 ? 1.85 : 22.0) : 14.45;
+          up.path = buildPatientPath(up, exitX, exitY, up.leavingItemId);
           up.blockedTicks = 0;
           anyChanged = true;
           updatedList.push(up);
@@ -2098,8 +2165,64 @@ export default function App() {
               continue;
             }
             seatedWaitAccumMap.set(p.id, 0);
+            const nextWaitMs = p.waitTimer + accum;
+            // Spontaneous free waiting: after ~13-22s sitting, healthy patients may stand up to get water or stretch briefly!
+            const hasAidWait = Boolean(p.clinicalCase.mobilityAid && p.clinicalCase.mobilityAid !== 'none');
+            const wantsStretchRoll =
+              !hasAidWait &&
+              nextWaitMs > 12500 &&
+              Math.floor(p.waitTimer / 11000) !== Math.floor(nextWaitMs / 11000) &&
+              Math.random() < 0.34;
+            if (wantsStretchRoll) {
+              const prevSeatItemId = p.waitingSeatKey
+                ? p.waitingSeatKey.slice(0, p.waitingSeatKey.lastIndexOf('_'))
+                : undefined;
+              const up = { ...p, waitTimer: nextWaitMs, leavingItemId: prevSeatItemId };
+              const peersNow = [...nextList, ...prev.slice(idx + 1)];
+              const coolerSpot =
+                p.state === 'waiting_checkin' && Math.random() < 0.48
+                  ? pickFreeWaterCoolerSpot(peersNow, p.id)
+                  : null;
+              if (coolerSpot) {
+                const cPath = buildPatientPath(up, coolerSpot.x, coolerSpot.y, prevSeatItemId);
+                if (cPath.length > 0) {
+                  up.state = 'walking_to_water';
+                  up.isSeatedWait = false;
+                  up.waitingSeatKey = undefined;
+                  up.waterCoolerId = coolerSpot.coolerId;
+                  up.targetX = coolerSpot.x;
+                  up.targetY = coolerSpot.y;
+                  up.headingRad = coolerSpot.facingRad;
+                  up.path = cPath;
+                  up.waitTimer = 0;
+                  changed = true;
+                  nextList.push(up);
+                  continue;
+                }
+              }
+              const standSpot =
+                p.state === 'waiting_checkin'
+                  ? findStandingWaitSpot(peersNow, p.id)
+                  : findTreatmentStandingSpot(peersNow, p.id);
+              const sPath = buildPatientPath(up, standSpot.x, standSpot.y, prevSeatItemId);
+              if (sPath.length > 0) {
+                up.isSeatedWait = false;
+                up.waitingSeatKey = undefined;
+                up.seatOffsetX = undefined;
+                up.seatOffsetZ = undefined;
+                up.seatFacingRad = undefined;
+                up.targetX = standSpot.x;
+                up.targetY = standSpot.y;
+                up.headingRad = pickSpontaneousStandingHeading(standSpot.x, standSpot.y, peersNow, p.id);
+                up.idleMoveTimer = 4500 + Math.random() * 4000;
+                up.path = sPath;
+                changed = true;
+                nextList.push(up);
+                continue;
+              }
+            }
             changed = true;
-            nextList.push({ ...p, waitTimer: p.waitTimer + accum });
+            nextList.push({ ...p, waitTimer: nextWaitMs });
             continue;
           }
           const updated = { ...p };
@@ -2362,10 +2485,18 @@ export default function App() {
                       updated.targetY = spot.y;
                       updated.path = buildPatientPath(updated, spot.x, spot.y);
                     } else if (updated.state === 'treated_leaving') {
+                      const depMode = updated.departureMode || 'walk';
+                      const exitX = depMode === 'walk' ? 27.65 : 27.98;
+                      const exitY =
+                        depMode === 'walk'
+                          ? updated.walkExitDir === -1
+                            ? 1.85
+                            : 22.0
+                          : 14.45;
                       updated.path =
                         updated.gridX < 21.5
                           ? buildPatientPath(updated, 22, 14.5, updated.leavingItemId)
-                          : [{ x: 32, y: 15 }];
+                          : [{ x: exitX, y: exitY }];
                     }
                   }
                 } else {
@@ -2731,15 +2862,160 @@ export default function App() {
                 updated.treatmentProgress = nextProg;
                 changed = true;
               }
+            } else if (updated.state === 'arriving_by_vehicle') {
+              const api = transportApiRef.current;
+              const vehKind = updated.arrivalMode === 'car' ? 'car' : 'raksha';
+              const vehId = updated.transportVehicleId || updated.id;
+              updated.transportTimer = (updated.transportTimer || 0) + dtMs;
+              if (api) {
+                let st = api.getState(vehId);
+                if (!st) {
+                  api.dispatch({
+                    id: vehId,
+                    kind: vehKind,
+                    purpose: 'dropoff',
+                    colorIdx: updated.transportColorIdx ?? 0,
+                  });
+                  st = api.getState(vehId);
+                }
+                if (st && st.phase === 'stopped') {
+                  updated.state = 'exiting_vehicle';
+                  updated.transportTimer = 0;
+                  updated.gridX = st.doorX - 0.5;
+                  updated.gridY = st.doorZ - 0.5;
+                  updated.targetX = st.curbX - 0.5;
+                  updated.targetY = st.curbZ - 0.5;
+                  updated.path = [];
+                } else if (updated.transportTimer > 22000) {
+                  // Fallback cleanly to walking in from the sidewalk if vehicle timed out
+                  const claimedSoFar = [...nextList, ...prev.slice(idx + 1)];
+                  const spot = getReceptionCheckinSpot(claimedSoFar);
+                  updated.state = 'arriving';
+                  updated.gridX = 27.98;
+                  updated.gridY = 14.45;
+                  updated.targetX = spot.x;
+                  updated.targetY = spot.y;
+                  updated.path = buildPatientPath(updated, spot.x, spot.y);
+                }
+              } else if (updated.transportTimer > 4500) {
+                const claimedSoFar = [...nextList, ...prev.slice(idx + 1)];
+                const spot = getReceptionCheckinSpot(claimedSoFar);
+                updated.state = 'arriving';
+                updated.gridX = 27.75;
+                updated.gridY = 14.45;
+                updated.targetX = spot.x;
+                updated.targetY = spot.y;
+                updated.path = buildPatientPath(updated, spot.x, spot.y);
+              }
+              changed = true;
+            } else if (updated.state === 'exiting_vehicle') {
+              const api = transportApiRef.current;
+              const vehId = updated.transportVehicleId || updated.id;
+              const st = api?.getState(vehId);
+              const nextT = (updated.transportTimer || 0) + dtMs;
+              updated.transportTimer = nextT;
+              const doorGx = (st?.doorX ?? (updated.arrivalMode === 'car' ? 28.60 : 28.04)) - 0.5;
+              const doorGy = (st?.doorZ ?? 14.85) - 0.5;
+              const curbGx = (st?.curbX ?? (updated.arrivalMode === 'car' ? 28.18 : 27.86)) - 0.5;
+              const curbGy = (st?.curbZ ?? 14.95) - 0.5;
+              const u = Math.min(1, nextT / 1350);
+              const stepU = Math.min(1, u / 0.82);
+              const eased = 1 - Math.pow(1 - stepU, 2.2);
+              updated.gridX = doorGx + (curbGx - doorGx) * eased;
+              updated.gridY = doorGy + (curbGy - doorGy) * eased;
+              if (u >= 1) {
+                api?.notifyTransferred(vehId);
+                const claimedSoFar = [...nextList, ...prev.slice(idx + 1)];
+                const spot = getReceptionCheckinSpot(claimedSoFar);
+                updated.state = 'arriving';
+                updated.transportTimer = 0;
+                updated.targetX = spot.x;
+                updated.targetY = spot.y;
+                updated.path = buildPatientPath(updated, spot.x, spot.y);
+              }
+              changed = true;
             } else if (updated.state === 'treated_leaving') {
-              if (updated.gridX < 28.5) {
-                const exitPath = buildPatientPath(updated, 32, 15, updated.leavingItemId);
-                updated.path = exitPath.length > 0 ? exitPath : [{ x: 32, y: 15 }];
-                changed = true;
+              const depMode = updated.departureMode || 'walk';
+              if (depMode === 'walk') {
+                const targetExitY = updated.walkExitDir === -1 ? 1.85 : 22.0;
+                if (updated.gridX < 27.1 || (updated.walkExitDir === -1 ? updated.gridY > 2.8 : updated.gridY < 20.8)) {
+                  const exitPath = buildPatientPath(updated, 27.65, targetExitY, updated.leavingItemId);
+                  updated.path = exitPath.length > 0 ? exitPath : [{ x: 27.65, y: targetExitY }];
+                  changed = true;
+                } else {
+                  changed = true;
+                  continue;
+                }
               } else {
+                const curbGx = 27.98;
+                const curbGy = 14.45;
+                if (updated.gridX < 27.1) {
+                  const exitPath = buildPatientPath(updated, curbGx, curbGy, updated.leavingItemId);
+                  updated.path = exitPath.length > 0 ? exitPath : [{ x: curbGx, y: curbGy }];
+                  changed = true;
+                } else {
+                  const pickupId = updated.id + '_out';
+                  updated.state = 'waiting_for_pickup';
+                  updated.transportVehicleId = pickupId;
+                  updated.transportTimer = 0;
+                  updated.path = [];
+                  transportApiRef.current?.dispatch({
+                    id: pickupId,
+                    kind: depMode === 'car' ? 'car' : 'raksha',
+                    purpose: 'pickup',
+                    colorIdx: updated.transportColorIdx ?? 0,
+                  });
+                  changed = true;
+                }
+              }
+            } else if (updated.state === 'waiting_for_pickup') {
+              const api = transportApiRef.current;
+              const pickupId = updated.transportVehicleId || updated.id + '_out';
+              const depKind = updated.departureMode === 'car' ? 'car' : 'raksha';
+              updated.transportTimer = (updated.transportTimer || 0) + dtMs;
+              if (api) {
+                let st = api.getState(pickupId);
+                if (!st) {
+                  api.dispatch({
+                    id: pickupId,
+                    kind: depKind,
+                    purpose: 'pickup',
+                    colorIdx: updated.transportColorIdx ?? 0,
+                  });
+                  st = api.getState(pickupId);
+                }
+                if (st && st.phase === 'stopped') {
+                  updated.state = 'boarding_vehicle';
+                  updated.transportTimer = 0;
+                } else if (updated.transportTimer > 24000) {
+                  changed = true;
+                  continue;
+                }
+              } else if (updated.transportTimer > 5000) {
                 changed = true;
                 continue;
               }
+              changed = true;
+            } else if (updated.state === 'boarding_vehicle') {
+              const api = transportApiRef.current;
+              const pickupId = updated.transportVehicleId || updated.id + '_out';
+              const st = api?.getState(pickupId);
+              const nextT = (updated.transportTimer || 0) + dtMs;
+              updated.transportTimer = nextT;
+              const curbGx = (st?.curbX ?? (updated.departureMode === 'car' ? 28.18 : 27.86)) - 0.5;
+              const curbGy = (st?.curbZ ?? 14.95) - 0.5;
+              const doorGx = (st?.doorX ?? (updated.departureMode === 'car' ? 28.60 : 28.04)) - 0.5;
+              const doorGy = (st?.doorZ ?? 14.85) - 0.5;
+              const u = Math.min(1, nextT / 1150);
+              const eased = u * u * (3 - 2 * u);
+              updated.gridX = curbGx + (doorGx - curbGx) * eased;
+              updated.gridY = curbGy + (doorGy - curbGy) * eased;
+              if (u >= 1) {
+                api?.notifyTransferred(pickupId);
+                changed = true;
+                continue;
+              }
+              changed = true;
             }
           }
 
@@ -2750,6 +3026,10 @@ export default function App() {
         for (let i = 0; i < nextList.length; i++) {
           const a = nextList[i];
           if (
+            a.state === 'arriving_by_vehicle' ||
+            a.state === 'exiting_vehicle' ||
+            a.state === 'waiting_for_pickup' ||
+            a.state === 'boarding_vehicle' ||
             a.state === 'ready_for_exam' ||
             a.state === 'in_exam' ||
             a.state === 'in_treatment' ||
@@ -3123,7 +3403,6 @@ export default function App() {
       setMissionsOpen(false);
       setFriendsOpen(false);
       setSettingsOpen(false);
-      setBonusOpen(false);
       setCharacterModalOpen(false);
       setEditMode(false);
       setPlacementDraft(null);
@@ -3287,21 +3566,24 @@ export default function App() {
       bumpMission('treat_patients', 1);
 
       setPatients((prev) =>
-        prev.map((pt) =>
-          pt.id === result.patientId
-            ? {
-                ...pt,
-                state: 'treated_leaving',
-                leavingItemId: pt.assignedStationId || undefined,
-                assignedStationId: null,
-                treatmentProgress: undefined,
-                attachedDevices: undefined,
-                sessionPosture: undefined,
-                blockedTicks: 0,
-                path: buildPatientPath(pt, 32, 15, pt.assignedStationId || undefined),
-              }
-            : pt
-        )
+        prev.map((pt) => {
+          if (pt.id !== result.patientId) return pt;
+          const depMode = pt.departureMode || 'walk';
+          const exitX = depMode === 'walk' ? 27.65 : 27.98;
+          const exitY =
+            depMode === 'walk' ? (pt.walkExitDir === -1 ? 1.85 : 22.0) : 14.45;
+          return {
+            ...pt,
+            state: 'treated_leaving',
+            leavingItemId: pt.assignedStationId || undefined,
+            assignedStationId: null,
+            treatmentProgress: undefined,
+            attachedDevices: undefined,
+            sessionPosture: undefined,
+            blockedTicks: 0,
+            path: buildPatientPath(pt, exitX, exitY, pt.assignedStationId || undefined),
+          };
+        })
       );
     },
     [addFloatingFeedback, bumpMission, buildPatientPath]
@@ -3985,13 +4267,26 @@ export default function App() {
     );
   };
 
-  const handleUpdatePlayerProfile = useCallback((nextProfile: PlayerCharacterConfig) => {
-    soundFx.tap();
-    setClinic((prev) => ({
-      ...prev,
-      playerProfile: nextProfile,
-    }));
-  }, []);
+  const handleUpdatePlayerProfile = useCallback(
+    (nextProfile: PlayerCharacterConfig) => {
+      soundFx.starSuccess();
+      const nextSignTitle = formatClinicSignTitle(nextProfile.displayName);
+      setClinic((prev) => ({
+        ...prev,
+        clinicName: nextSignTitle,
+        playerProfile: nextProfile,
+      }));
+      addFloatingFeedback(
+        26,
+        21,
+        clinic.language === 'ar'
+          ? `تم حفظ الملف واللافتة: ${nextSignTitle}`
+          : `Saved: ${nextSignTitle}`,
+        '#34d399'
+      );
+    },
+    [addFloatingFeedback, clinic.language]
+  );
 
   const handleClaimMission = (missionId: string) => {
     const m = clinic.missions.find((ms) => ms.id === missionId);
@@ -4236,7 +4531,6 @@ export default function App() {
       missionsOpen ||
       friendsOpen ||
       settingsOpen ||
-      bonusOpen ||
       characterModalOpen ||
       waitingQueueOpen ||
       unlockTargetRoom ||
@@ -4261,11 +4555,6 @@ export default function App() {
     }));
   }, []);
 
-  const handleOpenBonus = useCallback(() => {
-    soundFx.tap();
-    setSelectedWaitingPatientId(null);
-    setBonusOpen(true);
-  }, []);
   const handleOpenWaitingQueue = useCallback(() => {
     soundFx.tap();
     setSelectedWaitingPatientId(null);
@@ -4437,6 +4726,7 @@ export default function App() {
         return;
       }
       const cat = catalogById.get(item.catalogId);
+      const isArNow = latestActionRef.current.clinic.language === 'ar';
       if (cat?.isTreatmentStation && ASSIGNABLE_STATION_SPRITES.has(cat.sprite)) {
         const curRooms = latestActionRef.current.clinic.rooms;
         const room = curRooms.find((r) => r.id === item.roomId);
@@ -4466,12 +4756,250 @@ export default function App() {
           }
         }
       }
+
+      // Interactive clinic props & furniture (water cooler, library, cabinets, posters, skeleton, hospitality)
+      const nowMs = Date.now();
+      const cooldownKey = `${item.instanceId}`;
+      const lastUsed = propInteractCooldownRef.current.get(cooldownKey) ?? 0;
+      const onCooldown = nowMs - lastUsed < 25000;
+
+      const grantPropBonus = (xpBonus: number, satBonus: number, coinBonus: number) => {
+        if (onCooldown) return;
+        propInteractCooldownRef.current.set(cooldownKey, nowMs);
+        setClinic((prev) => {
+          const nextXp = (prev.xp || 0) + xpBonus;
+          const nextLevel = Math.floor(nextXp / 300) + 1;
+          return {
+            ...prev,
+            xp: nextXp,
+            level: nextLevel,
+            coins: prev.coins >= 900000 ? 999999 : prev.coins + coinBonus,
+            satisfaction: Math.min(100, prev.satisfaction + satBonus),
+          };
+        });
+      };
+
+      const id = item.catalogId;
+      if (id === 'water_cooler') {
+        soundFx.coin();
+        grantPropBonus(8, 1, 10);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '💧 الماء بارد وممتلئ'
+              : '💧 Water is fresh & chilled'
+            : isArNow
+              ? '💧 تعبئة مبرد الماء · +8 XP · +1% رضا'
+              : '💧 Refilled water cooler · +8 XP',
+          '#38bdf8'
+        );
+        return;
+      }
+
+      if (id === 'supply_shelf') {
+        const refsAr = [
+          '📚 مراجعة دليل علاج آلام الظهر (+15 XP)',
+          '📚 مراجعة بروتوكول تأهيل الكتف (+15 XP)',
+          '📚 مراجعة اختبار الساق المستقيمة (+15 XP)',
+          '📚 مراجعة تمارين الاتزان للمسنين (+15 XP)',
+        ];
+        const refsEn = [
+          '📚 Reviewed LBP guideline (+15 XP)',
+          '📚 Reviewed shoulder rehab protocol (+15 XP)',
+          '📚 Reviewed SLR nerve test (+15 XP)',
+          '📚 Reviewed fall-prevention exercises (+15 XP)',
+        ];
+        const pickIdx = Math.floor((nowMs / 1000) % refsAr.length);
+        soundFx.tap();
+        grantPropBonus(15, 0, 10);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '📚 المكتبة الطبية جاهزة'
+              : '📚 Reference library ready'
+            : isArNow
+              ? refsAr[pickIdx]
+              : refsEn[pickIdx],
+          '#a78bfa'
+        );
+        return;
+      }
+
+      if (id === 'file_cabinet') {
+        soundFx.tap();
+        grantPropBonus(10, 0, 15);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '🗂️ ملفات المرضى منظمة'
+              : '🗂️ Patient files organized'
+            : isArNow
+              ? '🗂️ مراجعة ملفات المرضى · +10 XP'
+              : '🗂️ Audited patient files · +10 XP',
+          '#34d399'
+        );
+        return;
+      }
+
+      if (id === 'med_cabinet') {
+        soundFx.tap();
+        grantPropBonus(12, 1, 10);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '🧰 المستلزمات الطبية مكتملة'
+              : '🧰 Medical supplies stocked'
+            : isArNow
+              ? '🧰 تجهيز المستلزمات · +12 XP'
+              : '🧰 Restocked supplies · +12 XP',
+          '#10b981'
+        );
+        return;
+      }
+
+      if (id === 'sanitizing_kiosk') {
+        soundFx.tap();
+        grantPropBonus(6, 1, 5);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '🧴 محطة التعقيم مملوءة'
+              : '🧴 Sanitizer dispenser full'
+            : isArNow
+              ? '🧴 تعبئة التعقيم · +1% رضا'
+              : '🧴 Refilled sanitizer · +1% Sat',
+          '#2dd4bf'
+        );
+        return;
+      }
+
+      if (id === 'anatomy_poster') {
+        const pearlsAr = [
+          '🩻 العضلة الكمثرية قد تضغط العصب الوركي (+10 XP)',
+          '🩻 ثني الركبة أثناء المشي يحمي الفقرات (+10 XP)',
+          '🩻 العصب الكعبري يتحكم في بسط المعصم (+10 XP)',
+        ];
+        const pearlsEn = [
+          '🩻 Piriformis can compress sciatic nerve (+10 XP)',
+          '🩻 Controlled gait flexion protects lumbar spine (+10 XP)',
+          '🩻 Radial nerve drives wrist extension (+10 XP)',
+        ];
+        const pIdx = Math.floor((nowMs / 1000) % pearlsAr.length);
+        soundFx.tap();
+        grantPropBonus(10, 0, 5);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '🩻 ملصق تشريح طبي'
+              : '🩻 Clinical anatomy chart'
+            : isArNow
+              ? pearlsAr[pIdx]
+              : pearlsEn[pIdx],
+          '#60a5fa'
+        );
+        return;
+      }
+
+      if (id === 'skeleton_stand') {
+        const landmarksAr = [
+          '🦴 فحص محور العمود الفقري والحوض (+12 XP)',
+          '🦴 مراجعة مفصل الكتف ومدى الحركة (+12 XP)',
+          '🦴 مراجعة محاذاة الركبة والكاحل (+12 XP)',
+        ];
+        const landmarksEn = [
+          '🦴 Reviewed spinal & pelvic alignment (+12 XP)',
+          '🦴 Reviewed shoulder ROM mechanics (+12 XP)',
+          '🦴 Reviewed knee-ankle alignment (+12 XP)',
+        ];
+        const sIdx = Math.floor((nowMs / 1000) % landmarksAr.length);
+        soundFx.tap();
+        grantPropBonus(12, 0, 5);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '🦴 مجسم الهيكل العظمي'
+              : '🦴 Skeleton anatomy model'
+            : isArNow
+              ? landmarksAr[sIdx]
+              : landmarksEn[sIdx],
+          '#facc15'
+        );
+        return;
+      }
+
+      if (id === 'coffee_table') {
+        soundFx.tap();
+        grantPropBonus(5, 1, 5);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '☕ طاولة الضيافة مرتبة'
+              : '☕ Lounge table tidy'
+            : isArNow
+              ? '☕ ترتيب الضيافة · +1% رضا'
+              : '☕ Tidied hospitality tray · +1% Sat',
+          '#fbbf24'
+        );
+        return;
+      }
+
+      if (id === 'potted_plant' || id === 'hedge_planter') {
+        soundFx.tap();
+        grantPropBonus(4, 1, 0);
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          onCooldown
+            ? isArNow
+              ? '🌿 النباتات مروية ومنتعشة'
+              : '🌿 Plants are fresh & watered'
+            : isArNow
+              ? '🌿 تم ريّ النبات · +1% رضا'
+              : '🌿 Watered plant · +1% Sat',
+          '#4ade80'
+        );
+        return;
+      }
+
+      if (id === 'reception_desk' || id === 'office_desk' || id === 'corner_desk') {
+        soundFx.tap();
+        grantPropBonus(10, 0, 10);
+        const waitingNow = curPts.filter(
+          (pt) => pt.state === 'waiting_checkin' || pt.state === 'waiting_in_treatment'
+        ).length;
+        addFloatingFeedback(
+          item.gridX,
+          item.gridY,
+          isArNow
+            ? `📋 متابعة الجدول · ${waitingNow} بالانتظار`
+            : `📋 Schedule checked · ${waitingNow} waiting`,
+          '#38bdf8'
+        );
+        return;
+      }
+
       if (cat && (cat.isTreatmentStation || cat.speedBonus > 0)) {
         soundFx.tap();
         addFloatingFeedback(
           item.gridX,
           item.gridY,
-          `${latestActionRef.current.clinic.language === 'ar' ? cat.nameAr : cat.nameEn} · ⚡ +${cat.speedBonus}%`,
+          `${isArNow ? cat.nameAr : cat.nameEn} · ⚡ +${cat.speedBonus}%`,
           '#38bdf8'
         );
       }
@@ -4580,10 +5108,6 @@ export default function App() {
           setSettingsOpen(false);
           return;
         }
-        if (bonusOpen) {
-          setBonusOpen(false);
-          return;
-        }
         if (friendsOpen) {
           setFriendsOpen(false);
           return;
@@ -4689,7 +5213,6 @@ export default function App() {
     unlockTargetRoom,
     selectedWorldTree,
     settingsOpen,
-    bonusOpen,
     friendsOpen,
     characterModalOpen,
     waitingQueueOpen,
@@ -4789,7 +5312,9 @@ export default function App() {
           patients={displayedPatients}
           staff={displayedStaff}
           playerProfile={clinic.playerProfile || DEFAULT_PLAYER_PROFILE}
-          showPlayerCharacter={!visitingFriend}
+          showPlayerCharacter={!visitingFriend && showPlayerInClinic}
+          monumentTitle={formatClinicSignTitle(clinic.playerProfile?.displayName)}
+          graphicsQuality={graphicsQuality}
           floatingFeedbacks={floatingFeedbacks}
           firstPersonPatientId={visitingFriend ? null : firstPersonPatientId}
           orbitStep={orbitStep}
@@ -4827,6 +5352,7 @@ export default function App() {
           removedTreeIds={visitingFriend ? EMPTY_REMOVED_TREES : clinic.removedTreeIds ?? EMPTY_REMOVED_TREES}
           selectedTreeId={visitingFriend ? null : selectedWorldTree?.id || null}
           hideInternalLoader={!bootDismissed}
+          transportApiRef={transportApiRef}
           onSceneReady={handleSceneReady}
           onReceptionCheckinDone={handleReceptionCheckinDone}
           onTapPatient={handleTapPatient}
@@ -4862,7 +5388,6 @@ export default function App() {
             visitingFriendName={
               visitingFriend ? (isAr ? visitingFriend.nameAr : visitingFriend.nameEn) : null
             }
-            onOpenBonus={handleOpenBonus}
             onOpenWaitingQueue={handleOpenWaitingQueue}
             onOpenFriends={handleOpenFriends}
             onOpenSettings={handleOpenSettings}
@@ -4943,12 +5468,20 @@ export default function App() {
         onHireStaff={handleHireStaff}
       />
 
-      {/* Player Character Customizer (opened from Top-Left HUD Card) */}
+      {/* Student Profile & Character Customizer (opened from Top-Right HUD Card) */}
       <PlayerCharacterModal
         open={characterModalOpen}
         profile={normalizePlayerProfile(clinic.playerProfile)}
         language={clinic.language}
         lightingMode={lightingMode}
+        clinicName={clinic.clinicName}
+        studentId={clinic.studentId}
+        level={clinic.level || 1}
+        xp={clinic.xp || 0}
+        patientsTreatedTotal={clinic.patientsTreatedTotal}
+        redFlagsCaughtTotal={clinic.redFlagsCaughtTotal}
+        satisfaction={clinic.satisfaction}
+        stars={clinic.stars}
         onClose={() => setCharacterModalOpen(false)}
         onChange={handleUpdatePlayerProfile}
       />
@@ -4995,7 +5528,10 @@ export default function App() {
         language={clinic.language}
         soundEnabled={clinic.soundEnabled}
         lightingMode={lightingMode}
+        graphicsQuality={graphicsQuality}
+        showPlayerInClinic={showPlayerInClinic}
         studentId={clinic.studentId}
+        clinicSignTitle={formatClinicSignTitle(clinic.playerProfile?.displayName)}
         lastSyncedAt={lastSyncedAt ?? clinic.lastSyncedAt}
         onClose={() => setSettingsOpen(false)}
         onToggleLanguage={handleToggleLanguage}
@@ -5004,11 +5540,52 @@ export default function App() {
           soundFx.tap();
           setClinic((prev) => ({ ...prev, lightingMode: mode }));
         }}
+        onChangeGraphicsQuality={(mode) => {
+          soundFx.tap();
+          setGraphicsQuality(mode);
+          try {
+            localStorage.setItem('therason_graphics_quality', mode);
+          } catch {
+            // ignore storage errors
+          }
+        }}
+        onToggleShowPlayer={() => {
+          soundFx.tap();
+          setShowPlayerInClinic((prev) => {
+            const next = !prev;
+            try {
+              localStorage.setItem('therason_show_player', next ? '1' : '0');
+            } catch {
+              // ignore storage errors
+            }
+            return next;
+          });
+        }}
+        onOpenProfile={() => {
+          soundFx.tap();
+          setCharacterModalOpen(true);
+        }}
         onManualSync={() => {
           soundFx.tap();
           scheduleSilentCloudSync(clinic, (iso) => {
             setLastSyncedAt(iso);
           });
+        }}
+        onClearCacheAndReload={async () => {
+          soundFx.tap();
+          try {
+            if ('serviceWorker' in navigator) {
+              const regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map((r) => r.unregister()));
+            }
+            if ('caches' in window) {
+              const keys = await caches.keys();
+              await Promise.all(keys.map((k) => caches.delete(k)));
+            }
+          } catch {
+            // ignore cleanup errors
+          }
+          window.location.reload();
         }}
         onResetClinic={handleResetClinic}
       />
@@ -5860,22 +6437,6 @@ export default function App() {
         }}
         onInspectActivePatient={(patientId) => {
           startFirstPersonSession(patientId);
-        }}
-      />
-
-      {/* Bonus PT Flashcard Quiz */}
-      <BonusQuizModal
-        open={bonusOpen}
-        language={clinic.language}
-        lightingMode={lightingMode}
-        onClose={() => setBonusOpen(false)}
-        onEarnReward={(c, s) => {
-          soundFx.starSuccess();
-          setClinic((prev) => ({
-            ...prev,
-            coins: prev.coins + c,
-            stars: prev.stars + s,
-          }));
         }}
       />
 

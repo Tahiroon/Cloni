@@ -16,52 +16,119 @@ interface SurfaceElevation {
  * clinic entrance landing (x <= 22.56) within z in [13.78..16.22].
  */
 export function getSurfaceElevation(wx: number, wz: number): SurfaceElevation {
-  // Clinic building interior (x: 2..22, z: 2..22)
+  // 1. Clinic building interior tiled floor (x: 2..22, z: 2..22, floorMesh top = 0.085 + CLINIC_FLOOR_ELEV = 0.345)
   if (wx >= 1.85 && wx <= 22.0 && wz >= 1.85 && wz <= 22.15) {
     return {
       floorY: CLINIC_FLOOR_TOP,
-      actorY: 0.02 + CLINIC_FLOOR_ELEV,
+      actorY: CLINIC_FLOOR_TOP,
       onStairs: false,
     };
   }
 
-  // Exterior entrance stairs & landing portico (x: 22.0..23.52, z: 13.75..16.25)
-  if (wx > 22.0 && wx <= 23.52 && wz >= 13.75 && wz <= 16.25) {
+  // 2. Exterior entrance stairs & landing portico (matches sudaneseExterior3d.ts stepSpecs exactly!)
+  if (wx > 22.0 && wx <= 23.64 && wz >= 13.75 && wz <= 16.25) {
     if (wx <= 22.56) {
-      // Top landing flush with sliding glass door threshold
+      // Top landing flush with sliding glass door threshold (0.345)
       return {
         floorY: CLINIC_FLOOR_TOP,
-        actorY: 0.02 + CLINIC_FLOOR_ELEV,
+        actorY: CLINIC_FLOOR_TOP,
         onStairs: false,
       };
     }
-    if (wx <= 22.88) {
-      // Step 3 (upper tread)
+    if (wx <= 22.90) {
+      // Step 3 (upper tread topY = 0.276)
       return {
-        floorY: 0.275,
-        actorY: 0.02 + CLINIC_FLOOR_ELEV * 0.75,
+        floorY: 0.276,
+        actorY: 0.276,
         onStairs: true,
       };
     }
-    if (wx <= 23.20) {
-      // Step 2 (middle tread)
+    if (wx <= 23.24) {
+      // Step 2 (middle tread topY = 0.207)
       return {
-        floorY: 0.205,
-        actorY: 0.02 + CLINIC_FLOOR_ELEV * 0.5,
+        floorY: 0.207,
+        actorY: 0.207,
         onStairs: true,
       };
     }
-    // Step 1 (bottom tread)
+    if (wx <= 23.58) {
+      // Step 1 (bottom tread topY = 0.138)
+      return {
+        floorY: 0.138,
+        actorY: 0.138,
+        onStairs: true,
+      };
+    }
+    // Bottom riser apron smoothly meeting entrance walkway (0.070)
+    const t = Math.max(0, Math.min(1, (23.64 - wx) / 0.06));
+    const y = 0.070 + t * (0.138 - 0.070);
+    return { floorY: y, actorY: y, onStairs: true };
+  }
+
+  // 3. Wheelchair ramp flanking south side of entrance steps (x: 22.0..24.2, z: 16.38..17.32)
+  if (wx > 22.0 && wx <= 24.2 && wz >= 16.38 && wz <= 17.32) {
+    const t = Math.max(0, Math.min(1, (24.2 - wx) / 2.2));
+    const y = 0.070 + t * (CLINIC_FLOOR_TOP - 0.070);
+    return { floorY: y, actorY: y, onStairs: true };
+  }
+
+  // 4. Main entrance paver walkway (box center y=0.025, h=0.09 -> top=0.070)
+  if (wx >= 23.51 && wx <= 27.2 && wz >= 13.45 && wz <= 16.55) {
     return {
-      floorY: 0.135,
-      actorY: 0.02 + CLINIC_FLOOR_ELEV * 0.25,
-      onStairs: true,
+      floorY: 0.070,
+      actorY: 0.070,
+      onStairs: false,
+    };
+  }
+
+  // 5. East interlock sidewalk & smooth curb transition down to East asphalt street (0.065 -> 0.012)
+  if (wx >= 26.8 && wx <= 29.24 && wz >= 0.4 && wz <= 23.6) {
+    if (wx <= 28.98) {
+      return {
+        floorY: 0.065,
+        actorY: 0.065,
+        onStairs: false,
+      };
+    }
+    const t = Math.max(0, Math.min(1, (wx - 28.98) / 0.26));
+    const curbY = 0.065 + t * (0.012 - 0.065);
+    return {
+      floorY: curbY,
+      actorY: curbY,
+      onStairs: false,
+    };
+  }
+
+  // 6. North & South interlock sidewalks (top ≈ 0.061)
+  if (wx >= -6.5 && wx <= 29.0 && ((wz >= 0.22 && wz <= 2.08) || (wz >= 21.95 && wz <= 23.65))) {
+    return {
+      floorY: 0.061,
+      actorY: 0.061,
+      onStairs: false,
+    };
+  }
+
+  // 7. Courtyard pergola terrace (center y=0.014, h=0.05 -> top=0.039)
+  if (wx >= 22.3 && wx <= 26.7 && wz >= 2.4 && wz <= 7.8) {
+    return {
+      floorY: 0.039,
+      actorY: 0.039,
+      onStairs: false,
+    };
+  }
+
+  // 8. Asphalt East & West streets (top = 0.011..0.012)
+  if (wx > 29.24 || wx < -6.5 || wz < -0.2 || wz > 23.65) {
+    return {
+      floorY: 0.012,
+      actorY: 0.012,
+      onStairs: false,
     };
   }
 
   return {
     floorY: COURTYARD_WALKWAY_TOP,
-    actorY: 0.02,
+    actorY: 0.030,
     onStairs: false,
   };
 }

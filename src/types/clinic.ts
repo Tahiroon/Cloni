@@ -224,7 +224,11 @@ export interface ClinicalCase {
   orthosisType?: OrthosisType;
 }
 
-type PatientState =
+export type PatientTransportMode = 'walk' | 'car' | 'raksha';
+
+export type PatientState =
+  | 'arriving_by_vehicle'
+  | 'exiting_vehicle'
   | 'arriving'
   | 'checkin_at_desk'
   | 'walking_to_water'
@@ -237,7 +241,9 @@ type PatientState =
   | 'ready_for_exam'
   | 'in_exam'
   | 'in_treatment'
-  | 'treated_leaving';
+  | 'treated_leaving'
+  | 'waiting_for_pickup'
+  | 'boarding_vehicle';
 
 export type CharacterPose = 'standing' | 'seated' | 'lying';
 
@@ -443,6 +449,12 @@ export interface PatientEntity {
   modelKey?: string;
   attachedDevices?: PatientAttachedDevice[];
   sessionPosture?: FppPatientPosture;
+  arrivalMode?: PatientTransportMode;
+  departureMode?: PatientTransportMode;
+  transportVehicleId?: string;
+  transportTimer?: number;
+  transportColorIdx?: number;
+  walkExitDir?: 1 | -1;
 }
 
 export interface Mission {
@@ -498,6 +510,12 @@ export interface PlayerCharacterConfig {
   gender: PlayerGender;
   outfitId: PlayerOutfitId;
   hasTarha: boolean;
+  displayName?: string;
+  skinTone?: string;
+  eyewearStyle?: EyewearStyle;
+  eyewearColor?: string;
+  scrubColorOverride?: string;
+  showStethoscope?: boolean;
 }
 
 export interface ClinicSaveState {

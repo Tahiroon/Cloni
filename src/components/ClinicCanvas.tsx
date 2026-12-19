@@ -81,6 +81,10 @@ import {
   hasDeviceProbes,
   isContinuousHandheldDevice,
 } from '../engine3d/fppEquipment3d';
+import type {
+  PatientTransportRequest,
+  PatientTransportStatus,
+} from '../engine3d/sudaneseExterior3d';
 import {
   createFppClinicianHands3D,
   createFppRoomBackdrop3D,
@@ -161,6 +165,8 @@ interface ClinicCanvasProps {
   staff: StaffMember[];
   playerProfile?: PlayerCharacterConfig;
   showPlayerCharacter?: boolean;
+  monumentTitle?: string;
+  graphicsQuality?: 'eco' | 'balanced' | 'high';
   floatingFeedbacks: FloatingFeedback[];
   placementDraft: PlacementDraft | null;
   editMode: boolean;
@@ -205,7 +211,14 @@ interface ClinicCanvasProps {
   onOrbitStepDelta?: (delta: number) => void;
   shortcutsBlocked?: boolean;
   hideInternalLoader?: boolean;
+  transportApiRef?: React.MutableRefObject<PatientTransportApi | null>;
   onSceneReady?: () => void;
+}
+
+export interface PatientTransportApi {
+  dispatch: (req: PatientTransportRequest) => void;
+  getState: (id: string) => PatientTransportStatus | null;
+  notifyTransferred: (id: string) => void;
 }
 
 function probeSoftwareWebGL(): boolean {
@@ -355,6 +368,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
   staff,
   playerProfile,
   showPlayerCharacter = true,
+  monumentTitle,
+  graphicsQuality = 'balanced',
   floatingFeedbacks,
   placementDraft,
   editMode,
@@ -399,6 +414,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
   onOrbitStepDelta,
   shortcutsBlocked = false,
   hideInternalLoader = false,
+  transportApiRef,
   onSceneReady,
 }) => {
   const viewport = useViewportProfile();
@@ -602,6 +618,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     staff,
     playerProfile,
     showPlayerCharacter,
+    monumentTitle,
+    graphicsQuality,
     floatingFeedbacks,
     placementDraft,
     editMode,
@@ -644,6 +662,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     staff,
     playerProfile,
     showPlayerCharacter,
+    monumentTitle,
+    graphicsQuality,
     floatingFeedbacks,
     placementDraft,
     editMode,
@@ -1073,10 +1093,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         : 8;
     const isLowEndDevice = isMobileGpu || hwCores <= 4 || devMem <= 4;
     const isLowMemMobile = isMobileGpu && (hwCores <= 4 || devMem <= 4);
-    setHumanoidMobileMode(isMobileGpu);
+    setHumanoidMobileMode(isMobileGpu, isLowMemMobile);
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl && !isLowMemMobile,
-      powerPreference: isMobileGpu ? 'default' : 'high-performance',
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance',
     });
     const gl = renderer.getContext();
 
@@ -1089,12 +1109,17 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     const maxSurfaceSize = Math.max(512, Math.min(maxTexSize, maxRbSize));
 
     let adaptiveDprScale = 1.0;
+    let lastGraphicsQuality = latestRef.current.graphicsQuality || 'balanced';
     const getTargetDpr = (w: number, h: number) => {
       if (isSoftwareGl) return 1;
       const rawDpr = window.devicePixelRatio || 1;
-      const maxCap = isMobileGpu ? (isLowMemMobile ? 1.15 : 1.35) : 1.75;
+      const q = latestRef.current.graphicsQuality || 'balanced';
+      const maxCap = q === 'eco' ? 1.15 : q === 'high' ? 2.25 : isLowMemMobile ? 1.65 : 2.0;
       const baseDpr = Math.min(rawDpr, maxCap);
-      const minFloor = Math.min(baseDpr, isMobileGpu ? 0.72 : 1.0);
+      const minFloor = Math.min(
+        baseDpr,
+        q === 'eco' ? 0.9 : q === 'high' ? 1.6 : isLowMemMobile ? 1.2 : isMobileGpu ? 1.35 : 1.5
+      );
       const scaled = Math.max(minFloor, baseDpr * adaptiveDprScale);
       return Math.min(scaled, maxSurfaceSize / Math.max(1, w, h));
     };
@@ -1103,9 +1128,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.1;
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = isLowMemMobile ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
     renderer.domElement.style.display = 'block';
@@ -1143,14 +1168,14 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     sunLight.target.position.set(13, 0, 12);
     scene.add(sunLight.target);
     if (!isSoftwareGl) {
-      const shadowRes = isMobileGpu
-        ? Math.min(512, maxTexSize)
-        : isLowEndDevice
-          ? Math.min(1024, maxTexSize)
+      const shadowRes = isLowMemMobile
+        ? Math.min(1024, maxTexSize)
+        : isMobileGpu || isLowEndDevice
+          ? Math.min(1536, maxTexSize)
           : Math.min(2048, maxTexSize);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-      sunLight.shadow.radius = isMobileGpu ? 1.0 : 2.0;
+      sunLight.shadow.radius = isLowMemMobile ? 1.5 : isMobileGpu ? 1.9 : 2.1;
       sunLight.shadow.camera.near = 6;
       sunLight.shadow.camera.far = 104;
       sunLight.shadow.camera.left = -30;
@@ -1174,10 +1199,17 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     let actorsOrEquipMoving = false;
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const effectiveAniso = isMobileGpu ? Math.min(2, maxAniso) : Math.min(8, maxAniso);
+    const effectiveAniso = isLowMemMobile
+      ? Math.min(8, maxAniso)
+      : Math.min(16, maxAniso);
     const textures: TextureBundle = createTextureBundle(effectiveAniso, {
-      mobileOptimized: isMobileGpu,
+      mobileOptimized: isLowMemMobile,
     });
+    let lastAppliedMonumentTitle = 'عيادة د. demo';
+    if (latestRef.current.monumentTitle && latestRef.current.monumentTitle !== lastAppliedMonumentTitle) {
+      lastAppliedMonumentTitle = latestRef.current.monumentTitle;
+      textures.updateMonumentTitle(lastAppliedMonumentTitle);
+    }
     const pbrCharMaps = {
       contactShadowTex: textures.contactShadow,
       skinMicroMap: textures.skinMicroMap,
@@ -2782,7 +2814,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
     // Pre-allocated PointLight Pool (wall-wash & lamp halos illuminate secondary fixtures at 0 shader cost)
     const SMART_LIGHT_POOL_SIZE = isSoftwareGl ? 2 : isMobileGpu ? 2 : 4;
-    const baseShadowIntervalMs = isMobileGpu ? 220 : isLowEndDevice ? 110 : 50;
+    const baseShadowIntervalMs = isLowMemMobile ? 120 : isMobileGpu ? 85 : 50;
     let shadowIntervalMs = baseShadowIntervalMs;
     const smartLightPool: THREE.PointLight[] = [];
     for (let i = 0; i < SMART_LIGHT_POOL_SIZE; i++) {
@@ -2827,6 +2859,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         bedTimer?: number;
         bedArriveTimer?: number;
         bedEdgeSign?: 1 | -1;
+        bedRollSign?: 1 | -1;
         bedStartX?: number;
         bedStartZ?: number;
         lastSeatItemId?: string;
@@ -3089,7 +3122,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           worldHandle.villaWinMat.emissiveIntensity = 0.08 + nightBlend * 1.65;
           worldHandle.interiorCoveMat.emissiveIntensity = 0.22 + nightBlend * 1.15;
           worldHandle.entranceSconceMat.emissiveIntensity = 0.1 + nightBlend * 1.55;
-          worldHandle.facadeSignMat.emissiveIntensity = 0.32 + nightBlend * 1.4;
+          worldHandle.facadeSignMat.emissiveIntensity = 0.56 + nightBlend * 1.15;
           worldHandle.pillarLanternMat.emissiveIntensity = 0.1 + nightBlend * 0.85;
         }
       }
@@ -3415,6 +3448,14 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       }
       worldHandle = buildClinicWorld3D(nextRooms, textures, nextRemovedTreeIds);
       worldLayer.add(worldHandle.group);
+      if (transportApiRef) {
+        const wh = worldHandle;
+        transportApiRef.current = {
+          dispatch: (req) => wh.dispatchPatientTransport?.(req),
+          getState: (id) => wh.getPatientTransportState?.(id) ?? null,
+          notifyTransferred: (id) => wh.notifyPassengerTransferred?.(id),
+        };
+      }
       atmoDirty = true;
       shadowsDirty = true;
       updateAtmosphereAndLights(performance.now() * 0.001, 0.05);
@@ -5546,7 +5587,36 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           entry.lastLogicalZ = p.gridY;
         }
 
+        if (p.state === 'arriving_by_vehicle') {
+          entry.visX = p.gridX + 0.5;
+          entry.visZ = p.gridY + 0.5;
+          entry.groundY = getSurfaceElevation(entry.visX, entry.visZ).actorY;
+          entry.rig.root.visible = false;
+          entry.rig.root.scale.set(1, 1, 1);
+          entry.walkBlend = 0;
+          entry.sitBlend = 0;
+          entry.lieBlend = 0;
+          entry.vx = 0;
+          entry.vz = 0;
+          continue;
+        }
+
+        const isVehicleTransfer =
+          p.state === 'exiting_vehicle' || p.state === 'boarding_vehicle';
+        const isWaitingPickup = p.state === 'waiting_for_pickup';
         entry.rig.root.visible = true;
+        // Full 1:1 natural scale at all times — duck gently through the raksha/car doorway instead of popping!
+        entry.rig.root.scale.set(1, 1, 1);
+        let vehicleDuck = 0;
+        if (p.state === 'exiting_vehicle') {
+          const et = THREE.MathUtils.clamp((p.transportTimer || 0) / 1350, 0, 1);
+          // Smoothly crouch out of the doorway during the first 48%, then stand upright naturally
+          vehicleDuck = et < 0.48 ? Math.sin(((0.48 - et) / 0.48) * (Math.PI * 0.5)) * 0.92 : 0;
+        } else if (p.state === 'boarding_vehicle') {
+          const bt = THREE.MathUtils.clamp((p.transportTimer || 0) / 1150, 0, 1);
+          // Walk cleanly up to the door, then duck gently in during the final 45%
+          vehicleDuck = bt > 0.55 ? Math.sin(((bt - 0.55) / 0.45) * (Math.PI * 0.5)) * 0.95 : 0;
+        }
 
         const isFppTarget = curFppId === p.id;
         const isAtStation =
@@ -5568,6 +5638,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               spr === 'tilt_table')
         );
         const hScale = p.heightScale || 1;
+        const bScale = p.buildScale || 1;
         const stationMeshEntry = station ? itemMeshes.get(station.instanceId) : undefined;
         const tiltRig = stationMeshEntry?.mesh.userData.tiltTableRig as TiltTableRigMeta | undefined;
         const tiltAlpha =
@@ -5579,6 +5650,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                 : 0
             : 0;
 
+        // Natural 2-stage human bed posture rolling (never snaps like a robot!)
+        // Always finish reclining to supine BEFORE rolling onto side/prone, and roll back to supine BEFORE sitting up.
         let targetBodyRoll = 0;
         let targetProne = 0;
         let targetRight = 0;
@@ -5586,9 +5659,18 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const effClinicPosture: FppPatientPosture = isFppTarget
           ? curFppPosture ?? p.sessionPosture ?? 'sitting'
           : p.sessionPosture ?? (p.state === 'in_treatment' ? 'supine' : 'sitting');
-        if (isLyingStation && (isFppTarget || p.sessionPosture)) {
+        const rollReadyOnBed = !isLyingStation || entry.lieBlend >= 0.86;
+        if (isLyingStation && (isFppTarget || p.sessionPosture) && rollReadyOnBed) {
           if (effClinicPosture === 'prone') {
-            targetBodyRoll = entry.bodyRoll >= 0.05 ? Math.PI : -Math.PI;
+            if (!entry.bedRollSign) {
+              entry.bedRollSign = entry.actorSeed % 2 === 0 ? 1 : -1;
+            }
+            targetBodyRoll =
+              entry.bodyRoll > 0.25
+                ? Math.PI
+                : entry.bodyRoll < -0.25
+                  ? -Math.PI
+                  : entry.bedRollSign * Math.PI;
             targetProne = 1;
           } else if (effClinicPosture === 'right_side') {
             targetBodyRoll = -Math.PI / 2;
@@ -5598,13 +5680,35 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             targetLeft = 1;
           }
         }
-        entry.bodyRoll = THREE.MathUtils.damp(entry.bodyRoll, targetBodyRoll, 6.8, dt);
-        entry.proneBlend = THREE.MathUtils.damp(entry.proneBlend, targetProne, 7.2, dt);
-        entry.rightSideBlend = THREE.MathUtils.damp(entry.rightSideBlend, targetRight, 7.2, dt);
-        entry.leftSideBlend = THREE.MathUtils.damp(entry.leftSideBlend, targetLeft, 7.2, dt);
+        // Cap angular velocity at a relaxed human turning pace (~1.85 rad/s -> ~1.7s for supine <-> prone!)
+        const rollDelta = targetBodyRoll - entry.bodyRoll;
+        const maxRollStep = Math.max(0.008, dt * (Math.abs(rollDelta) < 0.45 ? 1.45 : 1.95));
+        if (Math.abs(rollDelta) <= maxRollStep) {
+          entry.bodyRoll = targetBodyRoll;
+        } else {
+          entry.bodyRoll += Math.sign(rollDelta) * maxRollStep;
+        }
+        // Smooth blend flags derived from actual body angle so head turn & shoulder lift follow the real roll
+        const absRoll = Math.abs(entry.bodyRoll);
+        const derivedProne = THREE.MathUtils.clamp((absRoll - Math.PI * 0.55) / (Math.PI * 0.45), 0, 1);
+        const derivedSide = Math.sin(Math.min(Math.PI, absRoll));
+        entry.proneBlend = THREE.MathUtils.damp(entry.proneBlend, targetProne > 0.5 ? derivedProne : Math.min(derivedProne, 0.25), 3.4, dt);
+        entry.rightSideBlend = THREE.MathUtils.damp(
+          entry.rightSideBlend,
+          entry.bodyRoll < -0.15 ? derivedSide * (targetRight > 0.5 ? 1 : 0.72) : 0,
+          3.4,
+          dt
+        );
+        entry.leftSideBlend = THREE.MathUtils.damp(
+          entry.leftSideBlend,
+          entry.bodyRoll > 0.15 ? derivedSide * (targetLeft > 0.5 ? 1 : 0.72) : 0,
+          3.4,
+          dt
+        );
 
+        const buildPad = (bScale - 1.0) * 0.065;
         const postureHeightLift =
-          entry.proneBlend * 0.01 + (entry.rightSideBlend + entry.leftSideBlend) * 0.032;
+          entry.proneBlend * 0.012 + (entry.rightSideBlend + entry.leftSideBlend) * 0.032 + buildPad;
         const bedMattressTop = spr === 'exercise_mat' ? 0.066 : 0.52;
         const tiltDegRad =
           spr === 'tilt_table'
@@ -5683,7 +5787,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           entry.lastSeatItemId = undefined;
         }
 
-        // Chair turn-around-before-sitting: rotate to face outward at the approach tile BEFORE backing onto the cushion
+        // Strict 3-phase chair seating choreography:
+        // Phase 1: Walk forward facing velocity all the way to the approach tile (chair stays solid).
+        // Phase 2: Stop at approach tile and rotate cleanly in place to face outward (seatFacingRad).
+        // Phase 3: Only once aligned, glide straight back onto cushion while sitBlend rises (walkBlend = 0).
         const headingToChair =
           (p.state === 'walking_to_wait' ||
             p.state === 'waiting_checkin' ||
@@ -5696,16 +5803,35 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const appWorldX = p.seatApproachX !== undefined ? p.seatApproachX + 0.5 : seatWorldX;
         const appWorldZ = p.seatApproachY !== undefined ? p.seatApproachY + 0.5 : seatWorldZ;
         const distToApp = Math.hypot(appWorldX - entry.visX, appWorldZ - entry.visZ);
+        const seatFacingDiff =
+          headingToChair && p.seatFacingRad !== undefined
+            ? angleDiffAbs(entry.facingRad, p.seatFacingRad)
+            : 0;
+        const atApproachSpot =
+          Boolean(headingToChair) && p.path.length <= 1 && distToApp <= 0.36;
         const inPreSitTurnZone =
           Boolean(headingToChair) &&
           !isSeatedWait &&
-          entry.sitBlend < 0.18 &&
+          entry.sitBlend < 0.14 &&
+          atApproachSpot &&
+          seatFacingDiff >= 0.26;
+        const inSeatBackingGlide =
+          Boolean(headingToChair) &&
+          !isSeatedWait &&
+          entry.sitBlend < 0.85 &&
           p.path.length <= 1 &&
-          distToApp < 0.78 &&
-          angleDiffAbs(entry.facingRad, p.seatFacingRad!) >= 0.35;
-        if (inPreSitTurnZone) {
+          (entry.sitBlend >= 0.14 || (atApproachSpot && seatFacingDiff < 0.26));
+        const waitSeatedNeedsTurn =
+          Boolean(headingToChair) &&
+          isSeatedWait &&
+          entry.sitBlend < 0.28 &&
+          seatFacingDiff >= 0.28;
+        if (inPreSitTurnZone || waitSeatedNeedsTurn) {
           targetX = appWorldX;
           targetZ = appWorldZ;
+        } else if (inSeatBackingGlide) {
+          targetX = seatWorldX;
+          targetZ = seatWorldZ;
         } else if (!isAtStation && !isSeatedWait && p.path.length > 0) {
           const wp = p.path[0];
           const ldx = wp.x - entry.leadX;
@@ -5853,7 +5979,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               } else if (rollClearedToSit) {
                 entry.bedTimer = Math.max(0, (entry.bedTimer ?? 1.5) - dt * 1.2);
               }
-              const u = THREE.MathUtils.clamp((entry.bedTimer ?? 0) / 1.4, 0, 1);
+              const u = THREE.MathUtils.clamp((entry.bedTimer ?? 0) / 1.95, 0, 1);
               const s = u * u * (3 - 2 * u);
               const moveFrac = Math.min(1, u / 0.72);
               const moveS = moveFrac * moveFrac * (3 - 2 * moveFrac);
@@ -5884,7 +6010,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               bedTargetLie = 1;
               if (!wantsLieOnBed && rollClearedToSit) {
                 entry.bedPhase = 'reclining';
-                entry.bedTimer = 1.4;
+                entry.bedTimer = 1.95;
                 entry.bedStartX = edgePt.x;
                 entry.bedStartZ = edgePt.z;
               }
@@ -5998,11 +6124,11 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           }
         }
 
-        // Enforce world-space wall & furniture non-clipping on the interpolated visual position while walking
+        // Enforce world-space wall & furniture non-clipping on the interpolated visual position while walking.
+        // Only ignore the target chair's box during Phase 3 (already aligned straight back onto the cushion!).
         const nearChairFinal =
-          (p.state === 'walking_to_wait' || p.state === 'walking_to_treatment_wait') &&
-          p.path.length <= 1 &&
-          Math.hypot(targetX - prevVisX, targetZ - prevVisZ) < 1.35;
+          inSeatBackingGlide &&
+          Math.hypot(seatWorldX - prevVisX, seatWorldZ - prevVisZ) < 1.05;
         const visualIgnoreId =
           isAtStation
             ? p.assignedStationId || undefined
@@ -6020,7 +6146,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                       ? p.assignedStationId || undefined
                       : p.leavingItemId;
 
-        if (!isAtStation && !isSeatedWait && !risingFromBed && !risingFromChair) {
+        if (!isAtStation && !isSeatedWait && !risingFromBed && !risingFromChair && !isVehicleTransfer && !isWaitingPickup) {
           const clamped = resolveWorldStep(
             prevVisX,
             prevVisZ,
@@ -6084,8 +6210,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
         const distToSeat = Math.hypot(seatWorldX - entry.visX, seatWorldZ - entry.visZ);
         const readySeatPos =
-          (isSeatedWait && distToSeat < 0.34) || Boolean(isBikeStation && distRem < 0.24);
-        const facingReady = angleDiffAbs(entry.facingRad, effSeatTargetFacing) < 0.55;
+          ((isSeatedWait || inSeatBackingGlide) && distToSeat < 0.34) ||
+          Boolean(isBikeStation && distRem < 0.24);
+        const facingReady = angleDiffAbs(entry.facingRad, effSeatTargetFacing) < 0.32;
         const shouldSit = isLyingStation
           ? bedTargetSit
           : risingFromBed
@@ -6097,6 +6224,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           !holdForBedRise &&
           !holdForChairStand &&
           !inPreSitTurnZone &&
+          !waitSeatedNeedsTurn &&
+          !inSeatBackingGlide &&
           !(isSeatedWait && readySeatPos);
         const logicalMoving = allowWalkMotion && (p.path.length > 0 || distRem > 0.05);
         // Never animate walk stride while standing still, turning in front of a chair, sitting down, or reclining!
@@ -6172,10 +6301,16 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         );
 
         const surfPt = getSurfaceElevation(entry.visX, entry.visZ);
+        const groundDampRate =
+          surfPt.actorY > entry.groundY && surfPt.onStairs
+            ? 30.0
+            : surfPt.onStairs
+              ? 24.0
+              : 20.0;
         entry.groundY = THREE.MathUtils.damp(
           entry.groundY,
           surfPt.actorY,
-          surfPt.onStairs ? 22.0 : 18.0,
+          groundDampRate,
           dt
         );
         const inStairApproachPt =
@@ -6189,19 +6324,16 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         entry.stairClimb = THREE.MathUtils.damp(entry.stairClimb, rawStairClimbPt, 11.0, dt);
 
         const prevFacingPt = entry.facingRad;
-        const nearChairTurnZone =
-          Boolean(headingToChair) && Math.hypot(seatWorldX - entry.visX, seatWorldZ - entry.visZ) < 1.05;
         if (stepDist > 0.0005 && (isMoving || entry.walkBlend > 0.04)) {
           const hScalePt = Math.max(0.82, p.heightScale || 1);
           entry.walkPhase += (stepDist * (surfPt.onStairs ? 7.4 : 5.95)) / hScalePt;
           if (
             stepDist > 0.0008 &&
             isMoving &&
-            !nearChairTurnZone &&
             !(isLyingStation && bedDesiredFacing !== null)
           ) {
             const targetAngle = Math.atan2(mdx, mdz);
-            entry.facingRad = lerpAngle(entry.facingRad, targetAngle, Math.min(1, dt * 7.6));
+            entry.facingRad = lerpAngle(entry.facingRad, targetAngle, Math.min(1, dt * 8.6));
           }
         }
 
@@ -6212,7 +6344,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           entry.facingRad = lerpAngle(entry.facingRad, bedDesiredFacing, Math.min(1, dt * 12));
         } else if (risingFromBed && entry.lastBedEdgeFacing !== undefined) {
           entry.facingRad = lerpAngle(entry.facingRad, entry.lastBedEdgeFacing, Math.min(1, dt * 7.5));
-        } else if (!isMoving || nearChairTurnZone || inPreSitTurnZone) {
+        } else if (!isMoving || inPreSitTurnZone || waitSeatedNeedsTurn || inSeatBackingGlide) {
           if (p.state === 'checkin_at_desk') {
             const recStaff = curStaff.find((st) => st.role === 'receptionist' && st.hired);
             const recRig = recStaff ? staffRigs.get(recStaff.id) : undefined;
@@ -6265,13 +6397,16 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                 wc.returnedCup.visible = true;
               }
             }
-          } else if (headingToChair && (isSeatedWait || nearChairTurnZone || inPreSitTurnZone)) {
+          } else if (
+            headingToChair &&
+            (isSeatedWait || inPreSitTurnZone || waitSeatedNeedsTurn || inSeatBackingGlide)
+          ) {
             const table = cachedCoffeeTableItem;
             const fallbackAngle = table
               ? Math.atan2(table.gridX + 0.5 - entry.visX, table.gridY + 0.5 - entry.visZ)
               : 0;
             const seatAngle = p.seatFacingRad !== undefined ? p.seatFacingRad : fallbackAngle;
-            entry.facingRad = lerpAngle(entry.facingRad, seatAngle, Math.min(1, dt * 14));
+            entry.facingRad = lerpAngle(entry.facingRad, seatAngle, Math.min(1, dt * 13.5));
           } else if (
             (p.state === 'waiting_checkin' || p.state === 'waiting_in_treatment') &&
             p.isSeatedWait === false
@@ -6284,6 +6419,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             entry.facingRad = lerpAngle(entry.facingRad, lookAngle, Math.min(1, dt * 4.5));
           } else if (isAtStation && stationFacing !== null) {
             entry.facingRad = lerpAngle(entry.facingRad, stationFacing, Math.min(1, dt * 10));
+          } else if (isWaitingPickup) {
+            // Calmly face the East street curb waiting for the pickup car/raksha
+            entry.facingRad = lerpAngle(entry.facingRad, Math.PI / 2, Math.min(1, dt * 6));
           }
         }
 
@@ -6367,6 +6505,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           sitBlend: entry.sitBlend,
           lieBlend: entry.lieBlend,
           doorPush: entry.doorPush,
+          vehicleDuck,
           seatHeight: effectiveSeatHeight,
           lyingHeight: effectiveLyingHeight,
           bedBodyZOffset: effectiveBedZOffset,
@@ -6470,23 +6609,34 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             : activeProfile.hasTarha
           : false;
         const playerHasNiqab = Boolean(isFemalePlayer && outfitMeta?.hasNiqab);
+        const effectiveShowSteth =
+          activeProfile.showStethoscope === false
+            ? false
+            : Boolean(outfitMeta?.hasStethoscope);
+        const effPlayerSkin = activeProfile.skinTone || PLAYER_DEFAULT_SKIN;
+        const effPlayerScrub = activeProfile.scrubColorOverride || '';
+        const effPlayerEyewear = activeProfile.eyewearStyle || 'none';
+        const effPlayerEyewearColor = activeProfile.eyewearColor || '#1e293b';
         const appearanceKey = isPlayerActor
-          ? `${activeProfile.gender}|${activeProfile.outfitId}|${effectivePlayerTarha ? 1 : 0}`
+          ? `${activeProfile.gender}|${activeProfile.outfitId}|${effectivePlayerTarha ? 1 : 0}|${effPlayerSkin}|${effPlayerScrub}|${effPlayerEyewear}|${effPlayerEyewearColor}|${effectiveShowSteth ? 1 : 0}`
           : `${s.id}|${s.skinTone}|${s.scrubColor}`;
 
         const staffAppearance =
           isPlayerActor && outfitMeta
             ? {
-                skinTone: PLAYER_DEFAULT_SKIN,
+                skinTone: effPlayerSkin,
                 hairColor: '#18100c',
-                shirtColor: outfitMeta.shirtColor,
+                shirtColor: effPlayerScrub || outfitMeta.shirtColor,
                 pantsColor: outfitMeta.pantsColor,
                 hasHijab: effectivePlayerTarha,
                 hasNiqab: playerHasNiqab,
                 isFemale: isFemalePlayer,
                 outfitStyle: outfitMeta.outfitStyle,
                 medicalWear: outfitMeta.medicalWear,
-                hasStethoscope: outfitMeta.hasStethoscope,
+                scrubColorOverride: effPlayerScrub || undefined,
+                hasStethoscope: effectiveShowSteth,
+                eyewearStyle: effPlayerEyewear,
+                eyewearColor: effPlayerEyewearColor,
                 shirtStyle: outfitMeta.medicalWear === 'none' && !isFemalePlayer ? ('shirt' as const) : undefined,
                 isStaff: false,
                 isPlayer: true,
@@ -8487,19 +8637,18 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       const dt = Math.min(0.08, Math.max(0.001, rawDt));
       lastMs = nowMs;
 
-      // Adaptive performance governor: steps DPR down smoothly on phones under heavy GPU load
+      // Gentle smart adaptive DPR governor: preserves sharp edges & signage while smoothing heavy sustained lag (< 24 FPS)
       if (!isSoftwareGl && rawDt > 0.004 && rawDt < 0.15) {
         perfAvgDt = perfAvgDt * 0.92 + rawDt * 0.08;
-        if (nowMs - perfWindowStartMs >= 1600) {
+        if (nowMs - perfWindowStartMs >= 2000) {
           perfWindowStartMs = nowMs;
-          const minScale = isMobileGpu ? 0.72 : 0.85;
-          if (perfAvgDt > 0.036 && adaptiveDprScale > minScale) {
-            adaptiveDprScale = Math.max(minScale, adaptiveDprScale - 0.14);
-            shadowIntervalMs = Math.round(baseShadowIntervalMs * 1.5);
+          if (perfAvgDt > 0.042 && adaptiveDprScale > 0.88) {
+            adaptiveDprScale = 0.88;
+            shadowIntervalMs = Math.round(baseShadowIntervalMs * 1.35);
             renderer.setPixelRatio(getTargetDpr(containerW, containerH));
             renderer.setSize(containerW, containerH, false);
-          } else if (perfAvgDt < 0.019 && adaptiveDprScale < 1.0) {
-            adaptiveDprScale = Math.min(1.0, adaptiveDprScale + 0.1);
+          } else if (perfAvgDt < 0.022 && adaptiveDprScale < 1.0) {
+            adaptiveDprScale = 1.0;
             shadowIntervalMs = baseShadowIntervalMs;
             renderer.setPixelRatio(getTargetDpr(containerW, containerH));
             renderer.setSize(containerW, containerH, false);
@@ -10805,6 +10954,17 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         if (hasPlacedDisplayKiosk || hasDraftDisplayKiosk) {
           textures.updateReceptionScreen(tSec);
         }
+        const curQuality = latestRef.current.graphicsQuality || 'balanced';
+        if (curQuality !== lastGraphicsQuality) {
+          lastGraphicsQuality = curQuality;
+          renderer.setPixelRatio(getTargetDpr(containerW, containerH));
+          renderer.setSize(containerW, containerH);
+        }
+        const curMonumentTitle = latestRef.current.monumentTitle || 'عيادة د. demo';
+        if (curMonumentTitle !== lastAppliedMonumentTitle) {
+          lastAppliedMonumentTitle = curMonumentTitle;
+          textures.updateMonumentTitle(curMonumentTitle);
+        }
 
         syncAndAnimateActors(tSec, dt, null);
 
@@ -11130,6 +11290,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       fppDropDiscGeom.dispose();
       fppDropDiscMat.dispose();
       if (fppCommandRef) fppCommandRef.current = null;
+      if (transportApiRef) transportApiRef.current = null;
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       document.removeEventListener('visibilitychange', handlePageResume);

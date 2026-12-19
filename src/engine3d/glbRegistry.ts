@@ -40,7 +40,7 @@ interface GlbRegistry {
   onAssetLoaded: (cb: (key: string) => void) => () => void;
 }
 
-const ASSET_CACHE_NAME = 'therason-clinic-assets-v7';
+const ASSET_CACHE_NAME = 'therason-clinic-assets-v8';
 const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v1',
   'therason-clinic-assets-v2',
@@ -48,12 +48,19 @@ const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v4',
   'therason-clinic-assets-v5',
   'therason-clinic-assets-v6',
+  'therason-clinic-assets-v7',
 ];
 
 const IS_MOBILE_DEVICE =
   typeof navigator !== 'undefined' &&
   (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 1 && typeof window !== 'undefined' && window.innerWidth < 1024));
+
+const IS_LOW_MEM_MOBILE =
+  IS_MOBILE_DEVICE &&
+  typeof navigator !== 'undefined' &&
+  ((navigator.hardwareConcurrency || 8) <= 4 ||
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
 
 // Tier 1 (Priority Core): Small clinic furniture, nature, animation packs & primary Rocketbox avatars
 const CORE_MODEL_PATHS: Record<string, string> = {
@@ -81,12 +88,17 @@ const CORE_MODEL_PATHS: Record<string, string> = {
   rb_doc_male: '/models/rocketbox/Medical_Male_01.glb',
   rb_doc_female: '/models/rocketbox/Medical_Female_02.glb',
   rb_male_jalabiya: '/models/rocketbox/Male_Adult_15.glb',
+  rb_male_casual: '/models/rocketbox/Male_Adult_18.glb',
   rb_female_hijab: '/models/rocketbox/Female_Adult_06.glb',
+  rb_female_abaya: '/models/rocketbox/Female_Adult_10.glb',
+  rb_female_niqab: '/models/rocketbox/Female_Adult_16.glb',
+  rb_female_elder: '/models/rocketbox/Female_Adult_09.glb',
+  rb_scrubs_female: '/models/rocketbox/Medical_Female_01.glb',
   rb_male_elder: '/models/rocketbox/Male_Adult_03.glb',
   rb_boy_1: '/models/rocketbox/Male_Child_02.glb',
 };
 
-// Tier 2 (Deferred Streaming): FPP hands + additional diverse Rocketbox avatars (skipped extra characters on mobile to save ~5MB download & huge RAM)
+// Tier 2 (Deferred Streaming): FPP hands + additional diverse Rocketbox avatars (skipped extra characters on mobile to save download & RAM)
 const EXTENDED_MODEL_PATHS: Record<string, string> = IS_MOBILE_DEVICE
   ? {
       hand_left: '/models/chars/hand_left.glb',
@@ -97,14 +109,9 @@ const EXTENDED_MODEL_PATHS: Record<string, string> = IS_MOBILE_DEVICE
       hand_right: '/models/chars/hand_right.glb',
       rb_male_young_1: '/models/rocketbox/Male_Adult_04.glb',
       rb_male_young_2: '/models/rocketbox/Male_Adult_12.glb',
-      rb_male_casual: '/models/rocketbox/Male_Adult_18.glb',
-      rb_female_abaya: '/models/rocketbox/Female_Adult_10.glb',
-      rb_female_niqab: '/models/rocketbox/Female_Adult_16.glb',
-      rb_female_elder: '/models/rocketbox/Female_Adult_09.glb',
       rb_boy_2: '/models/rocketbox/Male_Child_01.glb',
       rb_girl_hijab: '/models/rocketbox/Female_Child_02.glb',
       rb_doc_elder: '/models/rocketbox/Medical_Male_03.glb',
-      rb_scrubs_female: '/models/rocketbox/Medical_Female_01.glb',
     };
 
 const EXTRA_TEXTURE_ASSETS: Array<{ key: string; url: string; contentType: string }> = [
@@ -254,13 +261,13 @@ function refineGlbAssets(obj: THREE.Object3D, key = '') {
     key === 'furn_lamp_wall' ||
     key === 'furn_plant1' ||
     key === 'furn_monitor';
-  const anisoCap = IS_MOBILE_DEVICE ? 2 : 8;
+  const anisoCap = IS_LOW_MEM_MOBILE ? 8 : 16;
   obj.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {
       const m = child as THREE.Mesh;
-      // On mobile skip shadow casting on characters (they have contact shadow discs) & small props
-      m.castShadow = IS_MOBILE_DEVICE ? !(isRocketbox || isLightProp) : !isLightProp;
-      m.receiveShadow = IS_MOBILE_DEVICE ? !(isRocketbox || isLightProp) : true;
+      // Skip shadow casting only on tiny decorative props, and on characters only for truly low-memory phones
+      m.castShadow = IS_LOW_MEM_MOBILE ? !(isRocketbox || isLightProp) : !isLightProp;
+      m.receiveShadow = IS_LOW_MEM_MOBILE ? !(isRocketbox || isLightProp) : true;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
         m.frustumCulled = false;
       }
@@ -283,9 +290,7 @@ function refineGlbAssets(obj: THREE.Object3D, key = '') {
         for (const tex of texSlots) {
           if (!tex) continue;
           tex.magFilter = THREE.LinearFilter;
-          tex.minFilter = IS_MOBILE_DEVICE
-            ? THREE.LinearMipmapNearestFilter
-            : THREE.LinearMipmapLinearFilter;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
           tex.generateMipmaps = true;
           tex.anisotropy = Math.min(anisoCap, Math.max(1, maxGlbAnisotropy));
           tex.needsUpdate = true;

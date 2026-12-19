@@ -9,8 +9,15 @@ import {
 } from '../engine/isometricMath';
 import { ClinicRoom, SpriteKind } from '../types/clinic';
 import { glbRegistry } from './glbRegistry';
-import { buildSudaneseExterior3D, createNeemFoliageTexture, createNeemBoughGeometry, createNeemSkirtGeometry } from './sudaneseExterior3d';
-import { drawTherasonMark, TextureBundle } from './textures3d';
+import {
+  buildSudaneseExterior3D,
+  createNeemFoliageTexture,
+  createNeemBoughGeometry,
+  createNeemSkirtGeometry,
+  PatientTransportRequest,
+  PatientTransportStatus,
+} from './sudaneseExterior3d';
+import { applyCrispSignageShader, drawTherasonMark, TextureBundle } from './textures3d';
 
 export { WORLD_TREES };
 export type { WorldTreeDef };
@@ -182,6 +189,9 @@ export interface ClinicWorldHandle {
   worldTreeHitMeshes: THREE.Group;
   lockedRoomCovers: THREE.Mesh[];
   updateExterior?: (timeSec: number, nightBlend: number) => void;
+  dispatchPatientTransport?: (req: PatientTransportRequest) => void;
+  getPatientTransportState?: (id: string) => PatientTransportStatus | null;
+  notifyPassengerTransferred?: (id: string) => void;
   setZoomLod: (zoom: number) => void;
   dispose: () => void;
 }
@@ -1191,24 +1201,29 @@ export function buildClinicWorld3D(
   addPilaster(12, 22, 0.28, 1.15);
 
   // Clean Reception Brand Emblem + "Powered by طاهر محمد" directly on the middle plaster wall (no wood slats or sign frame)
-  const wallLogo = new THREE.Mesh(
-    trackGeom(new THREE.PlaneGeometry(2.64, 0.74)),
+  const wallLogoMat = applyCrispSignageShader(
     trackMat(
       makeMat({
         map: textures.therasonWall,
         emissiveMap: textures.therasonWall,
         emissive: 0xffffff,
-        emissiveIntensity: 0.18,
+        emissiveIntensity: 0.34,
         transparent: true,
         alphaTest: 0.02,
         depthWrite: false,
-        roughness: 0.58,
-        metalness: 0.04,
+        roughness: 0.86,
+        metalness: 0.0,
+        envMapIntensity: 0.12,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       })
-    )
+    ),
+    -1.25
+  );
+  const wallLogo = new THREE.Mesh(
+    trackGeom(new THREE.PlaneGeometry(2.64, 0.74)),
+    wallLogoMat
   );
   wallLogo.castShadow = false;
   wallLogo.receiveShadow = false;
@@ -1226,19 +1241,22 @@ export function buildClinicWorld3D(
   // Carved/engraved bas-relief wall inscription directly into the clinic plaster ("POWERED BY | طــاهـر محمد")
   const wallPoweredText = new THREE.Mesh(
     trackGeom(new THREE.PlaneGeometry(5.6, 1.05)),
-    trackMat(
-      makeMat({
-        map: textures.poweredByWall,
-        bumpMap: textures.poweredByWallBump,
-        bumpScale: 0.055,
-        transparent: true,
-        depthWrite: false,
-        roughness: 0.94,
-        metalness: 0.0,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      })
+    applyCrispSignageShader(
+      trackMat(
+        makeMat({
+          map: textures.poweredByWall,
+          bumpMap: textures.poweredByWallBump,
+          bumpScale: 0.055,
+          transparent: true,
+          depthWrite: false,
+          roughness: 0.94,
+          metalness: 0.0,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        })
+      ),
+      -1.0
     )
   );
   wallPoweredText.rotation.y = Math.PI / 2;
@@ -1436,31 +1454,35 @@ export function buildClinicWorld3D(
   const canopyBlue = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.4, 0.08, 2.86)), wainscotBlueMat);
   canopyBlue.position.set(0.46, 3.14, 0);
 
-  // Prominent Crisp High-Contrast "THERASON CLINIC" Facade Signboard
-  const facadeSignMat = trackMat(
-    makeMat({
-      map: textures.therasonFacadeSign,
-      emissiveMap: textures.therasonFacadeSign,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.46,
-      roughness: 0.44,
-      metalness: 0.04,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    })
+  // Prominent Crisp High-Contrast "THERASON CLINIC" Facade Signboard (exact 2048:576 aspect ratio, negative LOD bias)
+  const facadeSignMat = applyCrispSignageShader(
+    trackMat(
+      makeMat({
+        map: textures.therasonFacadeSign,
+        emissiveMap: textures.therasonFacadeSign,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.56,
+        roughness: 0.94,
+        metalness: 0.0,
+        envMapIntensity: 0.08,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    ),
+    -0.58
   );
-  const facadeBox = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.16, 1.04, 3.38)), darkMullionMat);
-  facadeBox.position.set(0.32, 3.74, 0);
+  const facadeBox = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.16, 1.18, 3.88)), darkMullionMat);
+  facadeBox.position.set(0.32, 3.8, 0);
   facadeBox.castShadow = true;
   const facadeBacking = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.025, 0.96, 3.28)),
-    trackMat(makeMat({ color: 0x0c2348, roughness: 0.5, metalness: 0.08 }))
+    trackGeom(new THREE.BoxGeometry(0.025, 1.1, 3.78)),
+    trackMat(makeMat({ color: 0x04122b, roughness: 0.85, metalness: 0.0 }))
   );
-  facadeBacking.position.set(0.408, 3.74, 0);
-  const facadeFace = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(3.26, 0.94)), facadeSignMat);
+  facadeBacking.position.set(0.408, 3.8, 0);
+  const facadeFace = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(3.74, 1.05)), facadeSignMat);
   facadeFace.rotation.y = Math.PI / 2;
-  facadeFace.position.set(0.425, 3.74, 0);
+  facadeFace.position.set(0.425, 3.8, 0);
   facadeFace.castShadow = false;
   facadeFace.receiveShadow = false;
 
@@ -1992,6 +2014,9 @@ export function buildClinicWorld3D(
     worldTreeHitMeshes,
     lockedRoomCovers,
     updateExterior: sudaneseExterior.updateExterior,
+    dispatchPatientTransport: sudaneseExterior.dispatchPatientTransport,
+    getPatientTransportState: sudaneseExterior.getPatientTransportState,
+    notifyPassengerTransferred: sudaneseExterior.notifyPassengerTransferred,
     setZoomLod,
     dispose: () => {
       sudaneseExterior.dispose();
@@ -6540,16 +6565,19 @@ export function createCatalogMesh3D(
         topRim.rotation.z = side * tilt;
       }
 
-      // Double-sided high-contrast matte flex-vinyl graphic face
-      // Gentle self-lit sheen keeps dark navy rich & white/gold letters razor-sharp 24/7 without night blowout
-      const faceMat = makeMat({
-        map: textures.therasonMonument,
-        emissiveMap: textures.therasonMonument,
-        emissive: 0xfff8ea,
-        emissiveIntensity: 0.24,
-        roughness: 0.64,
-        metalness: 0.02,
-      });
+      // Double-sided high-contrast matte flex-vinyl graphic face with negative mipmap LOD bias
+      const faceMat = applyCrispSignageShader(
+        makeMat({
+          map: textures.therasonMonument,
+          emissiveMap: textures.therasonMonument,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.34,
+          roughness: 0.9,
+          metalness: 0.0,
+          envMapIntensity: 0.1,
+        }),
+        -1.35
+      );
       const faceGeom = new THREE.PlaneGeometry(panelW, panelH);
 
       // Front face (+X, facing East main road & default camera) — tilted upward, reads left-to-right!

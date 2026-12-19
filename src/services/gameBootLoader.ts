@@ -140,7 +140,7 @@ function isSoftwareRenderer(): boolean {
   }
 }
 
-export const CURRENT_APP_BUILD = '2026-12-19-v7';
+export const CURRENT_APP_BUILD = '2026-12-19-v8';
 const APP_BUILD_STORAGE_KEY = 'therason_app_build_v';
 const RELOAD_GUARD_KEY = 'therason_reloaded_for_v';
 
@@ -149,7 +149,7 @@ let smartCacheInitStarted = false;
 /**
  * Registers the lightweight Service Worker with updateViaCache: 'none',
  * automatically purges stale legacy caches when the build version advances,
- * and performs at most ONE safe reload when a newer worker supersedes an old one.
+ * and performs at most ONE safe reload when a newer worker supersedes an older running build.
  */
 export function initSmartBrowserCache(): void {
   if (smartCacheInitStarted || typeof window === 'undefined') return;
@@ -167,8 +167,8 @@ export function initSmartBrowserCache(): void {
               keys
                 .filter(
                   (k) =>
-                    (k.startsWith('therason-clinic-shell-') && k !== 'therason-clinic-shell-v7') ||
-                    (k.startsWith('therason-clinic-assets-') && k !== 'therason-clinic-assets-v7') ||
+                    (k.startsWith('therason-clinic-shell-') && k !== 'therason-clinic-shell-v8') ||
+                    (k.startsWith('therason-clinic-assets-') && k !== 'therason-clinic-assets-v8') ||
                     k === 'therason-clinic-fonts-v1'
                 )
                 .map((k) => window.caches.delete(k).catch(() => false))
@@ -182,52 +182,66 @@ export function initSmartBrowserCache(): void {
   }
 
   if ('serviceWorker' in navigator) {
-    const hadController = Boolean(navigator.serviceWorker.controller);
-    const triggerSafeReload = () => {
-      try {
-        if (sessionStorage.getItem(RELOAD_GUARD_KEY) === CURRENT_APP_BUILD) return;
-        sessionStorage.setItem(RELOAD_GUARD_KEY, CURRENT_APP_BUILD);
-      } catch {
+    try {
+      const host = window.location.hostname || '';
+      const isDevPreview =
+        host === 'localhost' || host === '127.0.0.1' || host.startsWith('ais-dev-');
+
+      // In dev/preview iframes, unregister any stale cached SW so preview always loads live modules cleanly
+      if (isDevPreview) {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => false))))
+          .catch(() => {});
         return;
       }
-      window.location.reload();
-    };
 
-    navigator.serviceWorker.addEventListener('message', (event) => {
-      const data = event.data as { type?: string; version?: string } | null;
-      if (data?.type === 'THERASON_SW_UPDATED' && data.version && hadController) {
-        if (data.version !== CURRENT_APP_BUILD) {
-          triggerSafeReload();
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      const triggerSafeReload = (nextVersion: string) => {
+        try {
+          if (sessionStorage.getItem(RELOAD_GUARD_KEY) === nextVersion) return;
+          sessionStorage.setItem(RELOAD_GUARD_KEY, nextVersion);
+        } catch {
+          return;
         }
-      }
-    });
+        window.location.reload();
+      };
 
-    if (hadController) {
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        triggerSafeReload();
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const data = event.data as { type?: string; version?: string } | null;
+        if (
+          data?.type === 'THERASON_SW_UPDATED' &&
+          data.version &&
+          hadController &&
+          data.version !== CURRENT_APP_BUILD
+        ) {
+          triggerSafeReload(data.version);
+        }
       });
-    }
 
-    navigator.serviceWorker
-      .register(`/sw.js?v=${CURRENT_APP_BUILD}`, { scope: '/', updateViaCache: 'none' })
-      .then((reg) => {
-        if (reg.waiting) {
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-        }
-        reg.addEventListener('updatefound', () => {
-          const worker = reg.installing;
-          if (!worker) return;
-          worker.addEventListener('statechange', () => {
-            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-              worker.postMessage({ type: 'SKIP_WAITING' });
-            }
+      navigator.serviceWorker
+        .register(`/sw.js?v=${CURRENT_APP_BUILD}`, { scope: '/', updateViaCache: 'none' })
+        .then((reg) => {
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
+          reg.addEventListener('updatefound', () => {
+            const worker = reg.installing;
+            if (!worker) return;
+            worker.addEventListener('statechange', () => {
+              if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                worker.postMessage({ type: 'SKIP_WAITING' });
+              }
+            });
           });
+          void reg.update().catch(() => {});
+        })
+        .catch(() => {
+          // Graceful fallback when running in restricted embeds
         });
-        void reg.update().catch(() => {});
-      })
-      .catch(() => {
-        // Graceful fallback when running in restricted embeds
-      });
+    } catch {
+      // Ignore SW errors in restricted iframes
+    }
   }
 
   const storage = navigator.storage as (StorageManager & { persisted?: () => Promise<boolean> }) | undefined;
