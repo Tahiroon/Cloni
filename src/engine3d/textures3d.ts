@@ -347,6 +347,47 @@ export function createTextureBundle(
               g = g * (1 - vMix) + sheetOpts.veinRgb[1] * vMix;
               b = b * (1 - vMix) + sheetOpts.veinRgb[2] * vMix;
 
+              // Subtle inlaid border hairline & corner diamond rosette motifs (نقوش خفيفة واقعية)
+              const normX = localX / step;
+              const normY = localY / step;
+              const edgeU = Math.min(normX, 1 - normX);
+              const edgeV = Math.min(normY, 1 - normY);
+              const minUV = Math.min(edgeU, edgeV);
+              const maxUV = Math.max(edgeU, edgeV);
+              // Thin inner geometric frame lines
+              const frameA = Math.abs(minUV - 0.115) < 0.008 && maxUV > 0.105;
+              const frameB = Math.abs(minUV - 0.145) < 0.004 && maxUV > 0.138;
+              // Soft corner diamond rosette joining 4 corners
+              const cornerManh = edgeU + edgeV;
+              const cornerDiamond = cornerManh > 0.055 && cornerManh < 0.16 && Math.abs(cornerManh - 0.118) < 0.011;
+              const cornerDot = cornerManh < 0.068 && minUV > 0.022;
+              // Subtle center lattice diamond hairline
+              const centerManh = Math.abs(normX - 0.5) + Math.abs(normY - 0.5);
+              const centerMotif = Math.abs(centerManh - 0.28) < 0.006 || Math.abs(centerManh - 0.11) < 0.005;
+
+              let motifMix = 0;
+              if (cornerDiamond) motifMix = 0.22;
+              else if (cornerDot) motifMix = 0.18;
+              else if (frameA) motifMix = 0.14;
+              else if (frameB) motifMix = 0.08;
+              else if (centerMotif) motifMix = 0.075;
+
+              if (motifMix > 0) {
+                r = r * (1 - motifMix) + sheetOpts.veinRgb[0] * motifMix;
+                g = g * (1 - motifMix) + sheetOpts.veinRgb[1] * motifMix;
+                b = b * (1 - motifMix) + sheetOpts.veinRgb[2] * motifMix;
+              }
+              // Fine mineral terrazzo speckles for tactile realism
+              if (micro > 0.962) {
+                r -= 9;
+                g -= 10;
+                b -= 11;
+              } else if (micro < 0.028) {
+                r += 6;
+                g += 5;
+                b += 4;
+              }
+
               let bevelBoost = 0;
               if (edgeDist < TILE_INSET + 1.7) {
                 const isTop = localY < TILE_INSET + 1.7;
@@ -355,11 +396,11 @@ export function createTextureBundle(
                 const isRight = step - localX < TILE_INSET + 1.7;
                 const bFactor = 1 - (edgeDist - TILE_INSET) / 1.7;
                 if (edgeDist < TILE_INSET + 0.6) {
-                  bevelBoost = -20;
+                  bevelBoost = -18;
                 } else if (isTop || isLeft) {
-                  bevelBoost = 11 * bFactor;
+                  bevelBoost = 6 * bFactor;
                 } else if (isBottom || isRight) {
-                  bevelBoost = -13 * bFactor;
+                  bevelBoost = -9 * bFactor;
                 }
               }
 
@@ -374,12 +415,13 @@ export function createTextureBundle(
           return track(finalizeTexture(c, aniso, 1, 1, true));
         };
 
+        // Warm matte off-white / cream-limestone porcelain harmonizing with Sudanese environment
         const tileBlue = buildMedicalPorcelainSheet({
-          baseRgb: [219, 216, 210],
-          cloudRgb: [197, 201, 206],
-          veinRgb: [122, 132, 144],
-          groutRgb: [126, 134, 142],
-          groutCoreRgb: [78, 86, 96],
+          baseRgb: [198, 189, 176],
+          cloudRgb: [181, 172, 159],
+          veinRgb: [128, 118, 104],
+          groutRgb: [126, 118, 106],
+          groutCoreRgb: [86, 78, 68],
         });
 
         const tileBlueRough = (() => {
@@ -399,13 +441,14 @@ export function createTextureBundle(
               const p = idx * 4;
               let val: number;
               if (edgeDist < TILE_INSET) {
-                val = 216 + Math.round(tileMicroField[idx] * 18);
+                val = 236 + Math.round(tileMicroField[idx] * 14);
               } else if (edgeDist < TILE_INSET + 1.5) {
-                val = 144;
+                val = 212;
               } else {
                 const cloud = tileCloudField[idx];
                 const vein = tileVeinField[idx];
-                val = Math.round(74 + cloud * 22 - vein * 14 + tileMicroField[idx] * 8);
+                // True matte ceramic finish (eliminates harsh glaring white reflections!)
+                val = Math.round(188 + cloud * 26 - vein * 10 + tileMicroField[idx] * 14);
               }
               val = Math.max(0, Math.min(255, val));
               d[p] = val;
@@ -475,19 +518,19 @@ export function createTextureBundle(
         })();
 
         const gymRoyal = buildMedicalPorcelainSheet({
-          baseRgb: [194, 208, 221],
-          cloudRgb: [171, 188, 205],
-          veinRgb: [104, 126, 150],
-          groutRgb: [110, 126, 144],
-          groutCoreRgb: [70, 86, 104],
+          baseRgb: [182, 189, 194],
+          cloudRgb: [164, 173, 180],
+          veinRgb: [108, 120, 130],
+          groutRgb: [112, 120, 126],
+          groutCoreRgb: [74, 82, 90],
         });
 
         const tileMint = buildMedicalPorcelainSheet({
-          baseRgb: [196, 213, 206],
-          cloudRgb: [176, 196, 188],
-          veinRgb: [108, 134, 124],
-          groutRgb: [112, 132, 124],
-          groutCoreRgb: [72, 90, 84],
+          baseRgb: [184, 194, 186],
+          cloudRgb: [166, 179, 170],
+          veinRgb: [112, 126, 118],
+          groutRgb: [116, 126, 118],
+          groutCoreRgb: [76, 86, 78],
         });
 
         const courtyardPaver = (() => {
@@ -1098,36 +1141,55 @@ export function createTextureBundle(
     return track(finalizeTexture(c, aniso, 3, 2, true));
   })();
 
-  // 9. Multi-layered architectural plaster & stucco PBR set
+  // 9. Multi-layered architectural plaster & stucco PBR set (warm sunlit Khartoum limestone finish)
   const plasterAlbedo = catalogOnly
     ? dummyTex
     : (() => {
     const plSz = mobileOpt ? 256 : 512;
     const [c, ctx] = makeCanvas(plSz, plSz);
     if (mobileOpt) ctx.scale(0.5, 0.5);
-    ctx.fillStyle = '#dcd6cb';
+    ctx.fillStyle = '#d4cab9';
     ctx.fillRect(0, 0, 512, 512);
-    const mottles = mobileOpt ? 64 : 120;
+    // Subtle vertical sun/dust patina gradient (slightly dustier toward lower courses)
+    const pat = ctx.createLinearGradient(0, 0, 0, 512);
+    pat.addColorStop(0, 'rgba(242, 236, 224, 0.16)');
+    pat.addColorStop(0.68, 'rgba(212, 202, 185, 0.0)');
+    pat.addColorStop(1, 'rgba(154, 136, 112, 0.22)');
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, 512, 512);
+    // Organic troweled plaster mottling & broad brush sweeps
+    const mottles = mobileOpt ? 80 : 156;
     for (let i = 0; i < mottles; i++) {
       const px = (Math.sin(i * 29.7 + 0.3) * 0.5 + 0.5) * 512;
       const py = (Math.cos(i * 41.3 + 0.9) * 0.5 + 0.5) * 512;
-      const r = 24 + (i % 6) * 16;
+      const r = 20 + (i % 7) * 14;
       const g = ctx.createRadialGradient(px, py, 2, px, py, r);
-      g.addColorStop(0, i % 2 === 0 ? 'rgba(248, 245, 240, 0.14)' : 'rgba(186, 178, 165, 0.14)');
-      g.addColorStop(1, 'rgba(220, 214, 203, 0)');
+      g.addColorStop(0, i % 3 === 0 ? 'rgba(242, 235, 222, 0.14)' : 'rgba(166, 152, 132, 0.15)');
+      g.addColorStop(1, 'rgba(212, 202, 185, 0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Delicate trowel arcs & faint architectural expansion hairline grooves
+    ctx.strokeStyle = 'rgba(148, 135, 118, 0.10)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < (mobileOpt ? 18 : 34); i++) {
+      const x = (Math.sin(i * 19.3) * 0.5 + 0.5) * 512;
+      const y = (Math.cos(i * 31.7) * 0.5 + 0.5) * 512;
+      ctx.beginPath();
+      ctx.arc(x, y, 22 + (i % 5) * 12, (i % 6) * 0.6, (i % 6) * 0.6 + 1.25);
+      ctx.stroke();
+    }
+    // Fine sandy mineral stucco speckles
     const imgP = ctx.getImageData(0, 0, plSz, plSz);
     const pd = imgP.data;
-    const pGrains = mobileOpt ? 1400 : 3600;
+    const pGrains = mobileOpt ? 2200 : 5400;
     for (let i = 0; i < pGrains; i++) {
       const px = ((Math.sin(i * 17.1) * 0.5 + 0.5) * (plSz - 1)) | 0;
       const py = ((Math.cos(i * 53.7) * 0.5 + 0.5) * (plSz - 1)) | 0;
       const p = (py * plSz + px) * 4;
-      const d = i % 2 === 0 ? 10 : -10;
+      const d = i % 3 === 0 ? 11 : -13;
       pd[p] = Math.max(0, Math.min(255, pd[p] + d));
       pd[p + 1] = Math.max(0, Math.min(255, pd[p + 1] + d));
       pd[p + 2] = Math.max(0, Math.min(255, pd[p + 2] + d));
@@ -1144,13 +1206,13 @@ export function createTextureBundle(
     if (mobileOpt) ctx.scale(0.5, 0.5);
     ctx.fillStyle = '#808080';
     ctx.fillRect(0, 0, 512, 512);
-    const lumps = mobileOpt ? 40 : 72;
+    const lumps = mobileOpt ? 52 : 96;
     for (let i = 0; i < lumps; i++) {
       const px = (Math.sin(i * 23.1) * 0.5 + 0.5) * 512;
       const py = (Math.cos(i * 37.9) * 0.5 + 0.5) * 512;
-      const r = 20 + (i % 5) * 14;
+      const r = 18 + (i % 6) * 12;
       const g = ctx.createRadialGradient(px, py, 2, px, py, r);
-      g.addColorStop(0, i % 2 === 0 ? 'rgba(155,155,155,0.20)' : 'rgba(105,105,105,0.20)');
+      g.addColorStop(0, i % 2 === 0 ? 'rgba(168,168,168,0.24)' : 'rgba(92,92,92,0.24)');
       g.addColorStop(1, 'rgba(128,128,128,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -1159,12 +1221,12 @@ export function createTextureBundle(
     }
     const imgB = ctx.getImageData(0, 0, sbSz, sbSz);
     const bd = imgB.data;
-    const sbGrains = mobileOpt ? 2000 : 5400;
+    const sbGrains = mobileOpt ? 2600 : 7200;
     for (let i = 0; i < sbGrains; i++) {
       const px = ((Math.sin(i * 17.1) * 0.5 + 0.5) * (sbSz - 1)) | 0;
       const py = ((Math.cos(i * 53.7) * 0.5 + 0.5) * (sbSz - 1)) | 0;
       const p = (py * sbSz + px) * 4;
-      const v = i % 2 === 0 ? 152 : 104;
+      const v = i % 2 === 0 ? 164 : 92;
       bd[p] = v;
       bd[p + 1] = v;
       bd[p + 2] = v;
@@ -1649,57 +1711,512 @@ export function createTextureBundle(
         return tex;
       })();
 
-  // 12. Outdoor clinic roadside billboard texture (power-of-two 1024x512 for optimal trilinear mipmaps from high altitude!)
-  // Future hook: dynamic player clinic name can be composited cleanly onto this canvas in a later phase.
+  // 12. Outdoor clinic vertical pylon monument texture (portrait 2:3: 1024x1536 desktop, 512x768 mobile)
+  // Ultra-clear high-contrast dual-tone architectural design: deep royal-navy crown, bright matte alabaster
+  // specialties panel (6 large full-width single-line rows), emerald footer with proper phone handset,
+  // realistic light outdoor finish, and generous auto-fitting header space for future doctor/clinic names.
   const therasonMonument = (() => {
-    const W = 1024;
-    const H = 512;
+    const W = mobileOpt ? 512 : 1024;
+    const H = mobileOpt ? 768 : 1536;
     const [c, ctx] = makeCanvas(W, H);
+    const BASE_W = 1024;
+    const BASE_H = 1536;
 
-    // Immediate crisp fallback painted synchronously so first frame & store thumbnails are never blank
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#0747a6';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(290, 0);
-    ctx.quadraticCurveTo(254, 176, 116, 212);
-    ctx.quadraticCurveTo(48, 230, 0, 272);
-    ctx.closePath();
-    ctx.fill();
-    drawTherasonMark(ctx, 138, 116, 2.45, '#ffffff', '#16a34a');
-    ctx.fillStyle = '#0747a6';
-    ctx.fillRect(0, H - 70, W, 70);
-    ctx.fillStyle = '#16a34a';
-    ctx.fillRect(322, 200, W - 360, 4);
-    ctx.direction = 'rtl';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.font = '800 92px "Cairo", "Segoe UI", Arial, sans-serif';
-    ctx.fillStyle = '#0747a6';
-    ctx.fillText('عيادة ثيراسون', W - 42, 86);
-    ctx.font = '700 44px "Cairo", "Segoe UI", Arial, sans-serif';
-    ctx.fillText('للعلاج الطبيعي والتأهيل', W - 46, 160);
-    ctx.direction = 'ltr';
-    ctx.textAlign = 'left';
-    ctx.font = '700 40px "Plus Jakarta Sans", Arial, sans-serif';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('0996390283', 174, H - 35);
+    const seeded = (n: number) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
 
+    const drawSpecialtyIcon = (
+      kind: 'rehab' | 'ortho' | 'neuro' | 'elderly' | 'postop' | 'peds',
+      cx: number,
+      cy: number,
+      col = '#ffffff'
+    ) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5.4;
+
+      if (kind === 'rehab') {
+        ctx.beginPath();
+        ctx.arc(8, -22, 7.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(4, -12);
+        ctx.lineTo(-4, 4);
+        ctx.lineTo(-19, 18);
+        ctx.moveTo(-4, 4);
+        ctx.lineTo(13, 7);
+        ctx.lineTo(19, 23);
+        ctx.moveTo(2, -7);
+        ctx.lineTo(18, -3);
+        ctx.moveTo(2, -7);
+        ctx.lineTo(-15, -13);
+        ctx.stroke();
+      } else if (kind === 'ortho') {
+        ctx.lineWidth = 5.0;
+        ctx.beginPath();
+        ctx.moveTo(-8, -25);
+        ctx.lineTo(-8, -8);
+        ctx.quadraticCurveTo(-16, -3, -9, 2);
+        ctx.moveTo(8, -25);
+        ctx.lineTo(8, -8);
+        ctx.quadraticCurveTo(16, -3, 9, 2);
+        ctx.moveTo(-8, 25);
+        ctx.lineTo(-8, 9);
+        ctx.quadraticCurveTo(-15, 6, -8, 3);
+        ctx.moveTo(8, 25);
+        ctx.lineTo(8, 9);
+        ctx.quadraticCurveTo(15, 6, 8, 3);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(0, 2.5, 7, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'neuro') {
+        ctx.lineWidth = 4.4;
+        ctx.beginPath();
+        ctx.arc(-9, -6, 10.5, Math.PI * 0.45, Math.PI * 1.55);
+        ctx.arc(-8, 8, 9.5, Math.PI * 0.55, Math.PI * 1.45);
+        ctx.moveTo(0, -18);
+        ctx.lineTo(0, 19);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(9, -6, 10.5, -Math.PI * 0.55, Math.PI * 0.55);
+        ctx.arc(8, 8, 9.5, -Math.PI * 0.45, Math.PI * 0.45);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-2, -18);
+        ctx.quadraticCurveTo(-15, -21, -16, -11);
+        ctx.moveTo(2, -18);
+        ctx.quadraticCurveTo(15, -21, 16, -11);
+        ctx.moveTo(-2, 18);
+        ctx.quadraticCurveTo(-13, 21, -15, 13);
+        ctx.moveTo(2, 18);
+        ctx.quadraticCurveTo(13, 21, 15, 13);
+        ctx.stroke();
+      } else if (kind === 'elderly') {
+        ctx.beginPath();
+        ctx.arc(-6, -21, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-6, -12);
+        ctx.lineTo(-2, 4);
+        ctx.lineTo(-10, 23);
+        ctx.moveTo(-2, 4);
+        ctx.lineTo(7, 23);
+        ctx.moveTo(-3, -7);
+        ctx.lineTo(13, 0);
+        ctx.lineWidth = 4.6;
+        ctx.moveTo(15, 1);
+        ctx.lineTo(18, 23);
+        ctx.moveTo(10.5, 1);
+        ctx.quadraticCurveTo(14, -4.5, 17.5, 1);
+        ctx.stroke();
+      } else if (kind === 'postop') {
+        ctx.beginPath();
+        ctx.arc(-3, -22, 6.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-3, -14);
+        ctx.lineTo(-3, 2);
+        ctx.lineTo(12, 2);
+        ctx.lineTo(17, 16);
+        ctx.stroke();
+        ctx.lineWidth = 4.8;
+        ctx.beginPath();
+        ctx.arc(-5, 12, 12, Math.PI * 0.15, Math.PI * 1.48);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, -19, 7.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, -11);
+        ctx.lineTo(0, 7);
+        ctx.moveTo(0, -6);
+        ctx.lineTo(-16, -21);
+        ctx.moveTo(0, -6);
+        ctx.lineTo(16, -21);
+        ctx.moveTo(0, 7);
+        ctx.lineTo(-10, 24);
+        ctx.moveTo(0, 7);
+        ctx.lineTo(10, 24);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    };
+
+    const drawPhoneHandset = (cx: number, cy: number, r: number, color: string) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.18);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.62, -r * 0.56);
+      ctx.quadraticCurveTo(-r * 0.78, -r * 0.25, -r * 0.42, r * 0.16);
+      ctx.quadraticCurveTo(-r * 0.08, r * 0.52, r * 0.34, r * 0.68);
+      ctx.quadraticCurveTo(r * 0.62, r * 0.78, r * 0.74, r * 0.52);
+      ctx.lineTo(r * 0.8, r * 0.36);
+      ctx.quadraticCurveTo(r * 0.82, r * 0.24, r * 0.68, r * 0.18);
+      ctx.lineTo(r * 0.42, r * 0.08);
+      ctx.quadraticCurveTo(r * 0.3, r * 0.04, r * 0.22, r * 0.14);
+      ctx.lineTo(r * 0.12, r * 0.25);
+      ctx.quadraticCurveTo(-r * 0.1, r * 0.12, -r * 0.24, -r * 0.06);
+      ctx.lineTo(-r * 0.13, -r * 0.18);
+      ctx.quadraticCurveTo(-r * 0.04, -r * 0.28, -r * 0.12, -r * 0.4);
+      ctx.lineTo(-r * 0.26, -r * 0.62);
+      ctx.quadraticCurveTo(-r * 0.34, -r * 0.74, -r * 0.48, -r * 0.66);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const drawCalendarIcon = (cx: number, cy: number, s: number, color: string) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.roundRect(-s, -s * 0.82, s * 2, s * 1.85, 7);
+      ctx.stroke();
+      ctx.fillRect(-s, -s * 0.82, s * 2, s * 0.54);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.45, -s * 1.08);
+      ctx.lineTo(-s * 0.45, -s * 0.62);
+      ctx.moveTo(s * 0.45, -s * 1.08);
+      ctx.lineTo(s * 0.45, -s * 0.62);
+      ctx.stroke();
+      for (const gx of [-s * 0.48, 0, s * 0.48]) {
+        for (const gy of [s * 0.14, s * 0.58]) {
+          ctx.beginPath();
+          ctx.arc(gx, gy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    };
+
+    // Parameterized clinic title ready for future player/doctor binding (e.g., 'عيادة د. أحمد محمد')
+    const drawBillboard = (clinicTitle = 'عيادة ثيراسون') => {
+      ctx.save();
+      ctx.scale(W / BASE_W, H / BASE_H);
+      ctx.clearRect(0, 0, BASE_W, BASE_H);
+
+      const headerH = 408;
+      const footerH = 228;
+      const bodyTop = headerH;
+      const bodyBot = BASE_H - footerH;
+      const bodyH = bodyBot - bodyTop;
+
+      // 1) Top Header — solid matte dark clinic navy ink (logo removed for HUGE clear clinic name!)
+      ctx.fillStyle = '#0d2238';
+      ctx.fillRect(0, 0, BASE_W, headerH);
+
+      // Clean thin top clinic-green accent band
+      ctx.fillStyle = '#0e5c42';
+      ctx.fillRect(0, 0, BASE_W, 26);
+
+      // MASSIVE ultra-bold crisp off-white Arabic clinic headline (auto-fits longer dynamic doctor names cleanly!)
+      const maxTitleW = BASE_W - 52;
+      ctx.save();
+      ctx.direction = 'rtl';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      let titleSize = 176;
+      ctx.font = `900 ${titleSize}px "Cairo", "Segoe UI", Arial, sans-serif`;
+      while (titleSize > 66 && ctx.measureText(clinicTitle).width > maxTitleW) {
+        titleSize -= 4;
+        ctx.font = `900 ${titleSize}px "Cairo", "Segoe UI", Arial, sans-serif`;
+      }
+      ctx.fillStyle = '#f9f7f2';
+      ctx.fillText(clinicTitle, BASE_W * 0.5, 162, maxTitleW);
+
+      // Subtle clean green divider line separating clinic name from specialty subtitle
+      ctx.fillStyle = '#1b7a5a';
+      ctx.fillRect(150, 250, BASE_W - 300, 4);
+
+      // Large crisp matte light-mint subtitle (maximum readability from far above!)
+      ctx.font = '800 68px "Cairo", "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = '#dfeee7';
+      ctx.fillText('للعلاج الطبيعي والتأهيل', BASE_W * 0.5, 318, maxTitleW);
+      ctx.restore();
+
+      // Crisp flat matte green stripe separating header from main printed panel
+      ctx.fillStyle = '#0e5c42';
+      ctx.fillRect(0, headerH - 18, BASE_W, 18);
+
+      // 2) Middle Specialties Body — authentic sunlit matte off-white printed flex (#f1eee6)
+      ctx.fillStyle = '#f1eee6';
+      ctx.fillRect(0, bodyTop, BASE_W, bodyH);
+
+      // Thin dark-navy printed border frame inside the angle iron
+      ctx.fillStyle = '#0d2238';
+      ctx.fillRect(0, bodyTop, 16, bodyH);
+      ctx.fillRect(BASE_W - 16, bodyTop, 16, bodyH);
+
+      const specialties: Array<{
+        kind: 'rehab' | 'ortho' | 'neuro' | 'elderly' | 'postop' | 'peds';
+        label: string;
+      }> = [
+        { kind: 'rehab', label: 'العلاج الطبيعي والتأهيل الحركي' },
+        { kind: 'ortho', label: 'تأهيل إصابات العظام والمفاصل' },
+        { kind: 'neuro', label: 'التأهيل العصبي وإصابات الملاعب' },
+        { kind: 'elderly', label: 'تأهيل ورعاية كبار السن' },
+        { kind: 'postop', label: 'التأهيل بعد العمليات الجراحية' },
+        { kind: 'peds', label: 'علاج وتأهيل الأطفال' },
+      ];
+
+      const rowPadTop = 10;
+      const rowAreaH = bodyH - rowPadTop - 10;
+      const rowH = rowAreaH / specialties.length;
+
+      specialties.forEach((sp, idx) => {
+        const ry = bodyTop + rowPadTop + idx * rowH;
+        const rMidY = ry + rowH * 0.5;
+
+        // Subtle warm paper-tint alternate stripe for instant overhead row scanning
+        if (idx % 2 === 1) {
+          ctx.fillStyle = 'rgba(13, 34, 56, 0.05)';
+          ctx.fillRect(16, ry + 2, BASE_W - 32, rowH - 4);
+        }
+
+        // Crisp ink divider line between rows
+        if (idx > 0) {
+          ctx.fillStyle = 'rgba(13, 34, 56, 0.36)';
+          ctx.fillRect(36, ry, BASE_W - 72, 4);
+        }
+
+        // Right-side cohesive 2-color solid printed medallion (alternates navy & clinic green only!)
+        const badgeX = BASE_W - 92;
+        ctx.save();
+        ctx.fillStyle = idx % 2 === 0 ? '#0e5c42' : '#0d2238';
+        ctx.beginPath();
+        ctx.arc(badgeX, rMidY, 48, 0, Math.PI * 2);
+        ctx.fill();
+        drawSpecialtyIcon(sp.kind, badgeX, rMidY, '#f7f5ef');
+        ctx.restore();
+
+        // HUGE razor-sharp dark-ink Arabic specialty title (maximum readability from far above!)
+        const textMaxW = BASE_W - 186;
+        ctx.save();
+        ctx.direction = 'rtl';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#071324';
+        let labelSize = 66;
+        ctx.font = `900 ${labelSize}px "Cairo", "Segoe UI", Arial, sans-serif`;
+        while (labelSize > 44 && ctx.measureText(sp.label).width > textMaxW) {
+          labelSize -= 2;
+          ctx.font = `900 ${labelSize}px "Cairo", "Segoe UI", Arial, sans-serif`;
+        }
+        ctx.fillText(sp.label, BASE_W - 158, rMidY + 2, textMaxW);
+        ctx.restore();
+      });
+
+      // 3) Bottom Solid Matte Clinic-Green Footer — clear phone digits & open days (no neon glow!)
+      ctx.fillStyle = '#0e5c42';
+      ctx.fillRect(0, bodyBot, BASE_W, footerH);
+      ctx.fillStyle = '#0d2238';
+      ctx.fillRect(0, bodyBot, BASE_W, 12);
+
+      // Line 1: Crisp off-white circular handset icon + bold off-white phone number
+      const phoneY = bodyBot + 82;
+      ctx.save();
+      ctx.fillStyle = '#f5f2ea';
+      ctx.beginPath();
+      ctx.arc(162, phoneY, 44, 0, Math.PI * 2);
+      ctx.fill();
+      drawPhoneHandset(162, phoneY, 27, '#0e5c42');
+      ctx.restore();
+
+      ctx.save();
+      ctx.direction = 'ltr';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 100px "Plus Jakarta Sans", Arial, sans-serif';
+      ctx.fillStyle = '#f9f7f2';
+      ctx.fillText('0996390283', 232, phoneY + 4);
+      ctx.restore();
+
+      // Subtle footer divider line
+      ctx.fillStyle = 'rgba(241, 238, 230, 0.34)';
+      ctx.fillRect(84, bodyBot + 142, BASE_W - 168, 3);
+
+      // Line 2: Calendar icon + crisp off-white Arabic hours
+      const hrsY = bodyBot + 184;
+      drawCalendarIcon(790, hrsY, 23, '#f5f2ea');
+      ctx.save();
+      ctx.direction = 'rtl';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '800 50px "Cairo", "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = '#f1eee6';
+      ctx.fillText('مفتوح جميع أيام العمل', 490, hrsY + 2);
+      ctx.restore();
+
+      // 4) Realistic physical outdoor flex/printed-metal sign surface finish
+      // Subtle matte vinyl weave + uneven desert sunlight fade (breaks up any flat digital "screen" feel!)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.022)';
+      for (let vy = 0; vy < BASE_H; vy += 6) {
+        ctx.fillRect(0, vy, BASE_W, 1.4);
+      }
+      ctx.fillStyle = 'rgba(255, 248, 230, 0.02)';
+      for (let vx = 0; vx < BASE_W; vx += 8) {
+        ctx.fillRect(vx, 0, 1.2, BASE_H);
+      }
+
+      // Faint tension-crease shadow bands where flex banner is pulled tight onto the steel frame
+      const creaseGrad = ctx.createLinearGradient(0, 0, BASE_W, BASE_H);
+      creaseGrad.addColorStop(0, 'rgba(0, 0, 0, 0.05)');
+      creaseGrad.addColorStop(0.28, 'rgba(255, 255, 255, 0.03)');
+      creaseGrad.addColorStop(0.54, 'rgba(0, 0, 0, 0.035)');
+      creaseGrad.addColorStop(0.82, 'rgba(255, 255, 255, 0.025)');
+      creaseGrad.addColorStop(1, 'rgba(0, 0, 0, 0.06)');
+      ctx.fillStyle = creaseGrad;
+      ctx.fillRect(0, 0, BASE_W, BASE_H);
+
+      for (let i = 0; i < 480; i++) {
+        const px = seeded(i * 3.1) * BASE_W;
+        const py = seeded(i * 5.7) * BASE_H;
+        const rw = 8 + seeded(i * 7.3) * 30;
+        const rh = 1 + seeded(i * 2.9) * 2.2;
+        const light = seeded(i * 11.1) > 0.5;
+        ctx.fillStyle = light ? 'rgba(255, 252, 242, 0.024)' : 'rgba(42, 34, 24, 0.024)';
+        ctx.fillRect(px, py, rw, rh);
+      }
+
+      // Honest Khartoum sun-dust film across lower quarter & very faint corner grit
+      const dustGrad = ctx.createLinearGradient(0, BASE_H - 110, 0, BASE_H);
+      dustGrad.addColorStop(0, 'rgba(182, 152, 108, 0)');
+      dustGrad.addColorStop(1, 'rgba(176, 145, 98, 0.22)');
+      ctx.fillStyle = dustGrad;
+      ctx.fillRect(0, BASE_H - 110, BASE_W, 110);
+      for (let i = 0; i < 58; i++) {
+        const dx = seeded(i * 19.3) * BASE_W;
+        const dy = BASE_H - 4 - seeded(i * 23.7) * 76;
+        ctx.fillStyle = 'rgba(148, 118, 76, 0.22)';
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1.5 + seeded(i * 9.1) * 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Close-up physical imperfections strictly on outer border (zero text obstruction):
+      // (a) Small torn/chipped paint fleck at bottom-left frame edge
+      ctx.save();
+      ctx.fillStyle = '#534334';
+      ctx.beginPath();
+      ctx.moveTo(0, BASE_H - 54);
+      ctx.lineTo(22, BASE_H - 36);
+      ctx.lineTo(15, BASE_H - 19);
+      ctx.lineTo(28, BASE_H - 10);
+      ctx.lineTo(0, BASE_H - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(241, 238, 230, 0.55)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+
+      // (b) Tiny rust-ringed puncture hole near top-right corner
+      ctx.save();
+      ctx.fillStyle = 'rgba(116, 56, 22, 0.52)';
+      ctx.beginPath();
+      ctx.arc(BASE_W - 44, 58, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#181c22';
+      ctx.beginPath();
+      ctx.arc(BASE_W - 44, 58, 5.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // (c) Light vertical scrape & tiny rust blotch along right margin border
+      ctx.save();
+      ctx.strokeStyle = 'rgba(198, 194, 186, 0.45)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(BASE_W - 14, bodyBot - 210);
+      ctx.lineTo(BASE_W - 4, bodyBot - 154);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(104, 56, 24, 0.34)';
+      ctx.fillRect(BASE_W - 18, bodyBot - 188, 8, 22);
+      ctx.restore();
+
+      // Realistic steel-frame inner ambient shadow crease (makes the sheet sit inside an iron angle-iron frame!)
+      const edgeDark = 28;
+      const topSh = ctx.createLinearGradient(0, 0, 0, edgeDark + 14);
+      topSh.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+      topSh.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = topSh;
+      ctx.fillRect(0, 0, BASE_W, edgeDark + 14);
+      const botSh = ctx.createLinearGradient(0, BASE_H - edgeDark, 0, BASE_H);
+      botSh.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      botSh.addColorStop(1, 'rgba(0, 0, 0, 0.38)');
+      ctx.fillStyle = botSh;
+      ctx.fillRect(0, BASE_H - edgeDark, BASE_W, edgeDark);
+      const leftSh = ctx.createLinearGradient(0, 0, edgeDark, 0);
+      leftSh.addColorStop(0, 'rgba(0, 0, 0, 0.36)');
+      leftSh.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = leftSh;
+      ctx.fillRect(0, 0, edgeDark, BASE_H);
+      const rightSh = ctx.createLinearGradient(BASE_W - edgeDark, 0, BASE_W, 0);
+      rightSh.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      rightSh.addColorStop(1, 'rgba(0, 0, 0, 0.36)');
+      ctx.fillStyle = rightSh;
+      ctx.fillRect(BASE_W - edgeDark, 0, edgeDark, BASE_H);
+
+      // Galvanized corner/mid rivets with subtle downward rust streaks
+      for (const [rx, ry, rusty] of [
+        [24, 30, true],
+        [BASE_W - 24, 30, true],
+        [24, BASE_H - 26, true],
+        [BASE_W - 24, BASE_H - 26, false],
+        [BASE_W * 0.5, 28, false],
+        [24, headerH, true],
+        [BASE_W - 24, headerH, true],
+        [24, bodyBot, false],
+        [BASE_W - 24, bodyBot, true],
+      ] as Array<[number, number, boolean]>) {
+        if (rusty) {
+          const rs = ctx.createLinearGradient(rx, ry, rx, ry + 34);
+          rs.addColorStop(0, 'rgba(122, 62, 24, 0.38)');
+          rs.addColorStop(1, 'rgba(122, 62, 24, 0)');
+          ctx.fillStyle = rs;
+          ctx.fillRect(rx - 4, ry + 2, 8, 34);
+        }
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.beginPath();
+        ctx.arc(rx, ry + 2, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#8b949e';
+        ctx.beginPath();
+        ctx.arc(rx, ry, 5.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#cfd6dd';
+        ctx.beginPath();
+        ctx.arc(rx - 1.2, ry - 1.2, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    };
+
+    drawBillboard();
     const tex = track(finalizeTexture(c, aniso, 1, 1, true, true));
 
-    if (!catalogOnly && typeof Image !== 'undefined') {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
+    if (!catalogOnly && typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
         if (disposed) return;
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.clearRect(0, 0, W, H);
-        ctx.drawImage(img, 0, 0, W, H);
+        drawBillboard();
         tex.needsUpdate = true;
-      };
-      img.src = '/assets/therason_billboard_face.webp';
+      });
     }
     return tex;
   })();

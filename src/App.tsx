@@ -263,8 +263,10 @@ function migrateClinicSaveState(saved: ClinicSaveState): ClinicSaveState {
     };
   }
 
-  // Relocate any legacy south-zone solar panels cleanly to the Rear Solar Zone behind the clinic
-  const relocatedItems = nextState.placedItems.map((it) => ({ ...it }));
+  // Strip legacy movable therason_sign (now a fixed permanent SE corner landmark outside the clinic path)
+  const relocatedItems = nextState.placedItems
+    .filter((it) => it.catalogId !== 'therason_sign')
+    .map((it) => ({ ...it }));
   let nextRearSolarIdx = 0;
   const rearOccupied = new Set<string>();
   for (const it of relocatedItems) {
@@ -339,6 +341,14 @@ function migrateClinicSaveState(saved: ClinicSaveState): ClinicSaveState {
       it.gridY = fallback.gy;
       it.rotation = fallback.rotation;
       occupiedWallKeys.add(`${fallback.gx},${fallback.gy},${fallback.rotation}`);
+    }
+  }
+
+  // Keep fixed-orientation outdoor signs (e.g., therason_sign) locked to their intended facing
+  for (const it of relocatedItems) {
+    const cat = STATIC_CATALOG_BY_ID.get(it.catalogId);
+    if (cat?.fixedRotation !== undefined && it.rotation !== cat.fixedRotation) {
+      it.rotation = cat.fixedRotation;
     }
   }
 
@@ -3849,7 +3859,7 @@ export default function App() {
     }
     setPlacementDraft({
       catalogItem: item,
-      rotation: defaultRot,
+      rotation: item.fixedRotation ?? defaultRot,
       hoverX: defaultX,
       hoverY: defaultY,
     });
@@ -3861,7 +3871,8 @@ export default function App() {
       if (!curDraft) return;
       soundFx.placeItem();
 
-      const finalRotation = rotation ?? curDraft.rotation;
+      const finalRotation: 0 | 1 | 2 | 3 =
+        curDraft.catalogItem.fixedRotation ?? (rotation ?? curDraft.rotation);
       const room = curClinic.rooms.find(
         (r) => gx >= r.minX - 0.05 && gx < r.maxX + 1 && gy >= r.minY - 0.05 && gy < r.maxY + 1
       );
@@ -4478,7 +4489,7 @@ export default function App() {
       setPlacementDraft({
         catalogItem: cat,
         movingInstanceId: item.instanceId,
-        rotation: item.rotation,
+        rotation: cat.fixedRotation ?? item.rotation,
         hoverX: item.gridX,
         hoverY: item.gridY,
       });
@@ -4495,7 +4506,7 @@ export default function App() {
       setPlacementDraft({
         catalogItem: cat,
         movingInstanceId: item.instanceId,
-        rotation: item.rotation,
+        rotation: cat.fixedRotation ?? item.rotation,
         hoverX: item.gridX,
         hoverY: item.gridY,
       });
@@ -4552,7 +4563,7 @@ export default function App() {
       setPlacementDraft({
         catalogItem: nextCat,
         movingInstanceId: nextItem.instanceId,
-        rotation: nextItem.rotation,
+        rotation: nextCat.fixedRotation ?? nextItem.rotation,
         hoverX: nextItem.gridX,
         hoverY: nextItem.gridY,
       });
@@ -4616,7 +4627,14 @@ export default function App() {
   const handleUpdatePlacementHover = useCallback(
     (gx: number, gy: number, rotation?: 0 | 1 | 2 | 3) => {
       setPlacementDraft((prev) =>
-        prev ? { ...prev, hoverX: gx, hoverY: gy, rotation: rotation ?? prev.rotation } : null
+        prev
+          ? {
+              ...prev,
+              hoverX: gx,
+              hoverY: gy,
+              rotation: prev.catalogItem.fixedRotation ?? (rotation ?? prev.rotation),
+            }
+          : null
       );
     },
     []
@@ -4628,9 +4646,10 @@ export default function App() {
   }, []);
 
   const handleRotatePlacement = useCallback(() => {
-    soundFx.tap();
     setPlacementDraft((prev) => {
       if (!prev) return null;
+      if (prev.catalogItem.fixedRotation !== undefined) return prev;
+      soundFx.tap();
       const curClinic = latestActionRef.current.clinic;
       if (prev.catalogItem.isWallDecor || isWallDecorId(prev.catalogItem.id)) {
         const validRots = getValidWallRotationsForTile(

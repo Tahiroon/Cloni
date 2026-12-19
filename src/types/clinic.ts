@@ -108,6 +108,7 @@ export interface CatalogItem {
   indoorAllowed?: boolean;
   isWallDecor?: boolean;
   isSolarPanel?: boolean;
+  fixedRotation?: 0 | 1 | 2 | 3;
 }
 
 export interface PlacedItem {

@@ -3115,6 +3115,11 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             for (const mat of meta.emissiveMats) {
               mat.emissiveIntensity = dayGlow;
             }
+            if (meta.softEmissiveMats) {
+              for (const mat of meta.softEmissiveMats) {
+                mat.emissiveIntensity = 0.22;
+              }
+            }
             if (meta.haloMats) {
               for (let hi = 0; hi < meta.haloMats.length; hi++) {
                 meta.haloMats[hi].opacity = 0;
@@ -3268,6 +3273,12 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                   : 0.1 + nightBlend * 1.65;
           for (const mat of meta.emissiveMats) {
             mat.emissiveIntensity = matGlow;
+          }
+          if (meta.softEmissiveMats) {
+            const softGlow = 0.24 + nightBlend * 0.32;
+            for (const mat of meta.softEmissiveMats) {
+              mat.emissiveIntensity = softGlow;
+            }
           }
 
           if (meta.haloMats && meta.haloMaxOpacities) {
@@ -8114,87 +8125,74 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         ctx.restore();
       }
 
-      // 1. Locked Wing Badges (royal-navy & warm-gold game plaque matching reference art)
+      // 1. Locked Wing Badges (compact fixed-pixel pill so zooming out never makes it look oversized!)
       for (const room of curRooms) {
         if (room.unlocked) continue;
         const cx = (room.minX + room.maxX + 1) / 2;
         const cz = (room.minY + room.maxY + 1) / 2;
         const sp = projectToScreen(cx, 1.9 + CLINIC_FLOOR_ELEV, cz);
-        const bw = 104;
-        const bh = 44;
+        const bw = 78;
+        const bh = 30;
         const bx = sp.x - bw / 2;
         const by = sp.y - bh / 2;
 
         ctx.save();
-        // Grounded soft drop shadow
-        ctx.shadowColor = 'rgba(4, 18, 42, 0.48)';
-        ctx.shadowBlur = 10;
-        ctx.shadowOffsetY = 4;
+        ctx.shadowColor = 'rgba(4, 18, 42, 0.4)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 2;
 
-        // Deep royal-navy gradient plaque
         const bgGrad = ctx.createLinearGradient(bx, by, bx, by + bh);
-        bgGrad.addColorStop(0, 'rgba(13, 39, 77, 0.96)');
-        bgGrad.addColorStop(1, 'rgba(8, 22, 48, 0.96)');
+        bgGrad.addColorStop(0, 'rgba(13, 39, 77, 0.94)');
+        bgGrad.addColorStop(1, 'rgba(8, 22, 48, 0.94)');
         ctx.fillStyle = bgGrad;
         ctx.strokeStyle = '#f5c04f';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.roundRect(bx, by, bw, bh, 12);
+        ctx.roundRect(bx, by, bw, bh, 8);
         ctx.fill();
         ctx.shadowColor = 'transparent';
         ctx.stroke();
 
-        // Subtle inner highlight bevel
-        ctx.strokeStyle = 'rgba(255, 244, 214, 0.16)';
-        ctx.lineWidth = 1;
+        // Compact gold coin emblem (left side)
+        const coinX = sp.x - 24;
+        const coinY = sp.y - 5.5;
+        ctx.fillStyle = '#f5b82e';
         ctx.beginPath();
-        ctx.roundRect(bx + 2.5, by + 2.5, bw - 5, bh - 5, 9.5);
-        ctx.stroke();
-
-        // Drawn golden coin emblem (left side of top row)
-        const coinX = sp.x - 28;
-        const coinY = sp.y - 8;
-        const coinGrad = ctx.createRadialGradient(coinX - 2, coinY - 2, 1, coinX, coinY, 8.5);
-        coinGrad.addColorStop(0, '#fff0a6');
-        coinGrad.addColorStop(0.55, '#f5b82e');
-        coinGrad.addColorStop(1, '#c47d0e');
-        ctx.fillStyle = coinGrad;
-        ctx.beginPath();
-        ctx.arc(coinX, coinY, 8.2, 0, Math.PI * 2);
+        ctx.arc(coinX, coinY, 5.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#fff6cf';
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 0.8;
         ctx.stroke();
         ctx.fillStyle = '#7c4a03';
-        ctx.font = '800 8px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '800 5.5px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('$', coinX, coinY + 0.5);
+        ctx.fillText('$', coinX, coinY + 0.4);
 
-        // Cost number (bold tabular)
+        // Cost number
         ctx.fillStyle = '#ffffff';
-        ctx.font = '800 14px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '800 10.5px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`${room.unlockCost}`, sp.x + 2, sp.y - 7.5);
+        ctx.fillText(`${room.unlockCost}`, sp.x + 1, sp.y - 5.2);
 
-        // Crisp drawn padlock glyph (right side of top row)
-        const lx = sp.x + 31;
-        const ly = sp.y - 8.5;
+        // Compact padlock glyph (right side)
+        const lx = sp.x + 24;
+        const ly = sp.y - 6;
         ctx.strokeStyle = '#e2e8f0';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(lx, ly - 2.5, 3.2, Math.PI, 0, false);
+        ctx.arc(lx, ly - 1.8, 2.2, Math.PI, 0, false);
         ctx.stroke();
         ctx.fillStyle = '#f1f5f9';
         ctx.beginPath();
-        ctx.roundRect(lx - 4.4, ly - 1.5, 8.8, 7.2, 1.8);
+        ctx.roundRect(lx - 3.1, ly - 1.1, 6.2, 5.1, 1.2);
         ctx.fill();
 
-        // Action label
+        // Compact action label
         ctx.fillStyle = '#fde68a';
-        ctx.font = '700 10px "Cairo", sans-serif';
-        ctx.fillText(lang === 'ar' ? 'اضغط للفتح' : 'Tap to Open', sp.x, sp.y + 10.5);
+        ctx.font = '700 8.5px "Cairo", sans-serif';
+        ctx.fillText(lang === 'ar' ? 'اضغط للفتح' : 'Tap to Open', sp.x, sp.y + 7.5);
         ctx.restore();
       }
 
@@ -11224,8 +11222,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'r' || e.key === 'R') {
-        e.preventDefault();
-        onRotatePlacement();
+        if (placementDraft.catalogItem.fixedRotation === undefined) {
+          e.preventDefault();
+          onRotatePlacement();
+        }
       } else if (e.key === 'Escape') {
         e.preventDefault();
         onCancelPlacement();
@@ -12237,9 +12237,13 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                     ? language === 'ar'
                       ? 'على الجدار · اسحب أو ثبّت'
                       : 'Wall mount · drag or confirm'
-                    : language === 'ar'
-                      ? 'جاهز · اسحب أو ثبّت'
-                      : 'Ready · drag or confirm'}
+                    : placementDraft.catalogItem.fixedRotation !== undefined
+                      ? language === 'ar'
+                        ? 'ثابتة الاتجاه · اسحب لنقلها'
+                        : 'Fixed facing · drag to move'
+                      : language === 'ar'
+                        ? 'جاهز · اسحب أو ثبّت'
+                        : 'Ready · drag or confirm'}
               </span>
             </div>
             <button
@@ -12254,14 +12258,16 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={onRotatePlacement}
-              title={language === 'ar' ? 'تدوير (R)' : 'Rotate (R)'}
-              className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold whitespace-nowrap active:scale-95 transition-transform"
-            >
-              {language === 'ar' ? 'تدوير ↻' : 'Rotate ↻'}
-            </button>
+            {placementDraft.catalogItem.fixedRotation === undefined && (
+              <button
+                type="button"
+                onClick={onRotatePlacement}
+                title={language === 'ar' ? 'تدوير (R)' : 'Rotate (R)'}
+                className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold whitespace-nowrap active:scale-95 transition-transform"
+              >
+                {language === 'ar' ? 'تدوير ↻' : 'Rotate ↻'}
+              </button>
+            )}
             {placementDraft.movingInstanceId && onSellMovingDraft && (
               <button
                 type="button"

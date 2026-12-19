@@ -161,22 +161,6 @@ export const CATALOG_ITEMS: CatalogItem[] = [
     outdoorAllowed: true,
   },
   {
-    id: 'therason_sign',
-    sprite: 'therason_sign',
-    category: 'build',
-    nameAr: 'لافتة ثيراسون المضيئة',
-    nameEn: 'THERASON Monument Sign',
-    descAr: 'لافتة خارجية مضيئة ليلاً تجذب المزيد من المرضى للعيادة',
-    descEn: 'Illuminated front entrance sign boosting clinic prestige',
-    priceCoins: 180,
-    width: 1,
-    depth: 2,
-    satisfactionBonus: 5,
-    speedBonus: 0,
-    indoorAllowed: false,
-    outdoorAllowed: true,
-  },
-  {
     id: 'solar_panel',
     sprite: 'solar_panel',
     category: 'build',
@@ -1371,7 +1355,6 @@ const INITIAL_PLACED_ITEMS: PlacedItem[] = [
   { instanceId: 'init_plant_bay', catalogId: 'potted_plant', gridX: 2, gridY: 20, rotation: 0, roomId: 'room_bay_1' },
 
   // Lush Outdoor Garden Courtyard (x: 22..26, y: 2..21)
-  { instanceId: 'init_sign', catalogId: 'therason_sign', gridX: 24, gridY: 18, rotation: 0, roomId: 'outdoor' },
   { instanceId: 'init_bench_1', catalogId: 'park_bench', gridX: 23, gridY: 4, rotation: 0, roomId: 'outdoor' },
   { instanceId: 'init_lamp_1', catalogId: 'garden_lamp', gridX: 26, gridY: 13, rotation: 0, roomId: 'outdoor' },
   { instanceId: 'init_lamp_2', catalogId: 'garden_lamp', gridX: 26, gridY: 16, rotation: 0, roomId: 'outdoor' },

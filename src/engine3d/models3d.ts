@@ -68,6 +68,7 @@ export interface SmartLightMeta {
   kind: 'garden_lamp' | 'street_lamp' | 'indoor_lamp' | 'wall_lamp' | 'sign_lamp' | 'ir_lamp';
   localPos: [number, number, number];
   emissiveMats: THREE.MeshStandardMaterial[];
+  softEmissiveMats?: THREE.MeshStandardMaterial[];
   haloMats?: THREE.MeshBasicMaterial[];
   haloMaxOpacities?: number[];
 }
@@ -533,10 +534,10 @@ export function buildClinicWorld3D(
       map: textures.plasterAlbedo,
       bumpMap: textures.stuccoBump,
       roughnessMap: textures.plasterRough,
-      bumpScale: 0.022,
-      roughness: 0.94,
+      bumpScale: 0.036,
+      roughness: 0.96,
       metalness: 0.0,
-      envMapIntensity: 0.46,
+      envMapIntensity: 0.28,
     })
   );
   const darkMullionMat = trackMat(
@@ -563,9 +564,10 @@ export function buildClinicWorld3D(
     makeMat({
       map: textures.wainscotAlbedo,
       bumpMap: textures.wainscotBump,
-      bumpScale: 0.018,
-      roughness: 0.56,
-      metalness: 0.05,
+      bumpScale: 0.024,
+      roughness: 0.74,
+      metalness: 0.03,
+      envMapIntensity: 0.34,
     })
   );
   const epdmGasketMat = trackMat(
@@ -818,10 +820,10 @@ export function buildClinicWorld3D(
           map: gymTex,
           roughnessMap: roughTex,
           normalMap: normalTex,
-          normalScale: new THREE.Vector2(0.95, 0.95),
-          roughness: 0.80,
-          metalness: 0.02,
-          envMapIntensity: 0.54,
+          normalScale: new THREE.Vector2(1.05, 1.05),
+          roughness: 0.9,
+          metalness: 0.01,
+          envMapIntensity: 0.24,
         })
       );
       applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1);
@@ -832,10 +834,10 @@ export function buildClinicWorld3D(
           map: mintTex,
           roughnessMap: roughTex,
           normalMap: normalTex,
-          normalScale: new THREE.Vector2(0.95, 0.95),
-          roughness: 0.80,
-          metalness: 0.02,
-          envMapIntensity: 0.54,
+          normalScale: new THREE.Vector2(1.05, 1.05),
+          roughness: 0.9,
+          metalness: 0.01,
+          envMapIntensity: 0.24,
         })
       );
       applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1);
@@ -846,10 +848,10 @@ export function buildClinicWorld3D(
           map: blueTex,
           roughnessMap: roughTex,
           normalMap: normalTex,
-          normalScale: new THREE.Vector2(0.98, 0.98),
-          roughness: 0.78,
-          metalness: 0.02,
-          envMapIntensity: 0.54,
+          normalScale: new THREE.Vector2(1.12, 1.12),
+          roughness: 0.92,
+          metalness: 0.01,
+          envMapIntensity: 0.22,
         })
       );
       applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1);
@@ -1608,19 +1610,19 @@ export function buildClinicWorld3D(
       return m;
     };
 
-    // Real Sudanese Neem archetypes (zero matte dodecahedron balls; dome-blended boughs + drooping skirts!)
+    // Real Sudanese Neem archetypes — taller upright trunks & balanced rounded oval crowns (not wide flat pancakes!)
     const spreadScale =
-      species === 'cypress' ? 0.94 : species === 'birch' ? 0.88 : species === 'acacia' ? 1.14 : species === 'wild_fig' ? 1.06 : 0.96;
+      species === 'cypress' ? 0.78 : species === 'birch' ? 0.74 : species === 'acacia' ? 0.9 : species === 'wild_fig' ? 0.84 : 0.78;
     const heightScale =
-      species === 'cypress' ? 1.12 : species === 'birch' ? 0.92 : species === 'acacia' ? 1.0 : 0.95;
+      species === 'cypress' ? 1.24 : species === 'birch' ? 1.08 : species === 'acacia' ? 1.12 : 1.14;
     const seedOff =
       species === 'cypress' ? 0.65 : species === 'acacia' ? 1.35 : species === 'wild_fig' ? 2.15 : species === 'birch' ? 3.05 : 0.08;
     const bCount = species === 'birch' || species === 'oak' ? 4 : 5;
     const isLeaning = species === 'cypress';
-    const leanX = isLeaning ? 0.13 : Math.sin(seedOff) * 0.06;
-    const leanZ = isLeaning ? 0.07 : Math.cos(seedOff) * 0.04;
+    const leanX = isLeaning ? 0.1 : Math.sin(seedOff) * 0.05;
+    const leanZ = isLeaning ? 0.06 : Math.cos(seedOff) * 0.03;
     const useAltBark = species === 'birch' || species === 'oak' || species === 'cypress';
-    const forkH = 1.24 * heightScale;
+    const forkH = 1.52 * heightScale;
 
     // Thick slightly curving furrowed grey-brown bark trunk
     addPart(
@@ -1630,8 +1632,8 @@ export function buildClinicWorld3D(
           [leanX * 0.38, forkH * 0.48, leanZ * 0.38],
           [leanX, forkH, leanZ],
         ],
-        0.21,
-        0.13,
+        0.19,
+        0.115,
         8
       ),
       useAltBark ? birchBarkMat : barkMat,
@@ -1641,11 +1643,11 @@ export function buildClinicWorld3D(
       makeCurvedLimbGeom(
         [
           [leanX, forkH * 0.94, leanZ],
-          [leanX * 0.82, forkH + 0.28, leanZ * 0.82],
-          [leanX * 1.1, forkH + 0.56, leanZ * 1.0],
+          [leanX * 0.82, forkH + 0.34, leanZ * 0.82],
+          [leanX * 1.08, forkH + 0.68, leanZ * 1.0],
         ],
-        0.13,
-        0.075,
+        0.115,
+        0.065,
         6
       ),
       useAltBark ? birchBarkMat : barkMat,
@@ -1654,12 +1656,12 @@ export function buildClinicWorld3D(
 
     for (let bi = 0; bi < bCount; bi++) {
       const ang = (bi / bCount) * Math.PI * 2 + seedOff + (bi % 2) * 0.26;
-      const asym = isLeaning && bi < 2 ? 1.18 : 0.9 + ((bi + Math.round(seedOff * 3)) % 3) * 0.09;
-      const reach = 0.96 * spreadScale * asym;
+      const asym = isLeaning && bi < 2 ? 1.12 : 0.88 + ((bi + Math.round(seedOff * 3)) % 3) * 0.08;
+      const reach = 0.78 * spreadScale * asym;
       const bx = Math.cos(ang) * reach;
       const bz = Math.sin(ang) * reach;
-      const midY = forkH + (0.34 + (bi % 2) * 0.14) * heightScale;
-      const tipY = forkH + (0.22 + (bi % 2) * 0.18) * heightScale;
+      const midY = forkH + (0.42 + (bi % 2) * 0.16) * heightScale;
+      const tipY = forkH + (0.36 + (bi % 2) * 0.2) * heightScale;
 
       addPart(
         makeCurvedLimbGeom(
@@ -1823,9 +1825,9 @@ export function buildClinicWorld3D(
   const skirtList: Array<{ mat4: THREE.Matrix4; tint: number }> = [];
   const cypressCardList: Array<{ mat4: THREE.Matrix4; tint: number }> = [];
 
-  const leafTints = [0xf4f8ea, 0xdce6c6, 0xedf2d6, 0xd4e2bd, 0xe8efe0, 0xdfead0];
-  const innerLeafTints = [0x526b44, 0x465e3a];
-  const cypressTints = [0xffffff, 0xdeeee0, 0xd4e6d8];
+  const leafTints = [0xc2ccab, 0xb5c29d, 0xc9d1b4, 0xadbb94, 0xbbc6a6, 0xb2be9a];
+  const innerLeafTints = [0x455939, 0x3a4d30];
+  const cypressTints = [0xd4dfd0, 0xc4d3c1, 0xb9cbb6];
 
   if (activeTrees.length > 0) {
     const treeAoInst = new THREE.InstancedMesh(aoPlaneGeom, contactAoMat, activeTrees.length);
@@ -6438,130 +6440,188 @@ export function createCatalogMesh3D(
     }
 
     case 'therason_sign': {
-      // Realistic architectural outdoor clinic billboard matching user reference photo
-      // Aspect ratio strictly matches cropped graphic (968 x 509 = 1.902:1)
-      const panelW = 3.24; // along Z when rotation = 0 (faces +X East street & default camera)
-      const panelH = 1.70;
-      const panelCenterY = 2.86; // bottom edge y=2.01 (clear above walls & Rakshas!), top y=3.71
-      const cabinetD = 0.14;
+      // Realistic weathered outdoor clinic monument billboard:
+      // Tapered double-sided cabinet tilts both graphic faces ~8.5 deg upward so the bold navy/gold/white
+      // typography reads crisply both from street level AND from far overhead isometric camera angles.
+      const panelW = 3.42; // spans X cleanly when rotation=1 (crosswise facing South & North!)
+      const panelH = 1.82;
+      const tilt = 0.15; // ~8.6 deg upward tilt
+      const dy = panelH * Math.cos(tilt);
+      const dx = (panelH / 2) * Math.sin(tilt);
+      const halfTopX = 0.085;
+      const halfBotX = halfTopX + 2 * dx;
+      const faceCenterX = halfTopX + dx + 0.022;
+      const panelCenterY = 2.94; // bottom edge y≈2.03 (clear above walls & pedestrians), top y≈3.85
       const legOffsetZ = 1.32;
-      const legH = 2.95; // extends solidly behind cabinet panel into concrete piers
+      const legH = 2.92;
 
-      const legBlueMat = makeMat({
-        color: 0x0b43a2,
-        roughness: 0.34,
-        metalness: 0.58,
-        envMapIntensity: 0.85,
+      const legSteelMat = makeMat({
+        color: 0x162d4c,
+        roughness: 0.56,
+        metalness: 0.48,
+        envMapIntensity: 0.65,
       });
-      const legDarkMat = makeMat({
-        color: 0x082f73,
-        roughness: 0.42,
-        metalness: 0.65,
+      const legBracketMat = makeMat({
+        color: 0x1d2633,
+        roughness: 0.62,
+        metalness: 0.64,
       });
       const frameAlumMat = makeMat({
-        color: 0xcbd2da,
-        roughness: 0.28,
-        metalness: 0.78,
-        envMapIntensity: 0.95,
+        color: 0x8d97a3,
+        roughness: 0.44,
+        metalness: 0.72,
+        envMapIntensity: 0.85,
+      });
+      const goldTrimMat = makeMat({
+        color: 0xd99a1e,
+        roughness: 0.42,
+        metalness: 0.56,
       });
       const concreteFootingMat = makeMat({
-        color: 0x8e8679,
-        roughness: 0.94,
+        color: 0x918778,
+        roughness: 0.96,
         metalness: 0.0,
       });
       const cabinetBodyMat = makeMat({
-        color: 0x1a3a6c,
-        roughness: 0.46,
-        metalness: 0.45,
+        color: 0x122238,
+        roughness: 0.64,
+        metalness: 0.36,
       });
 
-      // Anchored concrete footing piers, bolted steel baseplates & twin tall royal-blue square steel legs
+      // Anchored weathered concrete piers, bolted steel baseplates, gusset ribs & twin painted steel posts
       for (const lz of [-legOffsetZ, legOffsetZ]) {
-        const pier = box(0.32, 0.14, 0.32, concreteFootingMat, 0, 0.07, lz);
+        const pier = box(0.38, 0.14, 0.38, concreteFootingMat, 0, 0.07, lz);
         pier.receiveShadow = true;
-        box(0.24, 0.025, 0.24, darkSlate, 0, 0.15, lz);
-        for (const bx of [-0.085, 0.085]) {
-          for (const bz of [-0.085, 0.085]) {
-            cyl(0.012, 0.012, 0.032, frameAlumMat, bx, 0.168, lz + bz);
+        const skirt = box(0.46, 0.06, 0.46, concreteFootingMat, 0, 0.03, lz);
+        skirt.receiveShadow = true;
+        // Heavy bolted baseplate
+        box(0.28, 0.028, 0.28, legBracketMat, 0, 0.154, lz);
+        for (const bx of [-0.095, 0.095]) {
+          for (const bz of [-0.095, 0.095]) {
+            cyl(0.014, 0.014, 0.036, frameAlumMat, bx, 0.172, lz + bz);
           }
         }
-        // Main royal-blue square hollow-section leg
-        const leg = box(0.125, legH, 0.125, legBlueMat, 0, 0.155 + legH / 2, lz);
+        // Welded base gusset plates stabilizing post against wind
+        box(0.24, 0.16, 0.024, legBracketMat, 0, 0.24, lz + 0.075);
+        box(0.24, 0.16, 0.024, legBracketMat, 0, 0.24, lz - 0.075);
+        // Main weathered navy-slate square steel post
+        const leg = box(0.14, legH, 0.14, legSteelMat, 0, 0.16 + legH / 2, lz);
         leg.castShadow = true;
-        // Side flange rib + top steel mounting clamp behind cabinet
-        box(0.14, 0.12, 0.16, legDarkMat, 0, panelCenterY - panelH / 2 + 0.14, lz);
-        box(0.14, 0.12, 0.16, legDarkMat, 0, panelCenterY + panelH / 2 - 0.18, lz);
-        // Subtle welded cap seam near bottom of cabinet
-        box(0.155, 0.04, 0.155, legDarkMat, 0, panelCenterY - panelH / 2 - 0.02, lz);
+        // Bolted collar clamps & bottom weld collar
+        box(0.185, 0.045, 0.185, legBracketMat, 0, panelCenterY - dy / 2 - 0.04, lz);
+        box(0.165, 0.1, 0.185, legBracketMat, 0, panelCenterY - dy / 2 + 0.16, lz);
+        box(0.165, 0.1, 0.185, legBracketMat, 0, panelCenterY + dy / 2 - 0.18, lz);
       }
 
-      // Slim structural horizontal cross-braces tucked neatly between legs inside cabinet depth
-      box(0.075, 0.075, legOffsetZ * 2, legDarkMat, 0, panelCenterY - panelH / 2 + 0.12, 0);
-      box(0.075, 0.075, legOffsetZ * 2, legDarkMat, 0, panelCenterY + panelH / 2 - 0.16, 0);
+      // Slim dark steel conduit pipe running up the north leg for the overhead floodlights
+      cyl(0.016, 0.016, panelCenterY + dy / 2 - 0.18, legBracketMat, 0.088, (panelCenterY + dy / 2) / 2, -legOffsetZ - 0.055);
 
-      // Slim metallic billboard cabinet box housing both graphic faces
-      const cabinet = box(cabinetD, panelH + 0.02, panelW + 0.02, cabinetBodyMat, 0, panelCenterY, 0);
+      // Structural horizontal cross-braces between posts inside cabinet depth
+      box(0.08, 0.08, legOffsetZ * 2, legBracketMat, 0, panelCenterY - dy / 2 + 0.16, 0);
+      box(0.08, 0.08, legOffsetZ * 2, legBracketMat, 0, panelCenterY + dy / 2 - 0.18, 0);
+
+      // Tapered architectural trapezoidal steel cabinet core (wider at bottom, sleeker at top)
+      const cabShape = new THREE.Shape();
+      cabShape.moveTo(-halfBotX, -dy / 2);
+      cabShape.lineTo(halfBotX, -dy / 2);
+      cabShape.lineTo(halfTopX, dy / 2);
+      cabShape.lineTo(-halfTopX, dy / 2);
+      cabShape.closePath();
+      const cabGeom = new THREE.ExtrudeGeometry(cabShape, {
+        depth: panelW + 0.04,
+        bevelEnabled: true,
+        bevelThickness: 0.018,
+        bevelSize: 0.018,
+        bevelSegments: 2,
+      });
+      cabGeom.translate(0, 0, -(panelW + 0.04) / 2);
+      const cabinet = new THREE.Mesh(cabGeom, cabinetBodyMat);
+      cabinet.position.set(0, panelCenterY, 0);
       cabinet.castShadow = true;
       cabinet.receiveShadow = true;
+      inner.add(cabinet);
 
-      // Crisp anodized brushed-aluminum outer bezel frame molding (matches real signboard rim!)
-      const bezelT = 0.046;
-      const bezelD = cabinetD + 0.036;
-      box(bezelD, bezelT, panelW + bezelT * 2, frameAlumMat, 0, panelCenterY + panelH / 2 + bezelT / 2, 0);
-      box(bezelD, bezelT, panelW + bezelT * 2, frameAlumMat, 0, panelCenterY - panelH / 2 - bezelT / 2, 0);
-      box(bezelD, panelH + bezelT * 2, bezelT, frameAlumMat, 0, panelCenterY, panelW / 2 + bezelT / 2);
-      box(bezelD, panelH + bezelT * 2, bezelT, frameAlumMat, 0, panelCenterY, -panelW / 2 - bezelT / 2);
+      // Satin weathered anodized-aluminum bezel rails wrapping top, bottom & tilted side edges
+      const bezelT = 0.048;
+      // Top protective rain-hood cap + unmistakable warm amber-gold ridge stripe (reads sharply from overhead!)
+      const topHood = box(halfTopX * 2 + 0.18, 0.055, panelW + bezelT * 2 + 0.1, legBracketMat, 0, panelCenterY + dy / 2 + 0.045, 0);
+      topHood.castShadow = true;
+      const topGoldCap = box(halfTopX * 2 + 0.14, 0.022, panelW + bezelT * 2 + 0.04, goldTrimMat, 0, panelCenterY + dy / 2 + 0.082, 0);
+      topGoldCap.userData.noCastShadow = true;
+      // Bottom anodized aluminum lip rail
+      box(halfBotX * 2 + 0.09, bezelT, panelW + bezelT * 2 + 0.04, frameAlumMat, 0, panelCenterY - dy / 2 - bezelT / 2 - 0.012, 0);
 
-      // Double-sided high-clarity billboard vinyl face (soft cool-white emissive avoids blowing out text at night)
+      // Side angled bezel rails matching exact face tilt
+      for (const side of [1, -1]) {
+        for (const ez of [-panelW / 2 - bezelT / 2, panelW / 2 + bezelT / 2]) {
+          const rail = box(0.055, panelH + bezelT * 1.4, bezelT, frameAlumMat, side * (halfTopX + dx + 0.008), panelCenterY, ez);
+          rail.rotation.z = side * tilt;
+        }
+        // Subtle mid-top & mid-bottom corner rivets on outer aluminum face frame
+        const botRim = box(0.042, bezelT, panelW + bezelT * 2, frameAlumMat, side * (halfBotX + 0.018), panelCenterY - dy / 2 + 0.006, 0);
+        botRim.rotation.z = side * tilt;
+        const topRim = box(0.042, bezelT, panelW + bezelT * 2, frameAlumMat, side * (halfTopX + 0.018), panelCenterY + dy / 2 - 0.006, 0);
+        topRim.rotation.z = side * tilt;
+      }
+
+      // Double-sided high-contrast matte flex-vinyl graphic face
+      // Gentle self-lit sheen keeps dark navy rich & white/gold letters razor-sharp 24/7 without night blowout
       const faceMat = makeMat({
         map: textures.therasonMonument,
         emissiveMap: textures.therasonMonument,
-        emissive: 0x6b93c8,
-        emissiveIntensity: 0.1,
-        roughness: 0.34,
-        metalness: 0.04,
+        emissive: 0xfff8ea,
+        emissiveIntensity: 0.24,
+        roughness: 0.64,
+        metalness: 0.02,
       });
       const faceGeom = new THREE.PlaneGeometry(panelW, panelH);
-      // Front face (+X, facing East main road & default camera) — reads cleanly left-to-right!
+
+      // Front face (+X, facing East main road & default camera) — tilted upward, reads left-to-right!
       const faceFront = new THREE.Mesh(faceGeom, faceMat);
+      faceFront.rotation.order = 'YXZ';
       faceFront.rotation.y = Math.PI / 2;
-      faceFront.position.set(cabinetD / 2 + 0.008, panelCenterY, 0);
+      faceFront.rotation.x = -tilt;
+      faceFront.position.set(faceCenterX, panelCenterY, 0);
       faceFront.userData.noCastShadow = true;
       faceFront.receiveShadow = true;
-      // Back face (-X, facing courtyard / West) — also reads cleanly left-to-right!
+
+      // Back face (-X, facing courtyard / West) — tilted upward, also reads left-to-right!
       const faceBack = new THREE.Mesh(faceGeom, faceMat);
+      faceBack.rotation.order = 'YXZ';
       faceBack.rotation.y = -Math.PI / 2;
-      faceBack.position.set(-(cabinetD / 2 + 0.008), panelCenterY, 0);
+      faceBack.rotation.x = -tilt;
+      faceBack.position.set(-faceCenterX, panelCenterY, 0);
       faceBack.userData.noCastShadow = true;
       faceBack.receiveShadow = true;
       inner.add(faceFront, faceBack);
 
-      // Subtle overhead billboard LED floodlight bars on twin short steel brackets (illuminates sign at night!)
+      // Twin realistic powder-coated LED floodlight fixtures projecting slightly from top hood
       const ledBarMat = makeMat({
         color: 0xf8fafc,
-        emissive: 0xfff5dc,
-        emissiveIntensity: 0.15,
-        roughness: 0.2,
+        emissive: 0xfff1cf,
+        emissiveIntensity: 0.16,
+        roughness: 0.25,
       });
       for (const side of [1, -1]) {
-        for (const fz of [-0.95, 0.95]) {
-          // Short projecting steel arm
-          box(0.28, 0.028, 0.028, legDarkMat, side * 0.16, panelCenterY + panelH / 2 + 0.08, fz);
-          // Compact downward-angled LED head
-          const head = box(0.09, 0.036, 0.26, darkSlate, side * 0.29, panelCenterY + panelH / 2 + 0.068, fz);
-          head.rotation.z = side * 0.32;
-          const strip = box(0.065, 0.016, 0.22, ledBarMat, side * 0.29, panelCenterY + panelH / 2 + 0.052, fz);
-          strip.rotation.z = side * 0.32;
+        for (const fz of [-1.04, 1.04]) {
+          // Projecting dark steel arm
+          box(0.32, 0.028, 0.03, legBracketMat, side * (halfTopX + 0.15), panelCenterY + dy / 2 + 0.11, fz);
+          // Rectangular angled floodlight head aimed inward onto billboard graphic face
+          const head = box(0.11, 0.04, 0.3, legBracketMat, side * (halfTopX + 0.31), panelCenterY + dy / 2 + 0.095, fz);
+          head.rotation.z = -side * 0.38;
+          const strip = box(0.08, 0.016, 0.24, ledBarMat, side * (halfTopX + 0.305), panelCenterY + dy / 2 + 0.078, fz);
+          strip.rotation.z = -side * 0.38;
           strip.userData.noCastShadow = true;
         }
       }
 
-      addFloorHalo(2.8, 0x93c5fd, 0.22, 0.55, 0.026, 0);
-      addFloorHalo(2.8, 0x93c5fd, 0.22, -0.55, 0.026, 0);
+      addFloorHalo(3.0, 0xfde68a, 0.2, 0.65, 0.026, 0);
+      addFloorHalo(3.0, 0xfde68a, 0.2, -0.65, 0.026, 0);
       outer.userData.smartLight = {
         kind: 'sign_lamp',
-        localPos: [0, panelCenterY + panelH / 2, 0],
-        emissiveMats: [faceMat, ledBarMat],
+        localPos: [0, panelCenterY + dy / 2, 0],
+        emissiveMats: [ledBarMat],
+        softEmissiveMats: [faceMat],
         haloMats,
         haloMaxOpacities,
       } as SmartLightMeta;
