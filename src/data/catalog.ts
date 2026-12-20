@@ -1473,12 +1473,12 @@ export function getClinicalRank(level = 1): ClinicalRankInfo {
 }
 
 export function formatClinicSignTitle(displayName?: string): string {
-  const raw = (displayName || '').trim();
+  const raw = (displayName || '').replace(/\s+/g, ' ').trim();
   if (!raw) return 'عيادة د. demo';
   if (raw.startsWith('عيادة')) return raw;
   const withoutPrefix = raw.replace(/^(د\.|د\/|د\s+|dr\.?\s+)/i, '').trim();
-  const firstName = withoutPrefix.split(/\s+/)[0] || 'demo';
-  return `عيادة د. ${firstName}`;
+  if (!withoutPrefix) return 'عيادة د. demo';
+  return `عيادة د. ${withoutPrefix}`;
 }
 
 export const PLAYER_OUTFITS: PlayerOutfitDef[] = [
@@ -1512,7 +1512,7 @@ export const PLAYER_OUTFITS: PlayerOutfitDef[] = [
     hasStethoscope: true,
     allowsTarhaToggle: true,
     shirtColor: '#0284c7',
-    pantsColor: '#0369a1',
+    pantsColor: '#0c4a6e',
   },
   {
     id: 'shirt_pants',
@@ -1525,7 +1525,7 @@ export const PLAYER_OUTFITS: PlayerOutfitDef[] = [
     outfitStyle: 'casual',
     hasStethoscope: false,
     allowsTarhaToggle: true,
-    shirtColor: '#b9d6f2',
+    shirtColor: '#e0f2fe',
     pantsColor: '#1e293b',
   },
   {
@@ -1555,8 +1555,8 @@ export const PLAYER_OUTFITS: PlayerOutfitDef[] = [
     hasStethoscope: false,
     allowsTarhaToggle: false,
     forceTarha: true,
-    shirtColor: '#cbbba6',
-    pantsColor: '#f5f2eb',
+    shirtColor: '#c9b8a0',
+    pantsColor: '#1e293b',
   },
   {
     id: 'female_abaya_niqab',
@@ -1652,7 +1652,7 @@ const INITIAL_STAFF: StaffMember[] = [
     path: [],
     skinTone: '#cc9872',
     hairColor: '#18100c',
-    scrubColor: '#0f766e',
+    scrubColor: '#181c24',
     facing: 0,
     walkPhase: 0,
     state: 'idle',

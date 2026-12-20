@@ -17,7 +17,7 @@ import {
   PatientTransportRequest,
   PatientTransportStatus,
 } from './sudaneseExterior3d';
-import { applyCrispSignageShader, drawTherasonMark, TextureBundle } from './textures3d';
+import { applyCrispSignageShader, TextureBundle } from './textures3d';
 
 export { WORLD_TREES };
 export type { WorldTreeDef };
@@ -2743,7 +2743,7 @@ export function createCatalogMesh3D(
 
     case 'reception_desk': {
       const deskFile = new THREE.Group();
-      deskFile.position.set(RECEPTION_CHAIR_LOCAL_X - 0.37, 0.728, 0.13);
+      deskFile.position.set(RECEPTION_CHAIR_LOCAL_X - 0.42, 0.728, 0.10);
       deskFile.rotation.y = 0.16;
       const dfCover = new THREE.Mesh(
         new THREE.BoxGeometry(0.22, 0.016, 0.28),
@@ -2765,201 +2765,177 @@ export function createCatalogMesh3D(
       deskFile.add(dfCover, dfSheets, dfTab);
       deskFile.visible = false;
 
-      // Signature Modern Curved Walnut-Slat Reception Desk (preserves 1.66x0.54 footprint & 0.72m top!)
-      const recNavyMat = makeMat({ color: 0x0d274d, roughness: 0.42, metalness: 0.14 });
+      // Grand Sculpted Curved Walnut-Slat Reception Desk (no front logo plaque; 2.48m sweeping facade, 0.72m typing deck, 0.86m transaction ledge)
+      const recNavyMat = makeMat({ color: 0x0b254a, roughness: 0.36, metalness: 0.18 });
       const recMarbleMat = makeMat({
-        color: 0xf4f5f7,
+        color: 0xf6f8fb,
         bumpMap: textures.stuccoBump,
-        bumpScale: 0.0015,
-        roughness: 0.16,
-        metalness: 0.06,
-        envMapIntensity: 0.78,
+        bumpScale: 0.0014,
+        roughness: 0.14,
+        metalness: 0.05,
+        envMapIntensity: 0.88,
       });
-      const recWalnutMat = makeMat({ color: 0x8b5a34, roughness: 0.56, metalness: 0.04 });
-      const recBrassMat = makeMat({ color: 0xd4a44c, roughness: 0.28, metalness: 0.78 });
-      const recChromeMat = makeMat({ color: 0xdbe2ea, roughness: 0.18, metalness: 0.9 });
-      const recCyanLedMat = makeMat({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.95 });
-      const recChairShellMat = makeMat({ color: 0x1e293b, roughness: 0.42, metalness: 0.28 });
+      const recWalnutMat = makeMat({ color: 0x7a4b29, roughness: 0.48, metalness: 0.05 });
+      const recWalnutAltMat = makeMat({ color: 0x8f5d35, roughness: 0.46, metalness: 0.04 });
+      const recBrassMat = makeMat({ color: 0xd8aa52, roughness: 0.22, metalness: 0.85 });
+      const recChromeMat = makeMat({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.92 });
+      const recCyanLedMat = makeMat({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.92 });
+      const recGlassMat = makeMat({
+        color: 0xdff2fe,
+        roughness: 0.07,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 0.24,
+      });
+      const recChairShellMat = makeMat({ color: 0x1e293b, roughness: 0.38, metalness: 0.30 });
       const recChairFabricMat = makeMat({
         color: 0x0e5a6f,
         bumpMap: textures.fabricWeaveBump,
         bumpScale: 0.008,
-        roughness: 0.72,
+        roughness: 0.70,
         metalness: 0.04,
       });
       const recChairAccentMat = makeMat({
-        color: 0x136f85,
+        color: 0x15768f,
         bumpMap: textures.fabricWeaveBump,
         bumpScale: 0.006,
-        roughness: 0.68,
+        roughness: 0.66,
         metalness: 0.04,
       });
 
-      // Recessed royal-navy curved kickplate plinth + continuous glowing cyan LED under-glow
-      // Wider, gracefully curved signature reception counter (2.12m wide!) showcasing the exact official Therason logo
-      const deskLen = 2.12;
-      const deskBow = 0.14;
-      const bowCurveZ = (u: number) => 0.415 + Math.cos(u * Math.PI) * deskBow;
+      const deskLen = 2.48;
+      const deskBow = 0.17;
+      const bowCurveZ = (u: number) => 0.455 + Math.cos(u * Math.PI) * deskBow;
 
-      bevelBox(deskLen - 0.12, 0.09, 0.46, 0.04, 0.01, recNavyMat, 0, 0.045, 0.21);
-      for (let li = 0; li < 11; li++) {
-        const u = li / 10 - 0.5;
-        const seg = box(0.195, 0.026, 0.026, recCyanLedMat, u * (deskLen - 0.22), 0.088, bowCurveZ(u) + 0.02);
-        seg.rotation.y = -u * 0.36;
-        seg.userData.noCastShadow = true;
+      // Recessed royal-navy kickplate plinth + brushed brass floor trim + soft cyan cove glow
+      bevelBox(deskLen - 0.12, 0.095, 0.54, 0.05, 0.01, recNavyMat, 0, 0.048, 0.23);
+      for (let li = 0; li < 15; li++) {
+        const u = li / 14 - 0.5;
+        const cz = bowCurveZ(u);
+        const ledSeg = box(0.18, 0.022, 0.022, recCyanLedMat, u * (deskLen - 0.2), 0.092, cz + 0.022);
+        ledSeg.rotation.y = -u * 0.38;
+        ledSeg.userData.noCastShadow = true;
+        const brassKick = box(0.185, 0.018, 0.02, recBrassMat, u * (deskLen - 0.18), 0.012, cz + 0.01);
+        brassKick.rotation.y = -u * 0.38;
+        brassKick.userData.noCastShadow = true;
       }
 
-      // Inner structural counter core with softly wrapped rounded corners
-      bevelBox(deskLen - 0.08, 0.6, 0.46, 0.09, 0.012, whiteBody, 0, 0.39, 0.2);
+      // Inner structural counter core with deep navy recessed reveal behind continuous wood slats
+      bevelBox(deskLen - 0.08, 0.61, 0.52, 0.095, 0.012, recNavyMat, 0, 0.395, 0.22);
 
-      // Curved walnut-slat front apron (30 individual vertical slats following sweeping bow curve!)
-      const slatCount = 30;
+      // 44 continuous sculpted vertical fluted walnut slats wrapping cleanly across the entire facade (no logo plaque!)
+      const slatCount = 44;
       for (let i = 0; i < slatCount; i++) {
-        const u = i / (slatCount - 1) - 0.5; // -0.5 .. +0.5
+        const u = i / (slatCount - 1) - 0.5;
         const sx = u * (deskLen - 0.14);
         const arcZ = bowCurveZ(u);
-        const slat = box(0.042, 0.56, 0.036, recWalnutMat, sx, 0.39, arcZ);
-        slat.rotation.y = -u * 0.38;
+        const isBrassAccent = i === 10 || i === 21 || i === 22 || i === 33;
+        const slatMat = isBrassAccent ? recBrassMat : i % 2 === 0 ? recWalnutMat : recWalnutAltMat;
+        const slatW = isBrassAccent ? 0.018 : 0.036;
+        const slatD = isBrassAccent ? 0.044 : 0.040;
+        const slat = bevelBox(slatW, 0.585, slatD, 0.005, 0.004, slatMat, sx, 0.395, arcZ);
+        slat.rotation.y = -u * 0.40;
       }
-      // Curved side return end-caps wrapping inward smoothly
+      // Upper architectural cove shadow-line + brass accent band across facade
+      for (let bi = 0; bi < 15; bi++) {
+        const u = bi / 14 - 0.5;
+        const cz = bowCurveZ(u);
+        const midBand = box(0.18, 0.014, 0.018, recBrassMat, u * (deskLen - 0.16), 0.688, cz + 0.022);
+        midBand.rotation.y = -u * 0.36;
+        midBand.userData.noCastShadow = true;
+      }
+
+      // Sculpted rounded walnut return end-caps with vertical brass accent strip
       for (const side of [-1, 1]) {
-        const endCap = bevelBox(0.11, 0.62, 0.54, 0.045, 0.01, recWalnutMat, side * (deskLen * 0.5 - 0.055), 0.35, 0.16);
+        const endCap = bevelBox(0.125, 0.64, 0.64, 0.052, 0.01, recWalnutMat, side * (deskLen * 0.5 - 0.06), 0.36, 0.16);
         endCap.rotation.y = side * 0.08;
+        box(0.018, 0.59, 0.026, recBrassMat, side * (deskLen * 0.5 - 0.004), 0.36, 0.38).userData.noCastShadow = true;
+        box(0.018, 0.59, 0.022, recBrassMat, side * (deskLen * 0.5 - 0.004), 0.36, -0.06).userData.noCastShadow = true;
       }
 
-      // Front center illuminated ROYAL-BLUE OFFICIAL LOGO MEDALLION (exact attached logo image!)
-      const logoPlaqueCanvas = document.createElement('canvas');
-      logoPlaqueCanvas.width = 512;
-      logoPlaqueCanvas.height = 256;
-      const lctx = logoPlaqueCanvas.getContext('2d')!;
-      const drawLogoPlaque = (img?: HTMLImageElement) => {
-        const bg = lctx.createLinearGradient(0, 0, 0, 256);
-        bg.addColorStop(0, '#0f3f9c');
-        bg.addColorStop(1, '#1d63ed');
-        lctx.fillStyle = bg;
-        lctx.fillRect(0, 0, 512, 256);
-        lctx.strokeStyle = '#93c5fd';
-        lctx.lineWidth = 10;
-        lctx.strokeRect(8, 8, 496, 240);
-        if (img && img.complete && img.naturalWidth > 0) {
-          lctx.save();
-          lctx.beginPath();
-          lctx.roundRect(184, 22, 144, 144, 24);
-          lctx.clip();
-          lctx.drawImage(img, 184, 22, 144, 144);
-          lctx.restore();
-          lctx.strokeStyle = 'rgba(255,255,255,0.5)';
-          lctx.lineWidth = 3;
-          lctx.beginPath();
-          lctx.roundRect(184, 22, 144, 144, 24);
-          lctx.stroke();
-        } else {
-          drawTherasonMark(lctx, 256, 94, 3.6, '#ffffff', '#16c762');
-        }
-        lctx.fillStyle = '#e0f2fe';
-        lctx.font = '700 32px "Cairo", "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        lctx.textAlign = 'center';
-        lctx.textBaseline = 'middle';
-        lctx.direction = 'ltr';
-        lctx.fillText('Powered by طاهر محمد', 256, 208);
-      };
-      drawLogoPlaque();
-      const logoPlaqueTex = new THREE.CanvasTexture(logoPlaqueCanvas);
-      logoPlaqueTex.colorSpace = THREE.SRGBColorSpace;
-      logoPlaqueTex.anisotropy = Math.min(16, Math.max(8, textures.asphalt.anisotropy || 8));
-      logoPlaqueTex.needsUpdate = true;
-      if (typeof Image !== 'undefined') {
-        const brandImg = new Image();
-        brandImg.onload = () => {
-          drawLogoPlaque(brandImg);
-          logoPlaqueTex.needsUpdate = true;
-        };
-        brandImg.src = '/assets/aistudio/IMG_20261218_233603_122_330a8c6f.jpg';
-      }
-      const logoPlaqueMat = makeMat({
-        map: logoPlaqueTex,
-        emissiveMap: logoPlaqueTex,
-        emissive: 0xffffff,
-        emissiveIntensity: 0.48,
-        roughness: 0.25,
-        metalness: 0.08,
-      });
-
-      const logoBacking = bevelBox(0.92, 0.44, 0.045, 0.025, 0.008, recNavyMat, 0, 0.39, bowCurveZ(0) + 0.028);
-      logoBacking.userData.noCastShadow = true;
-      box(0.94, 0.016, 0.052, recBrassMat, 0, 0.615, bowCurveZ(0) + 0.028).userData.noCastShadow = true;
-      box(0.94, 0.016, 0.052, recBrassMat, 0, 0.165, bowCurveZ(0) + 0.028).userData.noCastShadow = true;
-      const logoFace = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.41), logoPlaqueMat);
-      logoFace.position.set(0, 0.39, bowCurveZ(0) + 0.054);
-      logoFace.userData.noCastShadow = true;
-      inner.add(logoFace);
-
-      // Chamfered sweeping white-marble desktop strictly at y = 0.72m top surface
-      bevelBox(deskLen + 0.04, 0.046, 0.66, 0.095, 0.012, recMarbleMat, 0, 0.697, 0.25);
+      // Chamfered sweeping white-marble inner typing deck strictly at y = 0.72m top surface
+      bevelBox(deskLen + 0.06, 0.048, 0.76, 0.105, 0.012, recMarbleMat, 0, 0.696, 0.25);
       // Curved brushed-brass front edge inlay strip along marble countertop lip
-      for (let bi = 0; bi < 11; bi++) {
-        const u = bi / 10 - 0.5;
-        const bSeg = box(0.2, 0.014, 0.014, recBrassMat, u * (deskLen - 0.18), 0.697, bowCurveZ(u) + 0.025);
-        bSeg.rotation.y = -u * 0.34;
+      for (let bi = 0; bi < 15; bi++) {
+        const u = bi / 14 - 0.5;
+        const bSeg = box(0.18, 0.016, 0.018, recBrassMat, u * (deskLen - 0.16), 0.706, bowCurveZ(u) + 0.03);
+        bSeg.rotation.y = -u * 0.36;
         bSeg.userData.noCastShadow = true;
       }
-      // Right-hand drawer pedestal with recessed horizontal brass pulls
-      bevelBox(0.44, 0.56, 0.44, 0.018, 0.008, recNavyMat, 0.68, 0.37, 0.14);
-      for (const dy of [0.24, 0.42, 0.58]) {
-        box(0.18, 0.018, 0.02, recBrassMat, 0.68, dy, -0.088).userData.noCastShadow = true;
+
+      // Elevated sculptural marble transaction ledge along the bowed front edge (patient sign-in counter)
+      bevelBox(deskLen * 0.66, 0.115, 0.20, 0.045, 0.01, recNavyMat, 0, 0.778, 0.50);
+      bevelBox(deskLen * 0.70, 0.036, 0.28, 0.055, 0.009, recMarbleMat, 0, 0.852, 0.50);
+      box(deskLen * 0.64, 0.012, 0.018, recCyanLedMat, 0, 0.828, 0.618).userData.noCastShadow = true;
+
+      // Elevated front transaction privacy glass screen with brushed aluminum clamp posts
+      const screenZ = 0.49;
+      const glassPane = box(1.16, 0.24, 0.012, recGlassMat, 0, 0.99, screenZ);
+      glassPane.userData.noCastShadow = true;
+      box(1.17, 0.016, 0.02, recChromeMat, 0, 1.112, screenZ).userData.noCastShadow = true;
+      for (const gx of [-0.52, 0.52]) {
+        cyl(0.015, 0.017, 0.09, recChromeMat, gx, 0.91, screenZ);
+        box(0.034, 0.044, 0.028, recChromeMat, gx, 0.96, screenZ);
       }
 
-      // Sleek ultra-thin aluminum monitor displaying clinic intake screen
-      box(0.18, 0.014, 0.13, recChromeMat, RECEPTION_CHAIR_LOCAL_X, 0.727, 0.18);
-      const monStem = box(0.032, 0.1, 0.02, recChromeMat, RECEPTION_CHAIR_LOCAL_X, 0.78, 0.2);
-      monStem.rotation.x = 0.12;
-      bevelBox(0.44, 0.25, 0.018, 0.014, 0.005, recChairShellMat, RECEPTION_CHAIR_LOCAL_X, 0.895, 0.178);
-      box(0.405, 0.215, 0.008, receptionScreenMat, RECEPTION_CHAIR_LOCAL_X, 0.895, 0.168).userData.noCastShadow = true;
+      // Right-hand drawer pedestal with recessed horizontal brass pulls + left cable grommet
+      bevelBox(0.50, 0.56, 0.48, 0.018, 0.008, recNavyMat, 0.78, 0.37, 0.14);
+      for (const dy of [0.24, 0.42, 0.58]) {
+        box(0.22, 0.018, 0.022, recBrassMat, 0.78, dy, -0.108).userData.noCastShadow = true;
+      }
+      cyl(0.03, 0.03, 0.008, recChairShellMat, -0.82, 0.721, 0.22).userData.noCastShadow = true;
 
-      // Slim backlit Keyboard + Mousepad + Wireless Mouse
+      // Sleek ultra-thin aluminum monitor aligned directly with seated receptionist
+      bevelBox(0.19, 0.014, 0.135, 0.012, 0.004, recChromeMat, RECEPTION_CHAIR_LOCAL_X, 0.727, 0.205);
+      const monStem = box(0.034, 0.115, 0.022, recChromeMat, RECEPTION_CHAIR_LOCAL_X, 0.788, 0.225);
+      monStem.rotation.x = 0.12;
+      bevelBox(0.50, 0.285, 0.018, 0.014, 0.005, recChairShellMat, RECEPTION_CHAIR_LOCAL_X, 0.91, 0.20);
+      box(0.46, 0.245, 0.008, receptionScreenMat, RECEPTION_CHAIR_LOCAL_X, 0.91, 0.19).userData.noCastShadow = true;
+
+      // Slim backlit Keyboard + Mousepad + Wireless Mouse aligned directly with RECEPTION_CHAIR_LOCAL_X
       const kbGroup = new THREE.Group();
-      kbGroup.position.set(RECEPTION_CHAIR_LOCAL_X + 0.02, 0.726, 0.012);
+      kbGroup.position.set(RECEPTION_CHAIR_LOCAL_X + 0.01, 0.726, -0.01);
       kbGroup.rotation.x = 0.065;
-      const kbChassisMat = makeMat({ color: 0x1e293b, roughness: 0.45, metalness: 0.35 });
-      const kbKeyMat = makeMat({ color: 0xe2e8f0, roughness: 0.55 });
-      const kbChassis = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.012, 0.108), kbChassisMat);
+      const kbChassisMat = makeMat({ color: 0x1e293b, roughness: 0.42, metalness: 0.35 });
+      const kbKeyMat = makeMat({ color: 0xe2e8f0, roughness: 0.52 });
+      const kbChassis = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.012, 0.114), kbChassisMat);
       kbChassis.userData.noCastShadow = true;
       kbGroup.add(kbChassis);
-      for (const rz of [0.028, 0.005, -0.018]) {
-        const keyRow = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.006, 0.015), kbKeyMat);
+      for (const rz of [0.03, 0.006, -0.018]) {
+        const keyRow = new THREE.Mesh(new THREE.BoxGeometry(0.288, 0.006, 0.015), kbKeyMat);
         keyRow.position.set(0, 0.007, rz);
         keyRow.userData.noCastShadow = true;
         kbGroup.add(keyRow);
       }
-      const spaceBar = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.006, 0.015), kbKeyMat);
-      spaceBar.position.set(0.01, 0.007, -0.039);
+      const spaceBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.006, 0.015), kbKeyMat);
+      spaceBar.position.set(0.01, 0.007, -0.04);
       spaceBar.userData.noCastShadow = true;
       const kbLed = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.004, 0.005), recCyanLedMat);
-      kbLed.position.set(-0.12, 0.007, 0.044);
+      kbLed.position.set(-0.13, 0.007, 0.046);
       kbLed.userData.noCastShadow = true;
       kbGroup.add(spaceBar, kbLed);
       inner.add(kbGroup);
 
       const mousePad = box(
-        0.115,
+        0.12,
         0.004,
-        0.135,
+        0.14,
         makeMat({ color: 0x0f172a, roughness: 0.85 }),
-        RECEPTION_CHAIR_LOCAL_X - 0.195,
+        RECEPTION_CHAIR_LOCAL_X - 0.21,
         0.722,
-        0.01
+        -0.01
       );
       mousePad.userData.noCastShadow = true;
       const mouseBody = bevelBox(
-        0.044,
+        0.046,
         0.02,
-        0.072,
+        0.074,
         0.012,
         0.004,
         makeMat({ color: 0x334155, roughness: 0.35, metalness: 0.25 }),
-        RECEPTION_CHAIR_LOCAL_X - 0.195,
+        RECEPTION_CHAIR_LOCAL_X - 0.21,
         0.732,
-        0.008
+        -0.01
       );
       mouseBody.userData.noCastShadow = true;
       const mouseWheel = box(
@@ -2967,55 +2943,90 @@ export function createCatalogMesh3D(
         0.007,
         0.016,
         kbKeyMat,
-        RECEPTION_CHAIR_LOCAL_X - 0.195,
+        RECEPTION_CHAIR_LOCAL_X - 0.21,
         0.743,
-        0.026
+        0.008
       );
       mouseWheel.userData.noCastShadow = true;
 
-      // Modern brushed-brass architectural dome desk lamp
-      cyl(0.068, 0.074, 0.018, recBrassMat, 0.56, 0.729, 0.22);
-      cyl(0.011, 0.013, 0.22, recBrassMat, 0.56, 0.84, 0.22);
-      const lampShade = smoothCyl(0.048, 0.095, 0.085, recBrassMat, 0.535, 0.955, 0.22, 18);
-      lampShade.rotation.z = 0.22;
-      cyl(0.036, 0.036, 0.01, makeMat({ color: 0xfff8dc, emissive: 0xfde68a, emissiveIntensity: 1.0 }), 0.528, 0.918, 0.22);
+      // Desk Telephone + Brass Service Bell + Pen Holder + Brochure Stand + Card Reader
+      bevelBox(0.15, 0.04, 0.135, 0.014, 0.005, recChairShellMat, -0.92, 0.74, 0.12);
+      const handset = bevelBox(0.042, 0.03, 0.16, 0.014, 0.005, makeMat({ color: 0x0f172a, roughness: 0.38 }), -0.965, 0.768, 0.12);
+      handset.userData.noCastShadow = true;
+      box(0.068, 0.012, 0.056, recCyanLedMat, -0.88, 0.762, 0.125).userData.noCastShadow = true;
 
-      // Small ceramic desktop succulent planter for warm welcoming feel
-      cyl(0.052, 0.042, 0.075, whiteBody, 0.32, 0.758, 0.32);
-      const succLeaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.052, 1), leafGreen);
-      succLeaf.position.set(0.32, 0.818, 0.32);
-      succLeaf.scale.set(1.0, 0.72, 1.0);
-      inner.add(succLeaf);
+      // Brass service bell on elevated transaction counter
+      cyl(0.044, 0.05, 0.01, recChairShellMat, 0.34, 0.875, 0.50);
+      const bellDome = new THREE.Mesh(new THREE.SphereGeometry(0.038, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), recBrassMat);
+      bellDome.position.set(0.34, 0.88, 0.50);
+      inner.add(bellDome);
+      cyl(0.012, 0.012, 0.012, recChromeMat, 0.34, 0.922, 0.50);
+
+      // Pen cup with colored pens + brochure holder on opposite side
+      cyl(0.034, 0.03, 0.092, recBrassMat, -0.74, 0.766, 0.28);
+      for (const [px, pz, pCol, tilt] of [
+        [-0.748, 0.275, 0x0284c7, 0.18],
+        [-0.734, 0.286, 0xdc2626, -0.14],
+        [-0.742, 0.288, 0x0f172a, 0.08],
+      ] as Array<[number, number, number, number]>) {
+        const pen = cyl(0.0045, 0.0045, 0.125, makeMat({ color: pCol, roughness: 0.35 }), px, 0.794, pz);
+        pen.rotation.z = tilt;
+        pen.userData.noCastShadow = true;
+      }
+      bevelBox(0.12, 0.145, 0.078, 0.008, 0.003, recGlassMat, 0.96, 0.792, 0.25).userData.noCastShadow = true;
+      for (let bi = 0; bi < 3; bi++) {
+        const br = box(0.094, 0.15, 0.012, makeMat({ color: bi === 0 ? 0x1d63ed : bi === 1 ? 0x0284c7 : 0xf8fafc, roughness: 0.48 }), 0.96, 0.80, 0.232 + bi * 0.018);
+        br.rotation.x = -0.16;
+        br.userData.noCastShadow = true;
+      }
+
+      // Modern brushed-brass architectural dome desk lamp
+      cyl(0.072, 0.078, 0.018, recBrassMat, 0.68, 0.729, 0.22);
+      cyl(0.011, 0.013, 0.24, recBrassMat, 0.68, 0.85, 0.22);
+      const lampShade = smoothCyl(0.052, 0.102, 0.09, recBrassMat, 0.652, 0.975, 0.22, 18);
+      lampShade.rotation.z = 0.22;
+      cyl(0.038, 0.038, 0.01, makeMat({ color: 0xfff8dc, emissive: 0xfde68a, emissiveIntensity: 1.0 }), 0.644, 0.935, 0.22);
+
+      // Ceramic fluted desktop planter with multi-leaf succulent
+      cyl(0.058, 0.046, 0.084, whiteBody, 0.42, 0.762, 0.28);
+      cyl(0.05, 0.05, 0.008, makeMat({ color: 0x4b3522, roughness: 0.9 }), 0.42, 0.802, 0.28).userData.noCastShadow = true;
+      for (let li = 0; li < 6; li++) {
+        const ang = (li / 6) * Math.PI * 2;
+        const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.028, 1), leafGreen);
+        leaf.position.set(0.42 + Math.cos(ang) * 0.025, 0.826, 0.28 + Math.sin(ang) * 0.025);
+        leaf.scale.set(1.2, 0.55, 0.8);
+        leaf.rotation.y = -ang;
+        leaf.rotation.z = 0.35;
+        inner.add(leaf);
+      }
 
       inner.add(deskFile);
 
       // BESPOKE MODERN ERGONOMIC EXECUTIVE RECEPTION SWIVEL CHAIR
-      // Completely replaces the outdated furn_chair_desk GLB!
+      // Exact seat cushion top y = 0.49m (matches RECEPTION_CHAIR_SEAT_HEIGHT!) with generous abaya clearance
       const chairGroup = new THREE.Group();
       chairGroup.position.set(RECEPTION_CHAIR_LOCAL_X, 0, RECEPTION_CHAIR_LOCAL_Z);
 
-      // 5-star polished chrome base with twin-wheel swivel casters
       const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.055, 14), recChromeMat);
       hub.position.y = 0.078;
       chairGroup.add(hub);
       for (let i = 0; i < 5; i++) {
         const ang = (i / 5) * Math.PI * 2 + 0.15;
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.022, 0.245), recChromeMat);
-        arm.position.set(Math.sin(ang) * 0.125, 0.064, Math.cos(ang) * 0.125);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.022, 0.25), recChromeMat);
+        arm.position.set(Math.sin(ang) * 0.128, 0.064, Math.cos(ang) * 0.128);
         arm.rotation.y = ang;
         arm.rotation.x = 0.11;
         chairGroup.add(arm);
 
         const casterPin = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.026, 8), recChairShellMat);
-        casterPin.position.set(Math.sin(ang) * 0.238, 0.042, Math.cos(ang) * 0.238);
+        casterPin.position.set(Math.sin(ang) * 0.242, 0.042, Math.cos(ang) * 0.242);
         const casterWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.032, 12), blackRubber);
         casterWheel.rotation.z = Math.PI / 2;
         casterWheel.rotation.y = ang + 0.4;
-        casterWheel.position.set(Math.sin(ang) * 0.238, 0.024, Math.cos(ang) * 0.238);
+        casterWheel.position.set(Math.sin(ang) * 0.242, 0.024, Math.cos(ang) * 0.242);
         chairGroup.add(casterPin, casterWheel);
       }
 
-      // Telescopic pneumatic gas lift + sleek black sleeve + tilt mechanism plate
       const liftOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.032, 0.19, 14), recChairShellMat);
       liftOuter.position.y = 0.185;
       const liftInner = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.17, 14), recChromeMat);
@@ -3027,52 +3038,48 @@ export function createCatalogMesh3D(
       heightLever.rotation.z = -0.14;
       chairGroup.add(liftOuter, liftInner, tiltPlate, heightLever);
 
-      // Molded ergonomic seat pan & thick waterfall cushion (deep teal fabric)
       const seatGroup = new THREE.Group();
-      const seatPan = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.028, 0.43), recChairShellMat);
-      seatPan.position.set(0, 0.422, 0.015);
-      const seatCushion = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.072, 0.44), recChairFabricMat);
-      seatCushion.position.set(0, 0.462, 0.022);
-      const seatFrontRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.46, 12), recChairFabricMat);
+      const seatPan = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.028, 0.44), recChairShellMat);
+      seatPan.position.set(0, 0.415, 0.015);
+      const seatCushion = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.068, 0.45), recChairFabricMat);
+      seatCushion.position.set(0, 0.456, 0.022); // top = 0.49m!
+      const seatFrontRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.52, 14), recChairFabricMat);
       seatFrontRoll.rotation.z = Math.PI / 2;
-      seatFrontRoll.position.set(0, 0.462, 0.242);
+      seatFrontRoll.position.set(0, 0.456, 0.246);
       seatGroup.add(seatPan, seatCushion, seatFrontRoll);
       chairGroup.add(seatGroup);
 
-      // Rear brushed-aluminum spine Y-bracket linking seat to high ergonomic backrest
-      const spineStem = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.036, 0.14), recChromeMat);
-      spineStem.position.set(0, 0.415, -0.195);
-      const spineUp = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.38, 0.03), recChromeMat);
-      spineUp.position.set(0, 0.625, -0.245);
+      const spineStem = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.036, 0.15), recChromeMat);
+      spineStem.position.set(0, 0.415, -0.205);
+      const spineUp = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.39, 0.03), recChromeMat);
+      spineUp.position.set(0, 0.625, -0.265);
       spineUp.rotation.x = -0.12;
       chairGroup.add(spineStem, spineUp);
 
-      // Curved multi-zone ergonomic high backrest + lumbar bolster + plush headrest
-      const backLower = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.22, 0.058), recChairFabricMat);
-      backLower.position.set(0, 0.59, -0.205);
+      const backLower = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.058), recChairFabricMat);
+      backLower.position.set(0, 0.59, -0.228);
       backLower.rotation.x = -0.08;
-      const backUpper = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.24, 0.056), recChairAccentMat);
-      backUpper.position.set(0, 0.785, -0.225);
+      const backUpper = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.25, 0.056), recChairAccentMat);
+      backUpper.position.set(0, 0.785, -0.248);
       backUpper.rotation.x = -0.15;
-      const backShell = new THREE.Mesh(new THREE.BoxGeometry(0.415, 0.45, 0.024), recChairShellMat);
-      backShell.position.set(0, 0.688, -0.242);
+      const backShell = new THREE.Mesh(new THREE.BoxGeometry(0.455, 0.46, 0.024), recChairShellMat);
+      backShell.position.set(0, 0.688, -0.264);
       backShell.rotation.x = -0.115;
-      // Headrest neck + rounded cushion
       const headStem = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.09, 0.024), recChromeMat);
-      headStem.position.set(0, 0.915, -0.255);
-      const headRest = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.115, 0.056), recChairFabricMat);
-      headRest.position.set(0, 0.975, -0.24);
+      headStem.position.set(0, 0.915, -0.278);
+      const headRest = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.115, 0.056), recChairFabricMat);
+      headRest.position.set(0, 0.975, -0.26);
       headRest.rotation.x = 0.06;
       chairGroup.add(backLower, backUpper, backShell, headStem, headRest);
 
-      // Sleek adjustable T-shaped armrests with soft dark PU elbow pads
+      // Extra-wide armrests frame modest abaya cleanly with zero fabric clipping
       for (const side of [-1, 1]) {
-        const armStem = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.215, 0.032), recChairShellMat);
-        armStem.position.set(side * 0.255, 0.525, 0.01);
-        const armHoriz = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.024, 0.032), recChairShellMat);
-        armHoriz.position.set(side * 0.23, 0.425, 0.01);
-        const armPad = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.026, 0.24), blackRubber);
-        armPad.position.set(side * 0.255, 0.635, 0.025);
+        const armStem = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.205, 0.032), recChairShellMat);
+        armStem.position.set(side * 0.315, 0.52, 0.01);
+        const armHoriz = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.024, 0.032), recChairShellMat);
+        armHoriz.position.set(side * 0.275, 0.422, 0.01);
+        const armPad = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.026, 0.25), blackRubber);
+        armPad.position.set(side * 0.315, 0.625, 0.025);
         chairGroup.add(armStem, armHoriz, armPad);
       }
 
@@ -3082,47 +3089,66 @@ export function createCatalogMesh3D(
     }
 
     case 'waiting_chairs': {
-      // Authentic 3-seat tandem hospital/clinic waiting bench (generous 0.62m per-seat spacing for 3 comfortable seated patients)
-      // Main heavy-duty brushed steel horizontal beam
-      box(1.88, 0.055, 0.08, darkSlate, 0, 0.25, -0.04);
-      // Twin die-cast aluminum inverted-T leg frames with dark floor glides
+      // Upgraded 3-seat sculpted tandem hospital waiting bench with contoured upholstered cushions,
+      // brushed-aluminum boomerang armrests, lumbar shell ribs & leveling glides (0.62m per seat)
+      const chromeMat = makeMat({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.90 });
+      const seatShellMat = makeMat({ color: 0x1e3a5f, roughness: 0.44, metalness: 0.12 });
+      const cushionMat = makeMat({
+        color: 0x1d638e,
+        bumpMap: textures.fabricWeaveBump,
+        bumpScale: 0.008,
+        roughness: 0.58,
+        metalness: 0.04,
+      });
+      const seamMat = makeMat({ color: 0x134e6f, roughness: 0.72 });
+
+      // Heavy-duty brushed steel triangular support beam + end caps
+      bevelBox(1.94, 0.062, 0.088, 0.016, 0.006, darkSlate, 0, 0.25, -0.04);
+      for (const ex of [-0.97, 0.97]) {
+        cyl(0.038, 0.038, 0.016, chromeMat, ex, 0.25, -0.04).rotation.z = Math.PI / 2;
+      }
+      // Twin die-cast aluminum inverted-T arch legs with rubber leveling glides
       for (const lx of [-0.76, 0.76]) {
-        cyl(0.028, 0.032, 0.24, silverMetal, lx, 0.13, -0.04);
-        box(0.06, 0.038, 0.48, silverMetal, lx, 0.035, 0.01);
-        for (const fz of [-0.21, 0.23]) {
-          const pad = cyl(0.026, 0.028, 0.02, blackRubber, lx, 0.01, fz);
+        cyl(0.03, 0.036, 0.24, chromeMat, lx, 0.13, -0.04);
+        bevelBox(0.068, 0.042, 0.50, 0.02, 0.006, chromeMat, lx, 0.038, 0.015);
+        for (const fz of [-0.21, 0.24]) {
+          const pad = cyl(0.028, 0.03, 0.022, blackRubber, lx, 0.011, fz);
           pad.userData.noCastShadow = true;
         }
       }
 
-      // 3 well-spaced individual ergonomic clinic seats (-0.62, 0, +0.62)
-      const seatShellMat = makeMat({ color: 0x264b6e, roughness: 0.48, metalness: 0.08 });
-      const cushionMat = makeMat({ color: 0x1e6091, roughness: 0.56, metalness: 0.04 });
+      // 3 well-spaced ergonomic clinic seats (-0.62, 0, +0.62) keeping exact seat top y = 0.375m
       for (const sx of [-0.62, 0, 0.62]) {
-        // Under-seat steel mounting bracket + contoured shell base
-        box(0.4, 0.028, 0.34, silverMetal, sx, 0.29, 0.03);
-        box(0.49, 0.045, 0.43, seatShellMat, sx, 0.325, 0.04);
-        // Contoured slim PU/vinyl seat pad (top at y = 0.375)
-        box(0.46, 0.038, 0.39, cushionMat, sx, 0.356, 0.05);
-        // Rounded front waterfall lip
-        const lip = cyl(0.02, 0.02, 0.46, cushionMat, sx, 0.352, 0.24);
+        box(0.42, 0.028, 0.34, chromeMat, sx, 0.292, 0.03);
+        bevelBox(0.50, 0.044, 0.44, 0.032, 0.008, seatShellMat, sx, 0.326, 0.04);
+        bevelBox(0.46, 0.038, 0.40, 0.026, 0.008, cushionMat, sx, 0.356, 0.05);
+        // Subtle stitched upholstery seam groove
+        box(0.42, 0.008, 0.012, seamMat, sx, 0.376, 0.04).userData.noCastShadow = true;
+        const lip = cyl(0.021, 0.021, 0.45, cushionMat, sx, 0.352, 0.245);
         lip.rotation.z = Math.PI / 2;
         lip.userData.noCastShadow = true;
 
-        // Curved steel spine connecting seat to backrest (leaves realistic lumbar gap)
-        box(0.048, 0.24, 0.03, silverMetal, sx, 0.42, -0.18);
-        // Ergonomic curved clinic backrest shell + top rim
-        const backShell = box(0.48, 0.35, 0.045, seatShellMat, sx, 0.62, -0.2);
+        // Curved twin-rib chrome spine leaving realistic lumbar breathability gap
+        for (const rx of [-0.075, 0.075]) {
+          box(0.024, 0.245, 0.028, chromeMat, sx + rx, 0.425, -0.18);
+        }
+        const backShell = bevelBox(0.49, 0.36, 0.042, 0.034, 0.008, seatShellMat, sx, 0.625, -0.202);
         backShell.rotation.x = -0.12;
-        const backPad = box(0.43, 0.3, 0.032, cushionMat, sx, 0.62, -0.182);
+        const backPad = bevelBox(0.44, 0.31, 0.034, 0.026, 0.008, cushionMat, sx, 0.625, -0.18);
         backPad.rotation.x = -0.12;
         backPad.userData.noCastShadow = true;
+        const lumbarSeam = box(0.39, 0.01, 0.012, seamMat, sx, 0.56, -0.16);
+        lumbarSeam.rotation.x = -0.12;
+        lumbarSeam.userData.noCastShadow = true;
       }
 
-      // 4 slim chrome divider/end armrests with dark molded arm pads
+      // 4 sculpted brushed-chrome boomerang armrests with beveled soft-touch pads
       for (const ax of [-0.91, -0.31, 0.31, 0.91]) {
-        box(0.026, 0.22, 0.04, silverMetal, ax, 0.36, -0.05);
-        box(0.044, 0.028, 0.36, darkSlate, ax, 0.475, 0.02);
+        const stemRear = box(0.026, 0.22, 0.038, chromeMat, ax, 0.365, -0.08);
+        stemRear.rotation.x = 0.14;
+        const stemFront = box(0.026, 0.16, 0.032, chromeMat, ax, 0.39, 0.10);
+        stemFront.rotation.x = -0.16;
+        bevelBox(0.048, 0.028, 0.38, 0.016, 0.006, darkSlate, ax, 0.478, 0.02);
       }
       break;
     }
@@ -3196,146 +3222,186 @@ export function createCatalogMesh3D(
     }
 
     case 'ac_nesma': {
-      // Evaporative Water Air Cooler ("مكيف نسمة"): large rectangular wall duct opening with honeycomb pad & louvers
-      // Mounted flush at local x = -0.40 (extends inward to x = -0.20, centered at y = 1.44, width 0.88, height 0.60)
-      const frameMat = makeMat({ color: 0xe6e8ec, roughness: 0.42, metalness: 0.15 });
+      // Upgraded Evaporative Water Air Cooler ("مكيف نسمة"): beveled architectural wall unit,
+      // curved multi-blade louvers, wet honeycomb celdek pad, water-level sight glass & cool status LED bar
+      const frameMat = makeMat({ color: 0xeef2f6, roughness: 0.34, metalness: 0.14 });
+      const brushedMat = makeMat({ color: 0xd6dee8, roughness: 0.24, metalness: 0.72 });
       const ductInnerMat = makeMat({ color: 0x0f172a, roughness: 0.88, metalness: 0.05 });
       const padMat = makeMat({ map: textures.nesmaPad, roughness: 0.85, metalness: 0.02 });
-      const louverMat = makeMat({ color: 0xf1f5f9, roughness: 0.32, metalness: 0.2 });
+      const louverMat = makeMat({ color: 0xf8fafc, roughness: 0.28, metalness: 0.16 });
       const badgeMat = makeMat({
         map: textures.nesmaBadge,
         emissiveMap: textures.nesmaBadge,
         emissive: 0x0ea5e9,
-        emissiveIntensity: 0.25,
-        roughness: 0.3,
+        emissiveIntensity: 0.34,
+        roughness: 0.25,
       });
+      const ledBarMat = makeMat({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.9 });
 
-      const cy = 1.32;
-      // Outer recessed duct housing flange sitting flush against the wall (x = -0.40 .. -0.22)
-      box(0.18, 0.62, 0.9, frameMat, -0.31, cy, 0);
-      // Wide bezel frame around the big rectangular air opening
-      box(0.05, 0.055, 0.94, silverMetal, -0.21, cy + 0.295, 0);
-      box(0.05, 0.055, 0.94, silverMetal, -0.21, cy - 0.295, 0);
-      box(0.05, 0.58, 0.055, silverMetal, -0.21, cy, -0.445);
-      box(0.05, 0.58, 0.16, silverMetal, -0.21, cy, 0.39);
+      const cy = 1.34;
+      // Deep beveled housing flange flush against wall
+      bevelBox(0.20, 0.64, 0.96, 0.026, 0.01, frameMat, -0.30, cy, 0);
+      // Brushed-aluminum chamfered bezel trim framing the air outlet opening
+      bevelBox(0.055, 0.06, 0.98, 0.016, 0.006, brushedMat, -0.198, cy + 0.305, 0);
+      bevelBox(0.055, 0.06, 0.98, 0.016, 0.006, brushedMat, -0.198, cy - 0.305, 0);
+      bevelBox(0.055, 0.59, 0.06, 0.016, 0.006, brushedMat, -0.198, cy, -0.46);
+      bevelBox(0.055, 0.59, 0.18, 0.016, 0.006, brushedMat, -0.198, cy, 0.40);
+      // Subtle molded drip lip along bottom edge
+      bevelBox(0.045, 0.022, 0.78, 0.008, 0.004, frameMat, -0.185, cy - 0.325, -0.06);
 
-      // Deep dark recessed air cavity + wet celdek evaporative cooling pad visible inside
-      const cavity = box(0.04, 0.52, 0.72, ductInnerMat, -0.24, cy, -0.06);
-      cavity.userData.noCastShadow = true;
-      const wetPad = box(0.02, 0.5, 0.7, padMat, -0.218, cy, -0.06);
-      wetPad.userData.noCastShadow = true;
+      // Deep dark air cavity + visible wet honeycomb celdek cooling pad
+      box(0.04, 0.53, 0.74, ductInnerMat, -0.236, cy, -0.06).userData.noCastShadow = true;
+      box(0.022, 0.51, 0.72, padMat, -0.214, cy, -0.06).userData.noCastShadow = true;
 
-      // Multi-blade horizontal & vertical outlet louvers across the wide opening
-      for (let hi = -2; hi <= 2; hi++) {
-        const blade = box(0.032, 0.014, 0.7, louverMat, -0.192, cy + hi * 0.088, -0.06);
-        blade.rotation.z = -0.32;
+      // 7 Curved aerodynamic horizontal louvers + 5 vertical oscillating vanes
+      for (let hi = -3; hi <= 3; hi++) {
+        const blade = bevelBox(0.036, 0.014, 0.71, 0.006, 0.003, louverMat, -0.182, cy + hi * 0.068, -0.06);
+        blade.rotation.z = -0.28;
         blade.userData.noCastShadow = true;
       }
       for (let vi = -2; vi <= 2; vi++) {
-        const vBlade = box(0.02, 0.48, 0.012, silverMetal, -0.205, cy, -0.06 + vi * 0.13);
-        vBlade.userData.noCastShadow = true;
+        box(0.022, 0.49, 0.012, brushedMat, -0.198, cy, -0.06 + vi * 0.135).userData.noCastShadow = true;
       }
 
-      // Right-side NESMA nameplate & rotary speed/water-pump control dials + cool LED
-      const badge = box(0.02, 0.14, 0.13, badgeMat, -0.185, cy + 0.16, 0.39);
-      badge.userData.noCastShadow = true;
-      for (const dy of [-0.02, -0.13]) {
-        const knob = cyl(0.024, 0.026, 0.025, darkSlate, -0.18, cy + dy, 0.39);
+      // Control panel: NESMA nameplate, digital temp bar, rotary speed/pump dials & water-level glass gauge
+      box(0.022, 0.15, 0.145, badgeMat, -0.17, cy + 0.17, 0.40).userData.noCastShadow = true;
+      box(0.018, 0.012, 0.11, ledBarMat, -0.168, cy + 0.065, 0.40).userData.noCastShadow = true;
+      for (const dy of [-0.01, -0.115]) {
+        const knob = cyl(0.026, 0.028, 0.026, darkSlate, -0.166, cy + dy, 0.40);
         knob.rotation.z = Math.PI / 2;
         knob.userData.noCastShadow = true;
+        const cap = cyl(0.014, 0.014, 0.028, brushedMat, -0.162, cy + dy, 0.40);
+        cap.rotation.z = Math.PI / 2;
+        cap.userData.noCastShadow = true;
       }
-      const coolLed = cyl(0.011, 0.011, 0.02, cyanAccent, -0.18, cy - 0.22, 0.39);
-      coolLed.rotation.z = Math.PI / 2;
-      coolLed.userData.noCastShadow = true;
+      // Mini water-level sight glass bar
+      box(0.018, 0.078, 0.022, makeMat({ color: 0x0f172a, roughness: 0.3 }), -0.168, cy - 0.215, 0.40).userData.noCastShadow = true;
+      box(0.02, 0.056, 0.014, ledBarMat, -0.164, cy - 0.222, 0.40).userData.noCastShadow = true;
       break;
     }
 
     case 'ac_lg': {
-      // Modern LG Dual Inverter Gas Split AC ("مكيف LG") flush-mounted high at local x = -0.40, y = 1.62
+      // Upgraded Modern LG Dual Inverter Gas Split AC ("مكيف LG"): sculptural beveled housing,
+      // glossy mirror display fascia, dual motorized swing vanes with chrome center hinge, crisp LED bar & clean conduit
       const glossyWhite = new THREE.MeshStandardMaterial({
-        color: 0xf4f7fb,
-        roughness: 0.20,
-        metalness: 0.04,
+        color: 0xf6f8fc,
+        roughness: 0.16,
+        metalness: 0.06,
       });
+      const brushedTrim = makeMat({ color: 0xdbe3ec, roughness: 0.2, metalness: 0.85 });
       const fasciaMat = makeMat({
         map: textures.lgAcFront,
         emissiveMap: textures.lgAcFront,
         emissive: 0x38bdf8,
-        emissiveIntensity: 0.32,
-        roughness: 0.18,
-        metalness: 0.15,
+        emissiveIntensity: 0.42,
+        roughness: 0.14,
+        metalness: 0.2,
       });
+      const statusBlue = makeMat({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.88 });
 
-      const cy = 1.46;
-      // Sculpted aerodynamic side profile extruded along Z (unit width 0.96m)
+      const cy = 1.48;
+      // Sculpted aerodynamic side profile extruded along Z (1.02m wide commercial split unit!)
       const acShape = new THREE.Shape();
-      acShape.moveTo(0, -0.135);
-      acShape.lineTo(0.16, -0.135);
-      acShape.quadraticCurveTo(0.225, -0.115, 0.23, 0.02);
-      acShape.quadraticCurveTo(0.22, 0.135, 0.14, 0.145);
-      acShape.lineTo(0, 0.145);
+      acShape.moveTo(0, -0.145);
+      acShape.lineTo(0.165, -0.145);
+      acShape.quadraticCurveTo(0.242, -0.118, 0.246, 0.02);
+      acShape.quadraticCurveTo(0.232, 0.145, 0.145, 0.156);
+      acShape.lineTo(0, 0.156);
       acShape.closePath();
 
       const bodyGeom = new THREE.ExtrudeGeometry(acShape, {
-        depth: 0.94,
+        depth: 1.00,
         bevelEnabled: true,
-        bevelSegments: 2,
+        bevelSegments: 3,
         steps: 1,
-        bevelSize: 0.012,
-        bevelThickness: 0.012,
+        bevelSize: 0.013,
+        bevelThickness: 0.013,
       });
-      bodyGeom.translate(0, 0, -0.47);
+      bodyGeom.translate(0, 0, -0.50);
       const bodyMesh = new THREE.Mesh(bodyGeom, glossyWhite);
       bodyMesh.position.set(-0.4, cy, 0);
       inner.add(bodyMesh);
 
-      // Wall mounting cleat plate
-      box(0.02, 0.22, 0.86, darkSlate, -0.39, cy, 0);
+      // Wall mounting cleat plate & recessed side contour seams
+      box(0.022, 0.24, 0.92, darkSlate, -0.39, cy, 0);
+      box(0.024, 0.016, 0.96, brushedTrim, -0.152, cy - 0.068, 0).userData.noCastShadow = true;
+      box(0.024, 0.014, 0.96, brushedTrim, -0.154, cy + 0.105, 0).userData.noCastShadow = true;
 
-      // Sleek dark mirrored LG Dual Inverter + 22°C front display panel
-      const frontDisplay = box(0.022, 0.15, 0.88, fasciaMat, -0.172, cy + 0.025, 0);
-      frontDisplay.userData.noCastShadow = true;
+      // Sleek mirrored LG Dual Inverter + crisp LED temperature display fascia
+      box(0.024, 0.16, 0.92, fasciaMat, -0.158, cy + 0.024, 0).userData.noCastShadow = true;
+      box(0.012, 0.009, 0.11, statusBlue, -0.145, cy - 0.088, 0.34).userData.noCastShadow = true;
 
-      // Top air-intake grill ribs
-      for (let ti = -3; ti <= 3; ti++) {
-        const rib = box(0.11, 0.01, 0.84, silverMetal, -0.29, cy + 0.154, 0);
-        rib.position.x = -0.34 + (ti + 3) * 0.018;
+      // Top high-density air-intake grill ribs
+      for (let ti = -4; ti <= 4; ti++) {
+        const rib = box(0.01, 0.012, 0.90, brushedTrim, -0.35 + (ti + 4) * 0.018, cy + 0.166, 0);
         rib.userData.noCastShadow = true;
       }
 
-      // Recessed dark bottom air-outlet throat + motorized angled discharge swing vane
-      const throat = box(0.06, 0.036, 0.82, darkSlate, -0.22, cy - 0.128, 0);
-      throat.userData.noCastShadow = true;
-      const vane = box(0.045, 0.012, 0.82, glossyWhite, -0.185, cy - 0.125, 0);
-      vane.rotation.z = -0.48;
-      vane.userData.noCastShadow = true;
+      // Recessed dark air-outlet throat + dual motorized discharge swing vanes & center chrome hinge
+      box(0.065, 0.042, 0.88, darkSlate, -0.21, cy - 0.136, 0).userData.noCastShadow = true;
+      const vaneMain = bevelBox(0.048, 0.013, 0.87, 0.006, 0.003, glossyWhite, -0.172, cy - 0.132, 0);
+      vaneMain.rotation.z = -0.46;
+      vaneMain.userData.noCastShadow = true;
+      const vaneSub = box(0.026, 0.009, 0.85, brushedTrim, -0.195, cy - 0.118, 0);
+      vaneSub.rotation.z = -0.25;
+      vaneSub.userData.noCastShadow = true;
+      box(0.032, 0.022, 0.026, brushedTrim, -0.18, cy - 0.134, 0).userData.noCastShadow = true;
 
-      // Neat side refrigerant line conduit stub descending smoothly into wall
-      const conduit = box(0.04, 0.28, 0.055, whiteBody, -0.38, cy - 0.22, -0.41);
-      conduit.userData.noCastShadow = true;
+      // Neat concealed refrigerant trunking conduit + wall collar grommet
+      bevelBox(0.044, 0.32, 0.062, 0.01, 0.004, glossyWhite, -0.378, cy - 0.24, -0.43).userData.noCastShadow = true;
+      bevelBox(0.056, 0.032, 0.078, 0.01, 0.004, brushedTrim, -0.378, cy - 0.38, -0.43).userData.noCastShadow = true;
       break;
     }
 
     case 'lounge_chair': {
-      // Contoured clinical patient lounge armchair guaranteed facing +Z at rot=0
-      for (const lx of [-0.25, 0.25]) {
-        for (const lz of [-0.23, 0.23]) {
-          const leg = cyl(0.026, 0.018, 0.24, warmTimber, lx, 0.12, lz);
-          leg.rotation.z = lx > 0 ? -0.08 : 0.08;
+      // Upgraded plush sculpted patient lounge armchair with walnut frame, brass ferrules & stitched lumbar pillow
+      const brassMat = makeMat({ color: 0xd4a94f, roughness: 0.24, metalness: 0.84 });
+      const loungeFabMat = makeMat({
+        color: 0x1a567a,
+        bumpMap: textures.fabricWeaveBump,
+        bumpScale: 0.009,
+        roughness: 0.64,
+        metalness: 0.04,
+      });
+      const loungeDarkMat = makeMat({
+        color: 0x123e59,
+        bumpMap: textures.fabricWeaveBump,
+        bumpScale: 0.008,
+        roughness: 0.68,
+        metalness: 0.04,
+      });
+      const pillowMat = makeMat({
+        color: 0xc28b52,
+        bumpMap: textures.fabricWeaveBump,
+        bumpScale: 0.007,
+        roughness: 0.62,
+      });
+      for (const lx of [-0.26, 0.26]) {
+        for (const lz of [-0.24, 0.24]) {
+          const leg = cyl(0.026, 0.018, 0.24, warmTimber, lx, 0.13, lz);
+          leg.rotation.z = lx > 0 ? -0.09 : 0.09;
+          leg.rotation.x = lz > 0 ? 0.06 : -0.06;
+          const cap = cyl(0.019, 0.016, 0.045, brassMat, lx * 1.03, 0.028, lz * 1.02);
+          cap.rotation.z = leg.rotation.z;
+          cap.rotation.x = leg.rotation.x;
+          cap.userData.noCastShadow = true;
         }
       }
-      box(0.62, 0.07, 0.58, warmTimber, 0, 0.26, -0.01);
-      // Tufted seat cushion
-      box(0.54, 0.12, 0.52, blueUpholstery, 0, 0.35, 0.03);
-      // Reclined padded backrest at -Z
-      const back = box(0.56, 0.46, 0.13, blueUpholstery, 0, 0.59, -0.22);
+      bevelBox(0.64, 0.068, 0.60, 0.024, 0.008, warmTimber, 0, 0.26, -0.01);
+      box(0.66, 0.014, 0.62, brassMat, 0, 0.292, -0.01).userData.noCastShadow = true;
+      bevelBox(0.55, 0.118, 0.53, 0.038, 0.012, loungeFabMat, 0, 0.352, 0.03);
+      const back = bevelBox(0.58, 0.48, 0.13, 0.044, 0.014, loungeDarkMat, 0, 0.60, -0.22);
       back.rotation.x = -0.14;
-      // Soft lumbar accent pillow
-      box(0.38, 0.16, 0.08, cyanAccent, 0, 0.48, -0.11);
-      // Bilateral upholstered armrests
-      for (const ax of [-0.3, 0.3]) {
-        box(0.09, 0.22, 0.54, blueUpholstery, ax, 0.46, -0.01);
-        box(0.07, 0.03, 0.48, warmTimber, ax, 0.58, -0.01);
+      for (let pi = -1; pi <= 1; pi++) {
+        const tuft = cyl(0.078, 0.078, 0.40, loungeFabMat, pi * 0.145, 0.60, -0.165);
+        tuft.rotation.x = -0.14;
+        tuft.userData.noCastShadow = true;
+      }
+      const pillow = bevelBox(0.38, 0.17, 0.088, 0.034, 0.012, pillowMat, 0, 0.49, -0.105);
+      pillow.rotation.x = -0.18;
+      for (const ax of [-0.305, 0.305]) {
+        bevelBox(0.095, 0.22, 0.54, 0.024, 0.008, loungeDarkMat, ax, 0.46, -0.01);
+        bevelBox(0.078, 0.032, 0.49, 0.014, 0.006, warmTimber, ax, 0.58, -0.01);
       }
       inner.scale.setScalar(0.92);
       break;
@@ -3362,108 +3428,131 @@ export function createCatalogMesh3D(
     }
 
     case 'water_cooler': {
-      // Realistic clinical standing hot/cold water dispenser with visible stacked cup dispenser,
-      // stainless drip tray, illuminated indicator LEDs, 5-gal ribbed jug + interactive fill/return cups
-      const bodyWhiteMat = makeMat({ color: 0xf1f5f9, roughness: 0.34, metalness: 0.06 });
-      const sidePanelMat = makeMat({ color: 0xe2e8f0, roughness: 0.44, metalness: 0.1 });
-      const recessMat = makeMat({ color: 0x1e293b, roughness: 0.52, metalness: 0.22 });
-      const coldTapMat = makeMat({ color: 0x0284c7, roughness: 0.28 });
-      const hotTapMat = makeMat({ color: 0xdc2626, roughness: 0.28 });
-      const cupMat = makeMat({ color: 0xf8fafc, roughness: 0.48 });
-      const cupRimMat = makeMat({ color: 0x0284c7, roughness: 0.35 });
-      const capBlueMat = makeMat({ color: 0x0369a1, roughness: 0.36 });
+      // Upgraded modern beveled commercial hot/cold water dispenser with brushed stainless front fascia,
+      // illuminated blue alcove night-light, realistic spigot levers, ribbed 5-gal jug, cup sleeve & return basket
+      const bodyWhiteMat = makeMat({ color: 0xf4f7fb, roughness: 0.28, metalness: 0.06 });
+      const bodySlateMat = makeMat({ color: 0x334155, roughness: 0.36, metalness: 0.38 });
+      const stainlessMat = makeMat({ color: 0xdbe3ec, roughness: 0.20, metalness: 0.86 });
+      const recessMat = makeMat({ color: 0x162030, roughness: 0.48, metalness: 0.24 });
+      const coldTapMat = makeMat({ color: 0x0284c7, roughness: 0.24 });
+      const hotTapMat = makeMat({ color: 0xdc2626, roughness: 0.24 });
+      const cupMat = makeMat({ color: 0xf8fafc, roughness: 0.44 });
+      const cupRimMat = makeMat({ color: 0x1d63ed, roughness: 0.32 });
+      const capBlueMat = makeMat({ color: 0x0b3d91, roughness: 0.30, metalness: 0.08 });
+      const alcoveLedMat = makeMat({ color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.82 });
       const clearTubeMat = makeMat({
         color: 0xe0f2fe,
-        roughness: 0.14,
-        metalness: 0.04,
+        roughness: 0.12,
+        metalness: 0.05,
         transparent: true,
-        opacity: 0.36,
+        opacity: 0.34,
       });
       const jugGlassMat = makeMat({
-        color: 0xbfe7fb,
-        roughness: 0.09,
-        metalness: 0.08,
+        color: 0xb7e4fc,
+        roughness: 0.08,
+        metalness: 0.09,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.46,
       });
       const innerWaterMat = makeMat({
         color: 0x38bdf8,
-        roughness: 0.15,
+        roughness: 0.12,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.74,
       });
 
-      // Leveling feet + recessed dark plinth base
-      for (const fx of [-0.15, 0.15]) {
-        for (const fz of [-0.15, 0.15]) {
-          cyl(0.032, 0.036, 0.03, blackRubber, fx, 0.015, fz);
+      // Rubber leveling feet + beveled dark plinth base
+      for (const fx of [-0.155, 0.155]) {
+        for (const fz of [-0.145, 0.145]) {
+          cyl(0.032, 0.038, 0.032, blackRubber, fx, 0.016, fz);
         }
       }
-      box(0.42, 0.04, 0.4, darkSlate, 0, 0.04, 0);
+      bevelBox(0.43, 0.044, 0.41, 0.025, 0.008, bodySlateMat, 0, 0.044, 0);
 
-      // Lower mini-fridge / cup storage cabinet with contoured door & stainless latch
-      box(0.42, 0.38, 0.38, bodyWhiteMat, 0, 0.24, -0.01);
-      box(0.36, 0.32, 0.028, sidePanelMat, 0, 0.24, 0.185);
-      box(0.018, 0.11, 0.022, silverMetal, 0.13, 0.26, 0.204);
-
-      // Upper dispenser torso + sculpted dark slate dispensing alcove + stainless drip tray grille
-      box(0.42, 0.44, 0.28, bodyWhiteMat, 0, 0.65, -0.05);
-      box(0.42, 0.44, 0.1, sidePanelMat, -0.17, 0.65, 0.12);
-      box(0.08, 0.44, 0.1, sidePanelMat, 0.17, 0.65, 0.12);
-      box(0.42, 0.12, 0.11, bodyWhiteMat, 0, 0.81, 0.13);
-      box(0.28, 0.28, 0.1, recessMat, 0, 0.62, 0.125);
-      // Brushed stainless steel drip tray + slotted grate
-      box(0.3, 0.028, 0.15, silverMetal, 0, 0.46, 0.145);
-      for (let gx = -0.1; gx <= 0.1; gx += 0.04) {
-        box(0.016, 0.008, 0.11, darkSlate, gx, 0.476, 0.15);
+      // Lower mini-cabinet with beveled glossy white housing, recessed seam & brushed chrome bar handle
+      bevelBox(0.42, 0.385, 0.39, 0.032, 0.012, bodyWhiteMat, 0, 0.252, -0.005);
+      bevelBox(0.36, 0.32, 0.028, 0.022, 0.008, stainlessMat, 0, 0.252, 0.188);
+      box(0.022, 0.125, 0.022, bodySlateMat, 0.125, 0.275, 0.206);
+      // Lower vent slots along side skirts
+      for (const side of [-1, 1]) {
+        for (let vi = 0; vi < 4; vi++) {
+          box(0.01, 0.012, 0.18, bodySlateMat, side * 0.212, 0.13 + vi * 0.032, -0.05).userData.noCastShadow = true;
+        }
       }
 
-      // Cold (left) & Hot (right) paddle levers + chrome spouts
-      box(0.036, 0.052, 0.036, coldTapMat, -0.065, 0.7, 0.155);
-      box(0.036, 0.052, 0.036, hotTapMat, 0.065, 0.7, 0.155);
-      cyl(0.012, 0.009, 0.03, silverMetal, -0.065, 0.66, 0.155);
-      cyl(0.012, 0.009, 0.03, silverMetal, 0.065, 0.66, 0.155);
+      // Upper contoured dispenser housing + dark slate alcove + stainless steel front fascia trim
+      bevelBox(0.42, 0.455, 0.29, 0.036, 0.012, bodyWhiteMat, 0, 0.655, -0.05);
+      bevelBox(0.088, 0.455, 0.11, 0.02, 0.008, bodyWhiteMat, -0.168, 0.655, 0.122);
+      bevelBox(0.088, 0.455, 0.11, 0.02, 0.008, bodyWhiteMat, 0.168, 0.655, 0.122);
+      bevelBox(0.424, 0.125, 0.12, 0.028, 0.01, bodyWhiteMat, 0, 0.822, 0.128);
+      // Brushed stainless header panel
+      bevelBox(0.365, 0.072, 0.018, 0.014, 0.004, stainlessMat, 0, 0.822, 0.188);
+      // Recessed dark slate dispensing alcove + subtle blue down-light bar
+      box(0.265, 0.29, 0.105, recessMat, 0, 0.625, 0.118);
+      box(0.20, 0.012, 0.024, alcoveLedMat, 0, 0.752, 0.145).userData.noCastShadow = true;
+      // Stainless steel wrap-around drip tray + removable slotted grate
+      bevelBox(0.32, 0.032, 0.165, 0.018, 0.006, stainlessMat, 0, 0.464, 0.148);
+      for (let gx = -0.11; gx <= 0.11; gx += 0.036) {
+        box(0.015, 0.009, 0.12, bodySlateMat, gx, 0.482, 0.155).userData.noCastShadow = true;
+      }
 
-      // Micro LED status indicators (cooling cyan, power emerald, heating amber)
-      const ledCold = box(0.024, 0.014, 0.012, makeMat({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.75 }), -0.07, 0.81, 0.19);
-      const ledPow = box(0.024, 0.014, 0.012, makeMat({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.7 }), 0, 0.81, 0.19);
-      const ledHot = box(0.024, 0.014, 0.012, makeMat({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.65 }), 0.07, 0.81, 0.19);
+      // Ergonomic cold (left) & hot (right) paddle levers + chrome nozzle guards + hot safety latch
+      bevelBox(0.038, 0.056, 0.034, 0.008, 0.003, coldTapMat, -0.065, 0.706, 0.156);
+      bevelBox(0.038, 0.056, 0.034, 0.008, 0.003, hotTapMat, 0.065, 0.706, 0.156);
+      box(0.022, 0.014, 0.016, bodySlateMat, 0.065, 0.738, 0.172).userData.noCastShadow = true; // child-safety tab
+      cyl(0.014, 0.01, 0.032, stainlessMat, -0.065, 0.662, 0.155);
+      cyl(0.014, 0.01, 0.032, stainlessMat, 0.065, 0.662, 0.155);
+
+      // Subtle indicator jewels on brushed steel fascia
+      const ledCold = cyl(0.009, 0.009, 0.012, makeMat({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.75 }), -0.075, 0.822, 0.197);
+      ledCold.rotation.x = Math.PI / 2;
+      const ledPow = cyl(0.009, 0.009, 0.012, makeMat({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.7 }), 0, 0.822, 0.197);
+      ledPow.rotation.x = Math.PI / 2;
+      const ledHot = cyl(0.009, 0.009, 0.012, makeMat({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.65 }), 0.075, 0.822, 0.197);
+      ledHot.rotation.x = Math.PI / 2;
       for (const l of [ledCold, ledPow, ledHot]) l.userData.noCastShadow = true;
 
-      // Right Side: Chrome mounting clips + Clear cylindrical cup dispenser with visible stack of white cups
-      box(0.05, 0.02, 0.06, silverMetal, 0.215, 0.75, 0.02);
-      box(0.05, 0.02, 0.06, silverMetal, 0.215, 0.52, 0.02);
-      cyl(0.044, 0.044, 0.3, clearTubeMat, 0.245, 0.64, 0.02);
-      cyl(0.047, 0.047, 0.025, darkSlate, 0.245, 0.795, 0.02);
-      cyl(0.047, 0.04, 0.035, silverMetal, 0.245, 0.485, 0.02);
+      // Right Side: Chrome brackets + Clear cylindrical cup dispenser loaded with blue-rimmed cups
+      box(0.055, 0.022, 0.064, stainlessMat, 0.215, 0.755, 0.02);
+      box(0.055, 0.022, 0.064, stainlessMat, 0.215, 0.515, 0.02);
+      cyl(0.046, 0.046, 0.31, clearTubeMat, 0.248, 0.642, 0.02);
+      cyl(0.05, 0.05, 0.026, capBlueMat, 0.248, 0.802, 0.02);
+      cyl(0.049, 0.042, 0.036, stainlessMat, 0.248, 0.482, 0.02);
       for (let ci = 0; ci < 5; ci++) {
-        cyl(0.031, 0.024, 0.04, cupMat, 0.245, 0.54 + ci * 0.046, 0.02);
+        cyl(0.032, 0.024, 0.04, cupMat, 0.248, 0.54 + ci * 0.048, 0.02);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.0032, 6, 14), cupRimMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(0.248, 0.56 + ci * 0.048, 0.02);
+        inner.add(rim);
       }
 
-      // Left Side: Stainless & dark-slate Used Cup Return Holder / Basket + Coaster Pad
-      box(0.04, 0.02, 0.08, silverMetal, -0.215, 0.5, 0.04);
-      cyl(0.046, 0.042, 0.09, darkSlate, -0.245, 0.46, 0.04);
-      const returnRim = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.006, 6, 14), silverMetal);
+      // Left Side: Brushed Stainless & Slate Used-Cup Return Basket
+      box(0.045, 0.02, 0.08, stainlessMat, -0.215, 0.5, 0.04);
+      cyl(0.048, 0.043, 0.095, bodySlateMat, -0.248, 0.462, 0.04);
+      const returnRim = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.006, 8, 16), stainlessMat);
       returnRim.rotation.x = Math.PI / 2;
-      returnRim.position.set(-0.245, 0.505, 0.04);
+      returnRim.position.set(-0.248, 0.51, 0.04);
       inner.add(returnRim);
 
-      // Spill-free bottle collar & realistic inverted 5-Gallon Jug with ribs & internal water + bubble
-      cyl(0.16, 0.175, 0.048, bodyWhiteMat, 0, 0.89, -0.02);
-      cyl(0.065, 0.132, 0.085, capBlueMat, 0, 0.94, -0.02);
-      cyl(0.146, 0.146, 0.25, innerWaterMat, 0, 1.09, -0.02);
-      cyl(0.166, 0.166, 0.38, jugGlassMat, 0, 1.14, -0.02);
-      for (const ry of [1.04, 1.14, 1.24]) {
-        const rib = new THREE.Mesh(
-          new THREE.TorusGeometry(0.168, 0.008, 6, 18),
-          jugGlassMat
-        );
+      // Spill-free bottle guard collar + glossy ribbed 5-Gallon polycarbonate jug
+      cyl(0.162, 0.18, 0.052, bodyWhiteMat, 0, 0.896, -0.02);
+      cyl(0.145, 0.158, 0.022, capBlueMat, 0, 0.926, -0.02);
+      cyl(0.068, 0.135, 0.082, capBlueMat, 0, 0.955, -0.02);
+      cyl(0.148, 0.148, 0.255, innerWaterMat, 0, 1.105, -0.02);
+      cyl(0.168, 0.168, 0.39, jugGlassMat, 0, 1.155, -0.02);
+      // Meniscus ring + molded structural ribs
+      const meniscus = new THREE.Mesh(new THREE.TorusGeometry(0.148, 0.005, 6, 20), makeMat({ color: 0xe0f2fe, roughness: 0.08, transparent: true, opacity: 0.72 }));
+      meniscus.rotation.x = Math.PI / 2;
+      meniscus.position.set(0, 1.233, -0.02);
+      inner.add(meniscus);
+      for (const ry of [1.045, 1.145, 1.245]) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.171, 0.0085, 8, 22), jugGlassMat);
         rib.rotation.x = Math.PI / 2;
         rib.position.set(0, ry, -0.02);
         inner.add(rib);
       }
-      cyl(0.085, 0.156, 0.07, jugGlassMat, 0, 1.36, -0.02);
-      cyl(0.052, 0.052, 0.04, capBlueMat, 0, 1.405, -0.02);
+      cyl(0.088, 0.16, 0.072, jugGlassMat, 0, 1.38, -0.02);
+      cyl(0.054, 0.054, 0.044, capBlueMat, 0, 1.428, -0.02);
 
       // Animated rising air bubble inside the 5-gallon jug when dispensing
       const bubble = new THREE.Mesh(
@@ -3477,7 +3566,7 @@ export function createCatalogMesh3D(
 
       // Interactive Alcove Cup (sits on drip tray under cold spout while filling)
       const alcoveCup = new THREE.Group();
-      alcoveCup.position.set(-0.065, 0.48, 0.155);
+      alcoveCup.position.set(-0.065, 0.486, 0.155);
       const aCupMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 0.078, 12), cupMat);
       aCupMesh.position.y = 0.039;
       const aCupRim = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.004, 6, 14), cupRimMat);
@@ -3504,14 +3593,14 @@ export function createCatalogMesh3D(
           opacity: 0.84,
         })
       );
-      stream.position.set(-0.065, 0.585, 0.155);
+      stream.position.set(-0.065, 0.588, 0.155);
       stream.visible = false;
       stream.userData.noCastShadow = true;
       inner.add(stream);
 
       // Returned Cup sitting neatly in the left-side return tray after drinking
       const returnedCup = new THREE.Group();
-      returnedCup.position.set(-0.245, 0.525, 0.04);
+      returnedCup.position.set(-0.248, 0.528, 0.04);
       const rCupMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.074, 12), cupMat);
       const rCupRim = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.004, 6, 14), cupRimMat);
       rCupRim.rotation.x = Math.PI / 2;
@@ -3527,7 +3616,8 @@ export function createCatalogMesh3D(
         returnedCup,
         bubble,
       } as WaterCoolerRigMeta;
-      inner.scale.setScalar(0.81);
+      // True adult-proportional commercial floor water dispenser height (~0.93m cabinet, ~1.51m top of 5-gal jug!)
+      inner.scale.setScalar(1.04);
       break;
     }
 
@@ -3559,9 +3649,12 @@ export function createCatalogMesh3D(
     }
 
     case 'file_cabinet': {
+      // Full adult-proportional tall clinical archive cabinet (1.82m tall!) with dense medical binders & archival boxes
+      const targetCabH = 1.82;
+      const glbScaleY = targetCabH / 1.24;
       const glbShelf = glbRegistry.cloneNormalized('furn_bookshelf', {
-        maxFootprint: { w: 0.84, d: 0.56 },
-        targetHeight: 1.24,
+        maxFootprint: { w: 0.94, d: 0.62 },
+        targetHeight: targetCabH,
       });
       const binderPalette = [
         0x0284c7, // clinical cyan
@@ -3572,76 +3665,90 @@ export function createCatalogMesh3D(
         0xdc2626, // urgent triage red
         0x059669, // emerald chart
       ];
-      const binderMats = binderPalette.map((col) => makeMat({ color: col, roughness: 0.45 }));
+      const binderMats = binderPalette.map((col) => makeMat({ color: col, roughness: 0.44 }));
       const manilaMat = makeMat({ color: 0xe7d2a8, roughness: 0.62 });
       const labelMat = makeMat({ color: 0xf8fafc, roughness: 0.3 });
 
-      const populateShelfRow = (yBase: number, rowIdx: number, maxW = 0.54, depth = 0.165) => {
-        // Vertical ring binders on left/center + leaning folder + horizontal patient chart stack on right
-        let cursorX = -maxW * 0.5 + 0.032;
-        const binderCount = rowIdx % 2 === 0 ? 7 : 6;
+      const populateShelfRow = (yBase: number, rowIdx: number, maxW = 0.78, depth = 0.23) => {
+        if (rowIdx === 0) {
+          // Bottom shelf: large archival storage boxes with recessed pull handles
+          const boxColors = [0x0b3d91, 0x334155, 0x0284c7];
+          for (let bx = 0; bx < 3; bx++) {
+            const boxX = -0.245 + bx * 0.245;
+            const bMat = makeMat({ color: boxColors[bx], roughness: 0.54 });
+            bevelBox(0.22, 0.195, depth * 0.94, 0.01, 0.005, bMat, boxX, yBase + 0.098, 0.005);
+            box(0.23, 0.036, depth * 0.98, makeMat({ color: 0xe2e8f0, roughness: 0.46 }), boxX, yBase + 0.186, 0.005).userData.noCastShadow = true;
+            box(0.08, 0.032, 0.01, labelMat, boxX, yBase + 0.13, depth * 0.49).userData.noCastShadow = true;
+            box(0.044, 0.016, 0.012, darkSlate, boxX, yBase + 0.078, depth * 0.49).userData.noCastShadow = true;
+          }
+          return;
+        }
+        // Vertical ring binders with metallic spine pull rings + horizontal chart stacks
+        let cursorX = -maxW * 0.5 + 0.042;
+        const binderCount = rowIdx % 2 === 0 ? 8 : 7;
         for (let bi = 0; bi < binderCount; bi++) {
-          const bw = 0.038 + ((bi + rowIdx) % 3) * 0.008;
-          const bh = 0.125 + ((bi * 3 + rowIdx) % 4) * 0.007;
-          if (cursorX + bw * 0.5 > maxW * 0.26) break;
+          const bw = 0.052 + ((bi + rowIdx) % 3) * 0.01;
+          const bh = 0.19 + ((bi * 3 + rowIdx) % 4) * 0.011;
+          if (cursorX + bw * 0.5 > maxW * 0.24) break;
           const mat = binderMats[(bi + rowIdx * 2) % binderMats.length];
-          const b = box(bw, bh, depth, mat, cursorX, yBase + bh * 0.5, 0.004);
-          // Spine label sticker visible from front & back
-          const labelF = box(bw * 0.65, 0.026, 0.005, labelMat, cursorX, yBase + bh * 0.68, depth * 0.5 + 0.005);
+          const b = bevelBox(bw, bh, depth, 0.005, 0.002, mat, cursorX, yBase + bh * 0.5, 0.005);
+          const labelF = box(bw * 0.68, 0.04, 0.006, labelMat, cursorX, yBase + bh * 0.68, depth * 0.5 + 0.006);
           labelF.userData.noCastShadow = true;
-          const labelB = box(bw * 0.65, 0.026, 0.005, labelMat, cursorX, yBase + bh * 0.68, -depth * 0.5 - 0.001);
+          const labelB = box(bw * 0.68, 0.04, 0.006, labelMat, cursorX, yBase + bh * 0.68, -depth * 0.5 - 0.001);
           labelB.userData.noCastShadow = true;
-          // White paper block tucked inside binder top edge
-          const pages = box(bw * 0.72, 0.008, depth * 0.86, labelMat, cursorX, yBase + bh + 0.001, 0.004);
+          const ring = cyl(0.009, 0.009, 0.007, silverMetal, cursorX, yBase + bh * 0.24, depth * 0.5 + 0.006);
+          ring.rotation.x = Math.PI / 2;
+          ring.userData.noCastShadow = true;
+          const pages = box(bw * 0.72, 0.01, depth * 0.86, labelMat, cursorX, yBase + bh + 0.001, 0.005);
           pages.userData.noCastShadow = true;
           b.castShadow = false;
-          cursorX += bw + 0.008;
+          cursorX += bw + 0.01;
         }
 
         // Right-hand horizontal stack of flat patient chart folders with stepped index tabs
         const stackCount = 3 + (rowIdx % 2);
         const stackX = maxW * 0.34;
         for (let si = 0; si < stackCount; si++) {
-          const fy = yBase + 0.011 + si * 0.022;
+          const fy = yBase + 0.016 + si * 0.032;
           const fMat = si % 2 === 0 ? manilaMat : binderMats[(rowIdx + si) % binderMats.length];
-          const folder = box(0.15, 0.018, depth * 0.92, fMat, stackX, fy, 0.004);
-          folder.rotation.y = (si % 2 === 0 ? 1 : -1) * 0.06;
+          const folder = box(0.21, 0.024, depth * 0.92, fMat, stackX, fy, 0.005);
+          folder.rotation.y = (si % 2 === 0 ? 1 : -1) * 0.05;
           folder.castShadow = false;
-          const sheet = box(0.14, 0.006, depth * 0.86, labelMat, stackX, fy + 0.008, 0.004);
+          const sheet = box(0.195, 0.008, depth * 0.86, labelMat, stackX, fy + 0.012, 0.005);
           sheet.rotation.y = folder.rotation.y;
           sheet.userData.noCastShadow = true;
         }
       };
 
-      const glbShelfYs = [0.186, 0.361, 0.536, 0.712, 0.887, 1.062];
+      const glbShelfYs = [0.186, 0.361, 0.536, 0.712, 0.887, 1.062].map((y) => y * glbScaleY);
       if (glbShelf) {
         inner.add(glbShelf);
       } else {
         outer.userData.usesFallbackGlb = true;
-        // Resilient composite open-shelf records bookcase matching exact 0.65m x 1.24m x 0.22m GLB frame
-        const shelfFrameMat = makeMat({ color: 0x475569, roughness: 0.42, metalness: 0.35 });
-        const shelfPlankMat = makeMat({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.1 });
-        // Base plinth & corner leveling feet
-        box(0.64, 0.06, 0.22, darkSlate, 0, 0.03, 0);
-        // Side uprights + solid backplate
-        for (const sx of [-0.305, 0.305]) {
-          box(0.032, 1.22, 0.22, shelfFrameMat, sx, 0.62, 0);
+        const shelfFrameMat = makeMat({ color: 0x334155, roughness: 0.36, metalness: 0.44 });
+        const shelfPlankMat = makeMat({ color: 0xe6edf5, roughness: 0.42, metalness: 0.12 });
+        bevelBox(0.90, 0.085, 0.34, 0.014, 0.006, darkSlate, 0, 0.042, 0);
+        for (const sx of [-0.43, 0.43]) {
+          bevelBox(0.042, 1.80, 0.34, 0.01, 0.005, shelfFrameMat, sx, 0.90, 0);
+          box(0.015, 1.78, 0.016, silverMetal, sx, 0.90, 0.17).userData.noCastShadow = true;
         }
-        box(0.62, 1.2, 0.018, shelfFrameMat, 0, 0.62, -0.102);
-        // 6 shelf planks aligned cleanly beneath each row of binders + top cap
+        box(0.88, 1.78, 0.022, shelfFrameMat, 0, 0.90, -0.158);
         for (const sy of glbShelfYs) {
-          box(0.58, 0.018, 0.21, shelfPlankMat, 0, sy - 0.009, 0);
+          box(0.83, 0.024, 0.32, shelfPlankMat, 0, sy - 0.012, 0);
+          box(0.83, 0.014, 0.012, silverMetal, 0, sy - 0.012, 0.162).userData.noCastShadow = true;
         }
-        box(0.65, 0.026, 0.23, shelfFrameMat, 0, 1.227, 0);
-        // Brushed teal index nameplate on top header rail
-        box(0.22, 0.022, 0.012, cyanAccent, -0.14, 1.228, 0.116).userData.noCastShadow = true;
+        bevelBox(0.94, 0.036, 0.36, 0.012, 0.006, shelfFrameMat, 0, 1.812, 0);
+        box(0.32, 0.026, 0.016, makeMat({ color: 0x1d63ed, roughness: 0.32 }), -0.20, 1.814, 0.178).userData.noCastShadow = true;
       }
 
-      // Always populate patient chart binders, folders & top active archive tray even if GLB failed
-      glbShelfYs.forEach((sy, idx) => populateShelfRow(sy, idx, 0.52, 0.165));
-      box(0.24, 0.04, 0.17, darkSlate, 0.14, 1.255, 0);
-      box(0.2, 0.022, 0.14, binderMats[0], 0.14, 1.275, 0);
-      box(0.19, 0.012, 0.13, labelMat, 0.14, 1.288, 0).userData.noCastShadow = true;
+      glbShelfYs.forEach((sy, idx) => populateShelfRow(sy, idx, 0.76, 0.22));
+      // Top active dual-tier archive inbox + clipboard
+      bevelBox(0.30, 0.056, 0.22, 0.01, 0.004, darkSlate, 0.20, targetCabH + 0.028, 0);
+      box(0.26, 0.03, 0.19, binderMats[0], 0.20, targetCabH + 0.058, 0);
+      box(0.24, 0.016, 0.17, labelMat, 0.20, targetCabH + 0.075, 0).userData.noCastShadow = true;
+      const topBoard = box(0.21, 0.016, 0.16, makeMat({ color: 0x926139, roughness: 0.58 }), -0.20, targetCabH + 0.012, 0.01);
+      topBoard.rotation.y = 0.22;
+      box(0.18, 0.008, 0.13, labelMat, -0.20, targetCabH + 0.022, 0.01).userData.noCastShadow = true;
       break;
     }
 
@@ -3681,51 +3788,82 @@ export function createCatalogMesh3D(
     }
 
     case 'doctor_stool': {
-      // 5-star chrome base with dual casters, gas-lift post, round blue cushioned seat + lumbar arch
+      // Upgraded clinical ergonomic swivel stool: chrome footrest ring, gas-lift lever, twin-wheel casters & contoured cushion
+      const chromeMat = makeMat({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.92 });
+      const stoolFabMat = makeMat({
+        color: 0x0c5b82,
+        bumpMap: textures.fabricWeaveBump,
+        bumpScale: 0.007,
+        roughness: 0.48,
+        metalness: 0.05,
+      });
+      cyl(0.042, 0.046, 0.048, chromeMat, 0, 0.075, 0);
       for (let i = 0; i < 5; i++) {
         const ang = (i / 5) * Math.PI * 2;
-        const arm = box(0.035, 0.026, 0.23, silverMetal, Math.sin(ang) * 0.12, 0.075, Math.cos(ang) * 0.12);
+        const arm = bevelBox(0.032, 0.024, 0.23, 0.008, 0.004, chromeMat, Math.sin(ang) * 0.12, 0.068, Math.cos(ang) * 0.12);
         arm.rotation.y = ang;
-        cyl(0.024, 0.024, 0.03, blackRubber, Math.sin(ang) * 0.21, 0.028, Math.cos(ang) * 0.21);
+        cyl(0.01, 0.01, 0.024, darkSlate, Math.sin(ang) * 0.22, 0.042, Math.cos(ang) * 0.22);
+        const wheel = cyl(0.024, 0.024, 0.03, blackRubber, Math.sin(ang) * 0.22, 0.024, Math.cos(ang) * 0.22);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.rotation.y = ang;
       }
-      cyl(0.028, 0.034, 0.38, silverMetal, 0, 0.26, 0);
-      cyl(0.19, 0.19, 0.08, blueUpholstery, 0, 0.48, 0);
-      cyl(0.2, 0.2, 0.02, darkSlate, 0, 0.44, 0);
-      box(0.04, 0.26, 0.04, silverMetal, 0, 0.58, -0.19);
-      box(0.28, 0.14, 0.06, blueUpholstery, 0, 0.72, -0.19);
-      inner.scale.setScalar(0.82);
+      // Chrome circular footrest ring + 3 radial struts
+      const footRing = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.011, 8, 24), chromeMat);
+      footRing.rotation.x = Math.PI / 2;
+      footRing.position.y = 0.19;
+      inner.add(footRing);
+      for (let si = 0; si < 3; si++) {
+        const sa = (si / 3) * Math.PI * 2;
+        const spoke = box(0.016, 0.014, 0.185, chromeMat, Math.sin(sa) * 0.09, 0.19, Math.cos(sa) * 0.09);
+        spoke.rotation.y = sa;
+      }
+      cyl(0.03, 0.036, 0.22, darkSlate, 0, 0.19, 0);
+      cyl(0.022, 0.022, 0.20, chromeMat, 0, 0.36, 0);
+      // Pneumatic height lever under seat
+      box(0.11, 0.012, 0.022, darkSlate, 0.12, 0.435, 0.02).rotation.z = -0.14;
+      cyl(0.205, 0.205, 0.026, darkSlate, 0, 0.448, 0);
+      cyl(0.198, 0.192, 0.088, stoolFabMat, 0, 0.492, 0);
+      const seatTop = new THREE.Mesh(new THREE.SphereGeometry(0.198, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.35), stoolFabMat);
+      seatTop.scale.set(1, 0.18, 1);
+      seatTop.position.y = 0.516;
+      inner.add(seatTop);
+      // Contoured lumbar backrest bar + curved cushion
+      box(0.038, 0.27, 0.024, chromeMat, 0, 0.585, -0.20);
+      bevelBox(0.32, 0.145, 0.056, 0.03, 0.01, stoolFabMat, 0, 0.725, -0.185);
+      inner.scale.setScalar(0.92);
       break;
     }
 
     case 'corner_desk': {
+      // Raise corner desk to ergonomic 0.74m desk height (was 0.64m!)
       const glbCorner = glbRegistry.cloneNormalized('furn_desk_corner', {
-        maxFootprint: { w: 1.72, d: 0.84 },
-        targetHeight: 0.64,
+        maxFootprint: { w: 1.76, d: 0.88 },
+        targetHeight: 0.74,
       });
       if (glbCorner) {
         inner.add(glbCorner);
       } else {
         outer.userData.usesFallbackGlb = true;
-        bevelBox(1.66, 0.045, 0.58, 0.02, 0.008, woodMat, 0, 0.615, -0.1);
-        bevelBox(0.56, 0.045, 0.82, 0.02, 0.008, woodMat, -0.55, 0.615, 0.01);
-        for (const [lx, lz] of [[-0.78, -0.34], [0.78, -0.34], [-0.78, 0.36], [0.78, 0.16]]) {
-          cyl(0.024, 0.02, 0.6, silverMetal, lx, 0.3, lz);
+        bevelBox(1.70, 0.045, 0.60, 0.02, 0.008, woodMat, 0, 0.715, -0.1);
+        bevelBox(0.58, 0.045, 0.84, 0.02, 0.008, woodMat, -0.55, 0.715, 0.01);
+        for (const [lx, lz] of [[-0.80, -0.35], [0.80, -0.35], [-0.80, 0.37], [0.80, 0.17]]) {
+          cyl(0.024, 0.02, 0.70, silverMetal, lx, 0.35, lz);
         }
-        box(0.38, 0.5, 0.44, darkSlate, 0.56, 0.3, -0.1);
+        bevelBox(0.40, 0.58, 0.46, 0.014, 0.006, darkSlate, 0.56, 0.35, -0.1);
       }
       const mon = glbRegistry.cloneNormalized('furn_monitor', {
-        targetHeight: 0.29,
+        targetHeight: 0.31,
         rotY: Math.PI,
       });
       if (mon) {
-        mon.position.set(0.22, 0.625, -0.15);
+        mon.position.set(0.22, 0.725, -0.15);
         inner.add(mon);
       } else {
         outer.userData.usesFallbackGlb = true;
-        box(0.16, 0.016, 0.12, darkSlate, 0.22, 0.64, -0.15);
-        box(0.032, 0.08, 0.026, silverMetal, 0.22, 0.68, -0.15);
-        box(0.36, 0.22, 0.022, darkSlate, 0.22, 0.79, -0.15);
-        box(0.33, 0.185, 0.01, receptionScreenMat, 0.22, 0.79, -0.138).userData.noCastShadow = true;
+        box(0.16, 0.016, 0.12, darkSlate, 0.22, 0.74, -0.15);
+        box(0.032, 0.08, 0.026, silverMetal, 0.22, 0.78, -0.15);
+        box(0.38, 0.23, 0.022, darkSlate, 0.22, 0.89, -0.15);
+        box(0.35, 0.195, 0.01, receptionScreenMat, 0.22, 0.89, -0.138).userData.noCastShadow = true;
       }
       break;
     }
@@ -5422,15 +5560,108 @@ export function createCatalogMesh3D(
     }
 
     case 'sanitizing_kiosk': {
-      // Touchless clinical hand hygiene pedestal with backlit LCD & blue gel tank
-      cyl(0.19, 0.22, 0.05, darkSlate, 0, 0.025, 0);
-      box(0.18, 1.08, 0.14, whiteBody, 0, 0.58, -0.02);
-      box(0.22, 0.34, 0.18, cyanAccent, 0, 1.12, 0.01);
-      // Blue gel window + chrome automatic dispenser spout + drip tray
-      box(0.08, 0.18, 0.04, makeMat({ color: 0x38bdf8, roughness: 0.2 }), 0, 1.14, 0.1);
-      box(0.06, 0.04, 0.08, silverMetal, 0, 1.0, 0.12);
-      box(0.18, 0.03, 0.14, silverMetal, 0, 0.82, 0.11);
-      inner.scale.setScalar(0.8);
+      // Clinical touchless hand-hygiene totem with weighted plinth, visible gel tank, IR ring & instruction card
+      const brassTrim = makeMat({ color: 0xc8a45c, roughness: 0.32, metalness: 0.78 });
+      const gelLiquidMat = makeMat({
+        color: 0x0ea5e9,
+        emissive: 0x0369a1,
+        emissiveIntensity: 0.12,
+        roughness: 0.18,
+        metalness: 0.04,
+        transparent: true,
+        opacity: 0.86,
+      });
+      const tankGlassMat = makeMat({
+        color: 0xe0f2fe,
+        roughness: 0.1,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.34,
+      });
+      const sensorRingMat = makeMat({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.45,
+        roughness: 0.22,
+      });
+      const signNavyMat = makeMat({ color: 0x0b3d91, roughness: 0.36, metalness: 0.15 });
+      const signFaceTex = document.createElement('canvas');
+      signFaceTex.width = 256;
+      signFaceTex.height = 192;
+      const sctx = signFaceTex.getContext('2d');
+      if (sctx) {
+        sctx.fillStyle = '#0b3d91';
+        sctx.fillRect(0, 0, 256, 192);
+        sctx.fillStyle = '#ffffff';
+        sctx.fillRect(10, 10, 236, 172);
+        sctx.fillStyle = '#0284c7';
+        sctx.fillRect(10, 10, 236, 44);
+        sctx.fillStyle = '#ffffff';
+        sctx.font = 'bold 24px sans-serif';
+        sctx.textAlign = 'center';
+        sctx.fillText('SANITIZE', 128, 40);
+        // Simple clean droplet + hand icon
+        sctx.fillStyle = '#0ea5e9';
+        sctx.beginPath();
+        sctx.moveTo(128, 72);
+        sctx.bezierCurveTo(156, 108, 156, 134, 128, 140);
+        sctx.bezierCurveTo(100, 134, 100, 108, 128, 72);
+        sctx.fill();
+        sctx.fillStyle = '#0f172a';
+        sctx.font = 'bold 17px sans-serif';
+        sctx.fillText('TOUCHLESS GEL', 128, 166);
+      }
+      const signMap = new THREE.CanvasTexture(signFaceTex);
+      signMap.colorSpace = THREE.SRGBColorSpace;
+      signMap.needsUpdate = true;
+
+      // Weighted beveled base with rubber gasket
+      cyl(0.225, 0.238, 0.02, blackRubber, 0, 0.01, 0);
+      cyl(0.205, 0.222, 0.042, darkSlate, 0, 0.041, 0);
+      cyl(0.165, 0.195, 0.026, silverMetal, 0, 0.072, 0);
+
+      // Sculpted twin-tone pedestal column with front brushed inlay
+      bevelBox(0.21, 0.92, 0.145, 0.018, 0.008, whiteBody, 0, 0.54, -0.02);
+      bevelBox(0.115, 0.84, 0.014, 0.006, 0.003, darkSlate, 0, 0.535, 0.054);
+      // Slim accent light groove
+      box(0.014, 0.62, 0.012, sensorRingMat, 0, 0.44, 0.062).userData.noCastShadow = true;
+
+      // Dispenser head housing with sculpted bezel & brass collar
+      bevelBox(0.255, 0.36, 0.195, 0.022, 0.008, signNavyMat, 0, 1.15, 0.005);
+      bevelBox(0.225, 0.32, 0.024, 0.012, 0.004, whiteBody, 0, 1.15, 0.098);
+      // Translucent sanitizer bottle cavity showing blue gel level
+      bevelBox(0.11, 0.21, 0.058, 0.012, 0.004, tankGlassMat, 0, 1.16, 0.114);
+      box(0.088, 0.145, 0.042, gelLiquidMat, 0, 1.132, 0.112).userData.noCastShadow = true;
+      cyl(0.024, 0.028, 0.024, silverMetal, 0, 1.275, 0.112);
+
+      // Automatic stainless spout & glowing IR sensor ring
+      bevelBox(0.068, 0.044, 0.095, 0.01, 0.004, silverMetal, 0, 0.995, 0.13);
+      cyl(0.014, 0.012, 0.028, silverMetal, 0, 0.964, 0.155);
+      const irRing = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.004, 8, 18), sensorRingMat);
+      irRing.rotation.x = Math.PI / 2;
+      irRing.position.set(0, 0.975, 0.145);
+      irRing.userData.noCastShadow = true;
+      inner.add(irRing);
+
+      // Stainless angled drip tray with perforated grid insert
+      bevelBox(0.21, 0.028, 0.165, 0.01, 0.004, silverMetal, 0, 0.805, 0.108);
+      box(0.175, 0.008, 0.125, darkSlate, 0, 0.822, 0.11).userData.noCastShadow = true;
+      for (let g = -2; g <= 2; g++) {
+        box(0.155, 0.004, 0.008, silverMetal, 0, 0.828, 0.11 + g * 0.022).userData.noCastShadow = true;
+      }
+
+      // Upper instruction signage card in brushed brass/aluminum frame
+      cyl(0.014, 0.016, 0.12, brassTrim, 0, 1.38, -0.02);
+      bevelBox(0.26, 0.20, 0.024, 0.01, 0.004, darkSlate, 0, 1.495, -0.015);
+      const signFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.23, 0.17),
+        new THREE.MeshStandardMaterial({ map: signMap, roughness: 0.34, metalness: 0.05 })
+      );
+      signFace.position.set(0, 1.495, 0.0);
+      signFace.userData.noCastShadow = true;
+      inner.add(signFace);
+
+      inner.scale.setScalar(0.98);
       break;
     }
 
@@ -5570,29 +5801,40 @@ export function createCatalogMesh3D(
     }
 
     case 'garden_lamp': {
-      // Modern architectural dark-slate louvered bollard with glowing frosted diffuser core
-      box(0.24, 0.06, 0.24, travertineMat, 0, 0.03, 0);
-      cyl(0.082, 0.096, 0.58, darkSlate, 0, 0.35, 0);
+      // Modern architectural louvered bollard with chamfered travertine plinth, brass collars & frosted optic core
+      const brassTrim = makeMat({ color: 0xc59b49, roughness: 0.28, metalness: 0.84 });
+      bevelBox(0.28, 0.055, 0.28, 0.016, 0.008, travertineMat, 0, 0.028, 0);
+      cyl(0.118, 0.132, 0.036, darkSlate, 0, 0.072, 0);
+      cyl(0.106, 0.11, 0.016, brassTrim, 0, 0.098, 0);
+      cyl(0.082, 0.096, 0.54, darkSlate, 0, 0.376, 0);
+      // Fluted brass accent ring below optic cage
+      cyl(0.092, 0.092, 0.02, brassTrim, 0, 0.654, 0);
       const lampGlowMat = makeMat({
         color: 0xfde68a,
         emissive: 0xf59e0b,
-        emissiveIntensity: 0.12,
-        roughness: 0.22,
+        emissiveIntensity: 0.14,
+        roughness: 0.18,
       });
-      const lampCore = cyl(0.068, 0.068, 0.22, lampGlowMat, 0, 0.75, 0);
+      const lampCore = cyl(0.066, 0.066, 0.24, lampGlowMat, 0, 0.785, 0);
       lampCore.userData.noCastShadow = true;
-      // 3 Architectural anti-glare horizontal louver rings
-      for (let li = 0; li < 3; li++) {
-        const ring = cyl(0.092, 0.092, 0.018, darkSlate, 0, 0.67 + li * 0.065, 0);
+      // 4 Architectural anti-glare horizontal louver fins + slim vertical guard struts
+      for (let li = 0; li < 4; li++) {
+        const ring = cyl(0.102, 0.094, 0.016, darkSlate, 0, 0.69 + li * 0.062, 0);
         ring.userData.sharedGlbMat = true;
       }
-      cyl(0.095, 0.115, 0.055, darkSlate, 0, 0.89, 0);
-      addFloorHalo(2.45, 0xffcc78, 0.48, 0, 0.026, 0);
-      addBulbAura(0.24, 0xffd584, 0.36, 0, 0.76, 0);
-      inner.scale.setScalar(0.85);
+      for (let si = 0; si < 3; si++) {
+        const ang = (si / 3) * Math.PI * 2;
+        cyl(0.008, 0.008, 0.25, darkSlate, Math.cos(ang) * 0.082, 0.785, Math.sin(ang) * 0.082);
+      }
+      // Beveled overhanging hood cap + brass finial button
+      cyl(0.108, 0.128, 0.048, darkSlate, 0, 0.935, 0);
+      cyl(0.042, 0.072, 0.022, brassTrim, 0, 0.968, 0);
+      addFloorHalo(2.6, 0xffcc78, 0.5, 0, 0.026, 0);
+      addBulbAura(0.26, 0xffd584, 0.38, 0, 0.79, 0);
+      inner.scale.setScalar(0.92);
       outer.userData.smartLight = {
         kind: 'garden_lamp',
-        localPos: [0, 0.78, 0],
+        localPos: [0, 0.81, 0],
         emissiveMats: [lampGlowMat],
         haloMats,
         haloMaxOpacities,
@@ -5601,42 +5843,55 @@ export function createCatalogMesh3D(
     }
 
     case 'garden_spot_lamp': {
-      // Classic fluted cast-iron twin-lantern garden post with brass collars & glowing glass globes
-      const brassMat = makeMat({ color: 0xc59b49, roughness: 0.3, metalness: 0.82 });
-      cyl(0.18, 0.22, 0.14, travertineMat, 0, 0.07, 0);
-      cyl(0.08, 0.12, 0.28, darkSlate, 0, 0.28, 0);
-      cyl(0.044, 0.062, 1.48, darkSlate, 0, 1.12, 0);
-      cyl(0.07, 0.07, 0.06, brassMat, 0, 1.84, 0);
+      // Classic fluted cast-iron twin-lantern garden post with tiered plinth, brass collars & pagoda caps
+      const brassMat = makeMat({ color: 0xc59b49, roughness: 0.28, metalness: 0.84 });
+      bevelBox(0.32, 0.08, 0.32, 0.016, 0.008, travertineMat, 0, 0.04, 0);
+      cyl(0.16, 0.195, 0.12, travertineMat, 0, 0.135, 0);
+      cyl(0.09, 0.135, 0.28, darkSlate, 0, 0.33, 0);
+      cyl(0.102, 0.108, 0.028, brassMat, 0, 0.478, 0);
+      cyl(0.044, 0.064, 1.38, darkSlate, 0, 1.18, 0);
+      // Decorative mid-shaft brass collar ring
+      cyl(0.066, 0.066, 0.032, brassMat, 0, 1.05, 0);
+      cyl(0.072, 0.072, 0.065, brassMat, 0, 1.855, 0);
+      // Central brass spire finial
+      cyl(0.008, 0.038, 0.14, brassMat, 0, 1.955, 0);
       // Curved ornate cross-arms
       tube(
         [
-          [-0.27, 1.94, 0],
-          [-0.14, 1.82, 0],
+          [-0.29, 1.95, 0],
+          [-0.16, 1.81, 0],
           [0, 1.84, 0],
-          [0.14, 1.82, 0],
-          [0.27, 1.94, 0],
+          [0.16, 1.81, 0],
+          [0.29, 1.95, 0],
         ],
         0.024,
         darkSlate,
-        12
+        14
       );
       const twinGlowMat = makeMat({
         color: 0xfef08a,
         emissive: 0xfbbf24,
-        emissiveIntensity: 0.14,
-        roughness: 0.2,
+        emissiveIntensity: 0.15,
+        roughness: 0.18,
       });
-      for (const gx of [-0.27, 0.27]) {
-        cyl(0.056, 0.036, 0.06, brassMat, gx, 1.96, 0);
-        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 12), twinGlowMat);
-        orb.position.set(gx, 2.08, 0);
+      for (const gx of [-0.29, 0.29]) {
+        cyl(0.064, 0.038, 0.065, brassMat, gx, 1.97, 0);
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.128, 18, 14), twinGlowMat);
+        orb.position.set(gx, 2.095, 0);
         orb.userData.noCastShadow = true;
         inner.add(orb);
-        // Decorative cap finial
-        cyl(0.012, 0.09, 0.065, darkSlate, gx, 2.22, 0);
-        addBulbAura(0.24, 0xffe29a, 0.36, gx, 2.08, 0);
+        // Equatorial brass cage band
+        const eqBand = new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.009, 8, 18), brassMat);
+        eqBand.rotation.x = Math.PI / 2;
+        eqBand.position.set(gx, 2.095, 0);
+        inner.add(eqBand);
+        // Stepped pagoda cap + brass acorn finial
+        cyl(0.095, 0.13, 0.032, darkSlate, gx, 2.21, 0);
+        cyl(0.018, 0.095, 0.055, darkSlate, gx, 2.252, 0);
+        sphereCap(0.02, brassMat, gx, 2.288, 0);
+        addBulbAura(0.25, 0xffe29a, 0.38, gx, 2.095, 0);
       }
-      addFloorHalo(3.25, 0xffd282, 0.56, 0, 0.026, 0);
+      addFloorHalo(3.4, 0xffd282, 0.58, 0, 0.026, 0);
       outer.userData.smartLight = {
         kind: 'garden_lamp',
         localPos: [0, 2.1, 0],
@@ -5648,31 +5903,50 @@ export function createCatalogMesh3D(
     }
 
     case 'clinic_floor_lamp': {
+      const brassTrim = makeMat({ color: 0xc8a45c, roughness: 0.28, metalness: 0.82 });
       const glbLamp = glbRegistry.cloneNormalized('furn_lamp_floor', {
         maxFootprint: { w: 0.54, d: 0.54 },
-        targetHeight: 1.44,
+        targetHeight: 1.48,
       });
       const bulbMat = makeMat({
         color: 0xfef3c7,
         emissive: 0xfbbf24,
-        emissiveIntensity: 0.1,
-        roughness: 0.25,
+        emissiveIntensity: 0.12,
+        roughness: 0.22,
       });
+      // Weighted brass-rimmed architectural plinth under lamp
+      cyl(0.19, 0.205, 0.024, darkSlate, 0, 0.012, 0);
+      cyl(0.194, 0.194, 0.008, brassTrim, 0, 0.026, 0);
       if (glbLamp) {
+        glbLamp.position.y = 0.02;
         inner.add(glbLamp);
       } else {
         outer.userData.usesFallbackGlb = true;
-        cyl(0.18, 0.19, 0.035, darkSlate, 0, 0.018, 0);
-        cyl(0.018, 0.024, 1.2, silverMetal, 0, 0.62, 0);
-        cyl(0.14, 0.19, 0.24, whiteBody, 0, 1.32, 0);
+        cyl(0.02, 0.026, 1.24, silverMetal, 0, 0.65, 0);
+        cyl(0.032, 0.032, 0.036, brassTrim, 0, 0.82, 0);
+        cyl(0.032, 0.032, 0.036, brassTrim, 0, 1.18, 0);
+        // Sculpted linen drum shade with brushed brass top/bottom trim rings
+        const shadeMat = makeMat({ color: 0xf5f0e6, roughness: 0.78 });
+        cyl(0.16, 0.205, 0.26, shadeMat, 0, 1.35, 0);
+        const topRim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.007, 8, 20), brassTrim);
+        topRim.rotation.x = Math.PI / 2;
+        topRim.position.y = 1.48;
+        inner.add(topRim);
+        const botRim = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.007, 8, 20), brassTrim);
+        botRim.rotation.x = Math.PI / 2;
+        botRim.position.y = 1.22;
+        inner.add(botRim);
+        // Subtle brass pull-chain
+        cyl(0.003, 0.003, 0.12, brassTrim, 0.055, 1.16, 0);
+        sphereCap(0.01, brassTrim, 0.055, 1.095, 0);
       }
-      const bulb = cyl(0.08, 0.105, 0.14, bulbMat, 0, 1.26, 0);
+      const bulb = cyl(0.082, 0.108, 0.145, bulbMat, 0, 1.30, 0);
       bulb.userData.noCastShadow = true;
-      addFloorHalo(2.35, 0xffe4b3, 0.45, 0, 0.026, 0);
-      addBulbAura(0.25, 0xffe8bf, 0.32, 0, 1.28, 0);
+      addFloorHalo(2.5, 0xffe4b3, 0.46, 0, 0.026, 0);
+      addBulbAura(0.27, 0xffe8bf, 0.34, 0, 1.32, 0);
       outer.userData.smartLight = {
         kind: 'indoor_lamp',
-        localPos: [0, 1.33, 0],
+        localPos: [0, 1.35, 0],
         emissiveMats: [bulbMat],
         haloMats,
         haloMaxOpacities,
@@ -5681,6 +5955,7 @@ export function createCatalogMesh3D(
     }
 
     case 'wall_sconce_lamp': {
+      const brassTrim = makeMat({ color: 0xc8a45c, roughness: 0.28, metalness: 0.84 });
       const glbWallLamp = glbRegistry.cloneNormalized('furn_lamp_wall', {
         maxFootprint: { w: 0.42, d: 0.42 },
         targetHeight: 0.42,
@@ -5689,23 +5964,33 @@ export function createCatalogMesh3D(
       const sconceMat = makeMat({
         color: 0xfef3c7,
         emissive: 0xfbbf24,
-        emissiveIntensity: 0.12,
-        roughness: 0.24,
+        emissiveIntensity: 0.14,
+        roughness: 0.22,
       });
       // Backplane anchored flush at local x = -0.40 (interior partition face; ClinicCanvas shifts +0.05 on thick outer walls)
+      bevelBox(0.028, 0.27, 0.16, 0.01, 0.004, darkSlate, -0.386, 1.44, 0);
+      box(0.012, 0.22, 0.125, brassTrim, -0.372, 1.44, 0);
       if (glbWallLamp) {
-        glbWallLamp.position.set(-0.34, 1.38, 0);
+        glbWallLamp.position.set(-0.335, 1.38, 0);
         inner.add(glbWallLamp);
       } else {
         outer.userData.usesFallbackGlb = true;
-        box(0.032, 0.22, 0.14, darkSlate, -0.384, 1.44, 0);
-        box(0.11, 0.03, 0.04, silverMetal, -0.33, 1.44, 0);
+        box(0.115, 0.026, 0.036, brassTrim, -0.325, 1.43, 0);
+        cyl(0.03, 0.022, 0.028, brassTrim, -0.28, 1.44, 0);
       }
-      const glassShade = cyl(0.065, 0.085, 0.18, sconceMat, -0.28, 1.5, 0);
+      const glassShade = cyl(0.068, 0.088, 0.185, sconceMat, -0.28, 1.505, 0);
       glassShade.userData.noCastShadow = true;
-      addWallWash(1.25, 1.45, 0xffd79e, 0.5, -0.372, 0.88, 0, Math.PI / 2);
-      addFloorHalo(1.95, 0xffd79e, 0.36, -0.08, 0.026, 0);
-      addBulbAura(0.18, 0xffe5b4, 0.34, -0.28, 1.5, 0);
+      const shadeTopRing = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.006, 8, 16), brassTrim);
+      shadeTopRing.rotation.x = Math.PI / 2;
+      shadeTopRing.position.set(-0.28, 1.598, 0);
+      inner.add(shadeTopRing);
+      const shadeBotRing = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.006, 8, 16), brassTrim);
+      shadeBotRing.rotation.x = Math.PI / 2;
+      shadeBotRing.position.set(-0.28, 1.412, 0);
+      inner.add(shadeBotRing);
+      addWallWash(1.32, 1.52, 0xffd79e, 0.54, -0.372, 0.88, 0, Math.PI / 2);
+      addFloorHalo(2.05, 0xffd79e, 0.38, -0.08, 0.026, 0);
+      addBulbAura(0.19, 0xffe5b4, 0.36, -0.28, 1.505, 0);
       outer.userData.smartLight = {
         kind: 'wall_lamp',
         localPos: [-0.2, 1.5, 0],
@@ -5717,39 +6002,56 @@ export function createCatalogMesh3D(
     }
 
     case 'table_lamp': {
-      // Round walnut side table topped with a glowing warm desk/bedside shade lamp
+      // Sculpted walnut tripod side table with brass ferrules + warm linen bedside shade lamp
+      const brassTrim = makeMat({ color: 0xc8a45c, roughness: 0.28, metalness: 0.82 });
       for (let i = 0; i < 3; i++) {
         const ang = (i / 3) * Math.PI * 2 + 0.4;
-        cyl(0.024, 0.018, 0.46, warmTimber, Math.sin(ang) * 0.16, 0.23, Math.cos(ang) * 0.16);
+        const lx = Math.sin(ang) * 0.165;
+        const lz = Math.cos(ang) * 0.165;
+        cyl(0.022, 0.017, 0.44, warmTimber, lx, 0.26, lz);
+        cyl(0.018, 0.016, 0.048, brassTrim, lx, 0.024, lz);
       }
-      cyl(0.24, 0.24, 0.045, warmTimber, 0, 0.47, 0);
+      // Subtle lower brass leg tie ring
+      const legRing = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.006, 8, 20), brassTrim);
+      legRing.rotation.x = Math.PI / 2;
+      legRing.position.y = 0.19;
+      inner.add(legRing);
+      cyl(0.255, 0.245, 0.042, warmTimber, 0, 0.48, 0);
+      const topTrim = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.006, 8, 24), brassTrim);
+      topTrim.rotation.x = Math.PI / 2;
+      topTrim.position.y = 0.50;
+      inner.add(topTrim);
       const glbDeskLamp = glbRegistry.cloneNormalized('furn_lamp_desk', {
-        maxFootprint: { w: 0.34, d: 0.34 },
-        targetHeight: 0.42,
+        maxFootprint: { w: 0.36, d: 0.36 },
+        targetHeight: 0.43,
       });
       const tableGlowMat = makeMat({
         color: 0xfef3c7,
         emissive: 0xfbbf24,
-        emissiveIntensity: 0.12,
-        roughness: 0.28,
+        emissiveIntensity: 0.14,
+        roughness: 0.24,
       });
       if (glbDeskLamp) {
-        glbDeskLamp.position.set(0, 0.49, 0);
+        glbDeskLamp.position.set(0, 0.50, 0);
         inner.add(glbDeskLamp);
       } else {
         outer.userData.usesFallbackGlb = true;
-        cyl(0.08, 0.09, 0.03, darkSlate, 0, 0.505, 0);
-        cyl(0.016, 0.02, 0.22, silverMetal, 0, 0.62, 0);
-        cyl(0.09, 0.135, 0.16, whiteBody, 0, 0.78, 0);
+        cyl(0.088, 0.098, 0.028, brassTrim, 0, 0.515, 0);
+        cyl(0.018, 0.024, 0.22, silverMetal, 0, 0.63, 0);
+        cyl(0.1, 0.145, 0.17, makeMat({ color: 0xf5f0e6, roughness: 0.78 }), 0, 0.79, 0);
+        const shadeRim = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.005, 8, 20), brassTrim);
+        shadeRim.rotation.x = Math.PI / 2;
+        shadeRim.position.y = 0.705;
+        inner.add(shadeRim);
       }
-      const core = cyl(0.07, 0.09, 0.12, tableGlowMat, 0, 0.78, 0);
+      const core = cyl(0.072, 0.094, 0.125, tableGlowMat, 0, 0.79, 0);
       core.userData.noCastShadow = true;
-      addFloorHalo(2.15, 0xffe2ad, 0.4, 0, 0.026, 0);
-      addBulbAura(0.21, 0xffe9be, 0.34, 0, 0.78, 0);
-      inner.scale.setScalar(0.84);
+      addFloorHalo(2.25, 0xffe2ad, 0.42, 0, 0.026, 0);
+      addBulbAura(0.22, 0xffe9be, 0.36, 0, 0.79, 0);
+      inner.scale.setScalar(0.92);
       outer.userData.smartLight = {
         kind: 'indoor_lamp',
-        localPos: [0, 0.71, 0],
+        localPos: [0, 0.74, 0],
         emissiveMats: [tableGlowMat],
         haloMats,
         haloMaxOpacities,
@@ -5758,32 +6060,46 @@ export function createCatalogMesh3D(
     }
 
     case 'street_lamp_post': {
-      // Sleek architectural tapered steel streetlamp with curved gooseneck arm & bright optic diffuser
-      cyl(0.16, 0.2, 0.14, travertineMat, -0.08, 0.07, 0);
-      cyl(0.065, 0.095, 0.42, darkSlate, -0.08, 0.34, 0);
-      cyl(0.038, 0.062, 2.1, darkSlate, -0.08, 1.56, 0);
+      // Architectural tapered steel streetlamp with bolted plinth, inspection hatch, gusseted gooseneck & finned LED head
+      const brassTrim = makeMat({ color: 0xc59b49, roughness: 0.32, metalness: 0.78 });
+      bevelBox(0.36, 0.09, 0.36, 0.018, 0.008, travertineMat, -0.08, 0.045, 0);
+      cyl(0.155, 0.185, 0.11, travertineMat, -0.08, 0.14, 0);
+      cyl(0.072, 0.105, 0.48, darkSlate, -0.08, 0.43, 0);
+      // Maintenance hatch door seam + base accent collar
+      box(0.055, 0.22, 0.012, silverMetal, -0.08, 0.43, 0.086);
+      cyl(0.082, 0.086, 0.032, brassTrim, -0.08, 0.68, 0);
+      cyl(0.04, 0.066, 1.92, darkSlate, -0.08, 1.65, 0);
+      cyl(0.052, 0.052, 0.028, brassTrim, -0.08, 2.55, 0);
       tube(
         [
-          [-0.08, 2.58, 0],
+          [-0.08, 2.56, 0],
           [-0.04, 2.86, 0],
-          [0.14, 2.96, 0],
-          [0.3, 2.92, 0],
+          [0.14, 2.97, 0],
+          [0.31, 2.93, 0],
         ],
         0.032,
         darkSlate,
-        12
+        14
       );
+      // Structural diagonal support strut under gooseneck arm
+      const armBrace = box(0.26, 0.02, 0.022, darkSlate, 0.04, 2.74, 0);
+      armBrace.rotation.z = 0.72;
       const headGlowMat = makeMat({
         color: 0xfef08a,
         emissive: 0xffc864,
-        emissiveIntensity: 0.14,
-        roughness: 0.2,
+        emissiveIntensity: 0.16,
+        roughness: 0.18,
       });
-      box(0.3, 0.06, 0.18, darkSlate, 0.28, 2.91, 0);
-      const bulb = box(0.24, 0.04, 0.14, headGlowMat, 0.28, 2.87, 0);
+      // Sculpted aerodynamic cobra-head housing with top cooling fins
+      bevelBox(0.36, 0.065, 0.21, 0.02, 0.008, darkSlate, 0.29, 2.92, 0);
+      for (let fi = -2; fi <= 2; fi++) {
+        box(0.28, 0.014, 0.012, silverMetal, 0.29, 2.958, fi * 0.034);
+      }
+      box(0.28, 0.018, 0.17, silverMetal, 0.29, 2.885, 0);
+      const bulb = box(0.24, 0.028, 0.135, headGlowMat, 0.29, 2.874, 0);
       bulb.userData.noCastShadow = true;
-      addFloorHalo(3.85, 0xffd488, 0.58, 0.25, 0.026, 0);
-      addBulbAura(0.32, 0xffdf9a, 0.4, 0.28, 2.86, 0);
+      addFloorHalo(4.0, 0xffd488, 0.6, 0.26, 0.026, 0);
+      addBulbAura(0.34, 0xffdf9a, 0.42, 0.29, 2.86, 0);
       outer.userData.smartLight = {
         kind: 'street_lamp',
         localPos: [0.3, 2.82, 0],
@@ -6571,10 +6887,10 @@ export function createCatalogMesh3D(
           map: textures.therasonMonument,
           emissiveMap: textures.therasonMonument,
           emissive: 0xffffff,
-          emissiveIntensity: 0.34,
-          roughness: 0.9,
+          emissiveIntensity: 0.44,
+          roughness: 0.86,
           metalness: 0.0,
-          envMapIntensity: 0.1,
+          envMapIntensity: 0.06,
         }),
         -1.35
       );
@@ -6633,46 +6949,149 @@ export function createCatalogMesh3D(
     }
 
     case 'office_desk': {
+      // Modern physician consultation desk with beveled oak top, modesty panel, drawer pedestal & dual monitors
+      const oakMat = makeMat({ color: 0xa47148, roughness: 0.46, metalness: 0.04 });
+      const legSteelMat = makeMat({ color: 0x334155, roughness: 0.36, metalness: 0.58 });
       for (const lx of [-0.74, 0.74]) {
         for (const lz of [-0.26, 0.26]) {
-          box(0.06, 0.68, 0.06, darkSlate, lx, 0.34, lz);
+          box(0.055, 0.68, 0.055, legSteelMat, lx, 0.34, lz);
         }
+        box(0.055, 0.04, 0.56, legSteelMat, lx, 0.14, 0);
       }
-      box(1.66, 0.06, 0.68, woodMat, 0, 0.71, 0);
-      for (const mx of [-0.3, 0.3]) {
-        box(0.06, 0.12, 0.06, darkSlate, mx, 0.79, -0.14);
-        box(0.46, 0.29, 0.04, darkSlate, mx, 0.98, -0.14);
+      // Privacy modesty panel & right drawer cabinet
+      box(1.42, 0.34, 0.026, legSteelMat, 0, 0.48, -0.25);
+      bevelBox(0.36, 0.54, 0.52, 0.014, 0.006, whiteBody, 0.53, 0.39, 0.01);
+      for (const dy of [0.24, 0.40, 0.56]) {
+        box(0.14, 0.016, 0.018, silverMetal, 0.53, dy, 0.278).userData.noCastShadow = true;
+      }
+      bevelBox(1.68, 0.052, 0.70, 0.022, 0.008, oakMat, 0, 0.706, 0);
+      // Twin crisp clinic monitors on slim aluminum arms
+      for (const mx of [-0.28, 0.28]) {
+        bevelBox(0.14, 0.012, 0.11, 0.008, 0.003, silverMetal, mx, 0.738, -0.15);
+        box(0.03, 0.12, 0.02, silverMetal, mx, 0.80, -0.16);
+        bevelBox(0.46, 0.28, 0.022, 0.01, 0.004, darkSlate, mx, 0.985, -0.145);
         const scr = box(
-          0.42,
+          0.425,
           0.24,
-          0.02,
-          makeMat({ map: textures.ecgScreen, emissive: 0x38bdf8, emissiveIntensity: 0.3 }),
+          0.01,
+          makeMat({ map: textures.ecgScreen, emissive: 0x38bdf8, emissiveIntensity: 0.36 }),
           mx,
-          0.98,
-          -0.11
+          0.985,
+          -0.132
         );
         scr.userData.noCastShadow = true;
       }
-      cyl(0.04, 0.18, 0.26, darkSlate, 0, 0.13, 0.34);
-      box(0.38, 0.08, 0.36, blueUpholstery, 0, 0.38, 0.34);
-      box(0.36, 0.42, 0.08, blueUpholstery, 0, 0.62, 0.48);
+      // Keyboard, mouse & ceramic coffee mug
+      box(0.32, 0.012, 0.105, darkSlate, -0.02, 0.738, 0.09).userData.noCastShadow = true;
+      bevelBox(0.045, 0.02, 0.072, 0.01, 0.004, legSteelMat, 0.22, 0.742, 0.09).userData.noCastShadow = true;
+      cyl(0.032, 0.028, 0.072, whiteBody, -0.62, 0.768, 0.08);
+      // Ergonomic rolling desk chair
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        const arm = box(0.024, 0.02, 0.21, silverMetal, Math.sin(ang) * 0.11, 0.06, 0.38 + Math.cos(ang) * 0.11);
+        arm.rotation.y = ang;
+      }
+      cyl(0.032, 0.042, 0.29, legSteelMat, 0, 0.21, 0.38);
+      bevelBox(0.42, 0.072, 0.40, 0.024, 0.01, blueUpholstery, 0, 0.39, 0.38);
+      bevelBox(0.40, 0.44, 0.068, 0.024, 0.01, blueUpholstery, 0, 0.64, 0.54);
       inner.scale.setScalar(0.86);
       break;
     }
 
     case 'supply_shelf': {
-      box(1.56, 1.48, 0.48, woodMat, 0, 0.74, 0);
-      box(1.44, 1.32, 0.38, makeMat({ color: 0x7c4d26, roughness: 0.8 }), 0, 0.74, 0.06);
-      for (const sy of [0.34, 0.74, 1.14]) {
-        box(1.5, 0.04, 0.44, woodMat, 0, sy, 0.04);
+      // Modern open-frame steel & walnut clinical physiotherapy supply rack
+      const rackFrameMat = makeMat({ color: 0x263244, roughness: 0.38, metalness: 0.62 });
+      const rackShelfMat = makeMat({ color: 0x9c6b42, roughness: 0.48, metalness: 0.05 });
+      const rackBinTealMat = makeMat({ color: 0x0e7490, roughness: 0.42 });
+      const rackBinBlueMat = makeMat({ color: 0x1d63ed, roughness: 0.42 });
+      const rackBinWhiteMat = makeMat({ color: 0xf1f5f9, roughness: 0.46 });
+      const rackLabelMat = makeMat({ color: 0xffffff, roughness: 0.32 });
+
+      // 4 slim steel corner uprights with rubber floor glides
+      for (const lx of [-0.74, 0.74]) {
+        for (const lz of [-0.21, 0.21]) {
+          cyl(0.024, 0.028, 0.026, blackRubber, lx, 0.013, lz);
+          box(0.034, 1.56, 0.034, rackFrameMat, lx, 0.79, lz);
+        }
       }
-      const towelColors = [0x0284c7, 0x38bdf8, 0xe2e8f0, 0x0d9488, 0xf59e0b];
-      for (let i = 0; i < 5; i++) {
-        box(0.22, 0.18, 0.26, makeMat({ color: towelColors[i], roughness: 0.75 }), -0.52 + i * 0.26, 0.46, 0.08);
-        box(0.2, 0.22, 0.24, makeMat({ color: towelColors[(i + 2) % 5], roughness: 0.45 }), -0.5 + i * 0.25, 0.88, 0.08);
-        cyl(0.06, 0.06, 0.2, makeMat({ color: towelColors[(i + 1) % 5], roughness: 0.35 }), -0.5 + i * 0.25, 1.28, 0.08);
+      // Subtle diagonal X-bracing bars along the back panel
+      const braceLen = Math.hypot(1.48, 1.32);
+      const braceAng = Math.atan2(1.48, 1.32);
+      for (const dir of [-1, 1]) {
+        const br = box(0.018, braceLen, 0.014, rackFrameMat, 0, 0.80, -0.21);
+        br.rotation.z = dir * braceAng;
       }
-      inner.scale.set(0.94, 0.92, 0.94);
+
+      // 4 beveled walnut shelves with slim charcoal front trim rail
+      const shelfYs = [0.22, 0.62, 1.02, 1.42];
+      for (const sy of shelfYs) {
+        bevelBox(1.50, 0.032, 0.43, 0.01, 0.004, rackShelfMat, 0, sy, 0);
+        box(1.48, 0.014, 0.014, rackFrameMat, 0, sy, 0.218).userData.noCastShadow = true;
+      }
+
+      // Shelf 1 (y = 0.22): Rolled physiotherapy yoga mats & blue foam rollers
+      const matCols = [0x0b3d91, 0x0d9488, 0x1d63ed, 0x475569];
+      for (let mi = 0; mi < 4; mi++) {
+        const mx = -0.52 + mi * 0.22;
+        const roller = cyl(0.068, 0.068, 0.36, makeMat({ color: matCols[mi], roughness: 0.72 }), mx, 0.305, 0.01);
+        roller.rotation.x = Math.PI / 2;
+      }
+      // Heavy labeled archive box beside mats
+      bevelBox(0.36, 0.24, 0.32, 0.014, 0.005, rackBinTealMat, 0.46, 0.356, 0);
+      box(0.14, 0.05, 0.01, rackLabelMat, 0.46, 0.38, 0.163).userData.noCastShadow = true;
+
+      // Shelf 2 (y = 0.62): Crisp multi-layered folded clinic towels
+      const towelStackColors = [0xf8fafc, 0xbae6fd, 0x0284c7, 0x0d9488];
+      for (let ti = 0; ti < 4; ti++) {
+        const tx = -0.52 + ti * 0.34;
+        const count = ti % 2 === 0 ? 3 : 2;
+        for (let st = 0; st < count; st++) {
+          const tMat = makeMat({ color: towelStackColors[(ti + st) % towelStackColors.length], roughness: 0.85 });
+          const tw = bevelBox(0.27, 0.052, 0.31, 0.016, 0.008, tMat, tx, 0.662 + st * 0.052, 0.015);
+          tw.rotation.y = (st % 2 === 0 ? 1 : -1) * 0.03;
+        }
+      }
+
+      // Shelf 3 (y = 1.02): Labeled medical organizer bins + resistance band rolls
+      const binSpecs: Array<[number, THREE.MeshStandardMaterial]> = [
+        [-0.48, rackBinBlueMat],
+        [-0.12, rackBinWhiteMat],
+        [0.24, rackBinTealMat],
+      ];
+      for (const [bx, bMat] of binSpecs) {
+        bevelBox(0.30, 0.19, 0.30, 0.016, 0.006, bMat, bx, 1.132, 0.01);
+        box(0.11, 0.042, 0.008, bMat === rackBinWhiteMat ? rackBinBlueMat : rackLabelMat, bx, 1.16, 0.164).userData.noCastShadow = true;
+        box(0.085, 0.022, 0.01, darkSlate, bx, 1.195, 0.164).userData.noCastShadow = true;
+      }
+      // Small rolled elastic therapy bands stacked neatly on right edge
+      for (let ri = 0; ri < 3; ri++) {
+        const band = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.016, 8, 18), makeMat({ color: ri === 0 ? 0xf59e0b : ri === 1 ? 0xe11d48 : 0x0ea5e9, roughness: 0.55 }));
+        band.rotation.x = Math.PI / 2;
+        band.position.set(0.56, 1.055 + ri * 0.032, 0.03);
+        inner.add(band);
+      }
+
+      // Shelf 4 (y = 1.42): Ultrasound gel bottles, pump sanitizers & cotton jar
+      const bottleSpecs = [
+        { x: -0.54, h: 0.22, col: 0x0284c7, pump: true },
+        { x: -0.36, h: 0.19, col: 0xf8fafc, pump: true },
+        { x: -0.18, h: 0.24, col: 0x1d63ed, pump: false },
+        { x: 0.02, h: 0.18, col: 0x0d9488, pump: true },
+      ];
+      for (const b of bottleSpecs) {
+        cyl(0.046, 0.05, b.h, makeMat({ color: b.col, roughness: 0.28 }), b.x, 1.436 + b.h * 0.5, 0.03);
+        cyl(0.022, 0.026, 0.03, whiteBody, b.x, 1.436 + b.h + 0.015, 0.03);
+        if (b.pump) {
+          box(0.055, 0.014, 0.018, whiteBody, b.x + 0.015, 1.436 + b.h + 0.036, 0.03).userData.noCastShadow = true;
+        }
+      }
+      // Clear lidded cotton swab jar + folded drape box on right side
+      cyl(0.058, 0.058, 0.15, frostGlassMat, 0.28, 1.512, 0.02);
+      cyl(0.062, 0.062, 0.022, silverMetal, 0.28, 1.592, 0.02);
+      bevelBox(0.28, 0.14, 0.26, 0.01, 0.004, rackBinWhiteMat, 0.54, 1.506, 0.01);
+      box(0.22, 0.016, 0.06, rackBinBlueMat, 0.54, 1.578, 0.01).userData.noCastShadow = true;
+
+      inner.scale.set(0.95, 0.94, 0.95);
       break;
     }
 
@@ -7004,31 +7423,54 @@ export function createCatalogMesh3D(
 
     case 'waste_bin': {
       const glbTrash = glbRegistry.cloneNormalized('furn_trashcan', {
-        maxFootprint: { w: 0.3, d: 0.3 },
-        targetHeight: 0.38,
+        maxFootprint: { w: 0.34, d: 0.34 },
+        targetHeight: 0.48,
       });
       if (glbTrash) {
         inner.add(glbTrash);
       } else {
         outer.userData.usesFallbackGlb = true;
-        cyl(0.145, 0.12, 0.36, silverMetal, 0, 0.18, 0);
-        cyl(0.148, 0.148, 0.024, darkSlate, 0, 0.365, 0);
-        box(0.07, 0.02, 0.05, blackRubber, 0, 0.015, 0.135);
+        // Sculpted brushed-stainless clinical pedal bin with anti-slip ring, domed lid & pedal bar
+        cyl(0.142, 0.148, 0.024, blackRubber, 0, 0.012, 0);
+        cyl(0.155, 0.132, 0.39, silverMetal, 0, 0.215, 0);
+        // Subtle blue clinical waste indicator collar
+        cyl(0.158, 0.156, 0.022, makeMat({ color: 0x0284c7, roughness: 0.35 }), 0, 0.365, 0);
+        // Recessed hinged stainless rim & domed lid
+        cyl(0.162, 0.162, 0.026, darkSlate, 0, 0.42, 0);
+        cyl(0.148, 0.16, 0.032, silverMetal, 0, 0.448, 0);
+        // Rear vertical hinge spine & front step pedal
+        box(0.032, 0.39, 0.022, darkSlate, 0, 0.22, -0.148);
+        bevelBox(0.088, 0.022, 0.056, 0.006, 0.003, blackRubber, 0, 0.022, 0.148);
+        box(0.072, 0.01, 0.038, silverMetal, 0, 0.034, 0.148);
       }
       break;
     }
 
     case 'anatomy_poster': {
-      // Backplane flush at local x = -0.40 so it mounts cleanly onto any wall
-      box(0.045, 0.8, 0.58, darkSlate, -0.378, 1.1, 0);
-      box(0.03, 0.74, 0.52, whiteBody, -0.36, 1.1, 0);
+      // Museum-grade beveled clinical anatomy frame mounted flush at local x = -0.40
+      const brassTrim = makeMat({ color: 0xc8a45c, roughness: 0.3, metalness: 0.8 });
+      const glassGlint = makeMat({
+        color: 0xffffff,
+        roughness: 0.06,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.09,
+      });
+      bevelBox(0.048, 0.86, 0.62, 0.014, 0.005, darkSlate, -0.376, 1.12, 0);
+      box(0.034, 0.78, 0.54, whiteBody, -0.359, 1.12, 0);
+      // Slim inner brass mat fillet
+      box(0.022, 0.715, 0.485, brassTrim, -0.351, 1.12, 0).userData.noCastShadow = true;
       const art = new THREE.Mesh(
-        new THREE.BoxGeometry(0.02, 0.68, 0.46),
-        makeMat({ map: textures.anatomyPoster, roughness: 0.4 })
+        new THREE.BoxGeometry(0.018, 0.695, 0.465),
+        makeMat({ map: textures.anatomyPoster, roughness: 0.38 })
       );
-      art.position.set(-0.348, 1.1, 0);
+      art.position.set(-0.346, 1.12, 0);
       art.userData.noCastShadow = true;
       inner.add(art);
+      const glazing = box(0.004, 0.76, 0.52, glassGlint, -0.335, 1.12, 0);
+      glazing.userData.noCastShadow = true;
+      // Top gallery wall cleat accent
+      box(0.02, 0.016, 0.24, brassTrim, -0.36, 1.56, 0).userData.noCastShadow = true;
       break;
     }
 
@@ -7248,107 +7690,192 @@ export function createCatalogMesh3D(
     }
 
     case 'wall_clock': {
-      // Crisp brushed-aluminum clinical wall clock mounted flush on wall at x = -0.38, y = 1.40
-      const dialMat = makeMat({ color: 0xf8fafc, roughness: 0.28 });
-      const clockY = 1.4;
-      const frame = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.024, 8, 18), silverMetal);
+      // Precision brushed-aluminum clinical wall clock with crisp CanvasTexture dial & glass dome highlight
+      const clockY = 1.42;
+      const dialCanvas = document.createElement('canvas');
+      dialCanvas.width = 512;
+      dialCanvas.height = 512;
+      const dctx = dialCanvas.getContext('2d');
+      if (dctx) {
+        const cx = 256;
+        const cy = 256;
+        dctx.fillStyle = '#f8fafc';
+        dctx.beginPath();
+        dctx.arc(cx, cy, 250, 0, Math.PI * 2);
+        dctx.fill();
+
+        // Subtle recessed inner minute track ring
+        dctx.strokeStyle = '#cbd5e1';
+        dctx.lineWidth = 3;
+        dctx.beginPath();
+        dctx.arc(cx, cy, 206, 0, Math.PI * 2);
+        dctx.stroke();
+
+        // 60 precision minute ticks
+        for (let i = 0; i < 60; i++) {
+          const ang = (i / 60) * Math.PI * 2 - Math.PI / 2;
+          const isHour = i % 5 === 0;
+          const rOuter = 224;
+          const rInner = isHour ? 200 : 213;
+          dctx.strokeStyle = isHour ? '#0b3d91' : '#64748b';
+          dctx.lineWidth = isHour ? 6 : 2.5;
+          dctx.beginPath();
+          dctx.moveTo(cx + Math.cos(ang) * rInner, cy + Math.sin(ang) * rInner);
+          dctx.lineTo(cx + Math.cos(ang) * rOuter, cy + Math.sin(ang) * rOuter);
+          dctx.stroke();
+        }
+
+        // Bold high-contrast numerals 1–12
+        dctx.fillStyle = '#0f172a';
+        dctx.font = 'bold 40px sans-serif';
+        dctx.textAlign = 'center';
+        dctx.textBaseline = 'middle';
+        for (let h = 1; h <= 12; h++) {
+          const ang = (h / 12) * Math.PI * 2 - Math.PI / 2;
+          dctx.fillText(String(h), cx + Math.cos(ang) * 164, cy + Math.sin(ang) * 164 + 2);
+        }
+
+        // Subtle clean brand line
+        dctx.fillStyle = '#0b3d91';
+        dctx.font = 'bold 18px sans-serif';
+        dctx.fillText('CLINIC TIME', cx, cy + 72);
+      }
+      const dialTex = new THREE.CanvasTexture(dialCanvas);
+      dialTex.colorSpace = THREE.SRGBColorSpace;
+      dialTex.anisotropy = 4;
+      dialTex.needsUpdate = true;
+      const dialMat = new THREE.MeshStandardMaterial({ map: dialTex, roughness: 0.3, metalness: 0.02 });
+      const glassMat = makeMat({
+        color: 0xffffff,
+        roughness: 0.06,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 0.14,
+      });
+
+      const backCase = cyl(0.245, 0.255, 0.052, darkSlate, -0.376, clockY, 0);
+      backCase.rotation.z = Math.PI / 2;
+
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(0.242, 0.024, 12, 32), silverMetal);
       frame.rotation.y = Math.PI / 2;
-      frame.position.set(-0.37, clockY, 0);
+      frame.position.set(-0.354, clockY, 0);
       frame.userData.sharedGlbMat = true;
       inner.add(frame);
 
-      const backCase = cyl(0.22, 0.22, 0.045, darkSlate, -0.382, clockY, 0);
-      backCase.rotation.z = Math.PI / 2;
-
-      const face = cyl(0.195, 0.195, 0.018, dialMat, -0.362, clockY, 0);
-      face.rotation.z = Math.PI / 2;
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.228, 32), dialMat);
+      face.rotation.y = Math.PI / 2;
+      face.position.set(-0.348, clockY, 0);
       face.userData.noCastShadow = true;
+      inner.add(face);
 
-      for (let hi = 0; hi < 12; hi++) {
-        const ang = (hi / 12) * Math.PI * 2;
-        const isMajor = hi % 3 === 0;
-        const tick = box(
-          0.012,
-          isMajor ? 0.036 : 0.02,
-          isMajor ? 0.014 : 0.008,
-          darkSlate,
-          -0.351,
-          clockY + Math.cos(ang) * 0.165,
-          Math.sin(ang) * 0.165
-        );
-        tick.rotation.x = ang;
-        tick.userData.noCastShadow = true;
-      }
-
-      // Hour, minute, and crimson sweep second hands
-      const hrHand = box(0.012, 0.095, 0.014, darkSlate, -0.346, clockY + 0.03, 0.024);
+      // Tapered hour, minute, and counterweighted crimson sweep second hands
+      const hrHand = box(0.01, 0.11, 0.016, darkSlate, -0.341, clockY + 0.036, 0.028);
       hrHand.rotation.x = 0.65;
       hrHand.userData.noCastShadow = true;
-      const minHand = box(0.012, 0.135, 0.01, darkSlate, -0.343, clockY + 0.045, -0.028);
-      minHand.rotation.x = -0.42;
+      const minHand = box(0.01, 0.16, 0.011, darkSlate, -0.337, clockY + 0.052, -0.032);
+      minHand.rotation.x = -0.45;
       minHand.userData.noCastShadow = true;
-      const secHand = box(0.01, 0.145, 0.006, redAccent, -0.34, clockY, 0.055);
-      secHand.rotation.x = 1.8;
+      const secHand = box(0.008, 0.175, 0.006, redAccent, -0.333, clockY - 0.01, 0.056);
+      secHand.rotation.x = 1.72;
       secHand.userData.noCastShadow = true;
-      cyl(0.015, 0.015, 0.016, silverMetal, -0.342, clockY, 0).rotation.z = Math.PI / 2;
+      const cap = cyl(0.017, 0.017, 0.016, silverMetal, -0.334, clockY, 0);
+      cap.rotation.z = Math.PI / 2;
+
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.226, 28), glassMat);
+      lens.rotation.y = Math.PI / 2;
+      lens.position.set(-0.328, clockY, 0);
+      lens.userData.noCastShadow = true;
+      inner.add(lens);
       break;
     }
 
     case 'reception_display_stand': {
-      // Heavy-duty floor-standing digital display kiosk with twin columns, VESA mount, shelf tray & animated scenic screen
-      // Floor baseplate + non-slip rubber leveling feet
-      for (const fx of [-0.22, 0.22]) {
-        for (const fz of [-0.15, 0.15]) {
-          const pad = cyl(0.025, 0.028, 0.018, blackRubber, fx, 0.009, fz);
+      // Flagship architectural 4K digital totem kiosk with glowing blue base strip, glass brochure shelf & animated screen
+      const blueGlowMat = makeMat({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.45,
+        roughness: 0.2,
+      });
+      const frostedGlass = makeMat({
+        color: 0xe0f2fe,
+        roughness: 0.12,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 0.56,
+      });
+
+      // Floor leveling feet + weighted beveled steel plinth + glowing royal-blue floor trim
+      for (const fx of [-0.24, 0.24]) {
+        for (const fz of [-0.16, 0.16]) {
+          const pad = cyl(0.025, 0.028, 0.016, blackRubber, fx, 0.008, fz);
           pad.userData.noCastShadow = true;
         }
       }
-      box(0.56, 0.03, 0.42, darkSlate, 0, 0.032, 0);
-      box(0.5, 0.018, 0.36, silverMetal, 0, 0.055, 0);
+      bevelBox(0.62, 0.036, 0.46, 0.018, 0.006, darkSlate, 0, 0.032, 0);
+      bevelBox(0.56, 0.022, 0.4, 0.014, 0.004, silverMetal, 0, 0.056, 0);
+      box(0.54, 0.008, 0.01, blueGlowMat, 0, 0.035, 0.232).userData.noCastShadow = true;
 
-      // Twin brushed-chrome upright stand poles & rear cable management spine
-      for (const px of [-0.125, 0.125]) {
-        cyl(0.024, 0.026, 1.46, silverMetal, px, 0.78, -0.04);
-        cyl(0.036, 0.038, 0.055, darkSlate, px, 0.088, -0.04);
+      // Twin brushed-chrome structural uprights + flanged floor collars + rear cable spine
+      for (const px of [-0.135, 0.135]) {
+        cyl(0.026, 0.028, 1.52, silverMetal, px, 0.815, -0.045);
+        cyl(0.044, 0.048, 0.058, darkSlate, px, 0.092, -0.045);
+        cyl(0.034, 0.034, 0.018, silverMetal, px, 0.126, -0.045);
       }
-      box(0.3, 0.045, 0.055, darkSlate, 0, 0.42, -0.04);
-      box(0.04, 1.18, 0.028, darkSlate, 0, 0.72, -0.07);
+      bevelBox(0.36, 0.048, 0.062, 0.012, 0.004, darkSlate, 0, 0.42, -0.045);
+      // Central architectural rear cable management spine with vertical blue accent groove
+      bevelBox(0.072, 1.24, 0.036, 0.012, 0.004, darkSlate, 0, 0.72, -0.075);
+      box(0.012, 1.12, 0.008, blueGlowMat, 0, 0.72, -0.095).userData.noCastShadow = true;
 
-      // Mid-height brochure / tablet ledge shelf
-      box(0.42, 0.024, 0.2, whiteBody, 0, 0.74, 0.075);
-      box(0.36, 0.012, 0.15, cyanAccent, 0, 0.758, 0.078).userData.noCastShadow = true;
+      // Tempered glass mid-height brochure shelf + brushed mounting brackets + neatly fanned pamphlets
+      box(0.46, 0.018, 0.026, silverMetal, 0, 0.725, -0.02);
+      bevelBox(0.48, 0.016, 0.23, 0.012, 0.003, frostedGlass, 0, 0.742, 0.075);
+      box(0.44, 0.008, 0.012, silverMetal, 0, 0.742, 0.19).userData.noCastShadow = true;
+      const leafletCols = [0x0b3d91, 0x0284c7, 0x0d9488];
+      for (let li = 0; li < 3; li++) {
+        const lx = -0.14 + li * 0.14;
+        const p = bevelBox(0.095, 0.024, 0.135, 0.006, 0.002, makeMat({ color: leafletCols[li], roughness: 0.42 }), lx, 0.764, 0.072);
+        p.rotation.y = (li - 1) * 0.06;
+        p.userData.noCastShadow = true;
+      }
 
-      // VESA mounting bracket behind display
-      box(0.38, 0.24, 0.038, darkSlate, 0, 1.44, -0.01);
+      // Heavy-duty VESA tilt bracket behind screen
+      bevelBox(0.42, 0.26, 0.044, 0.012, 0.004, darkSlate, 0, 1.48, -0.012);
 
-      // Commercial 16:9 widescreen display head (angled slightly back for reception lounge viewing)
+      // Ultra-slim commercial 16:9 4K display head
       const headGrp = new THREE.Group();
-      headGrp.position.set(0, 1.48, 0.032);
-      headGrp.rotation.x = -0.08;
+      headGrp.position.set(0, 1.52, 0.036);
+      headGrp.rotation.x = -0.075;
       inner.add(headGrp);
 
-      const casing = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.49, 0.04), darkSlate);
+      const casing = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.54, 0.038), darkSlate);
       casing.userData.sharedGlbMat = true;
-      const trimBezel = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.51, 0.018), silverMetal);
-      trimBezel.position.z = -0.01;
+      const trimBezel = new THREE.Mesh(new THREE.BoxGeometry(0.945, 0.565, 0.018), silverMetal);
+      trimBezel.position.z = -0.011;
       trimBezel.userData.sharedGlbMat = true;
 
-      const screenPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.79, 0.43), receptionScreenMat);
+      const screenPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.87, 0.48), receptionScreenMat);
       screenPlane.position.z = 0.022;
       screenPlane.userData.sharedGlbMat = true;
       screenPlane.userData.noCastShadow = true;
 
-      const statusLed = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.01, 0.01), emeraldAccent);
-      statusLed.position.set(0, -0.23, 0.022);
+      const statusLed = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.009, 0.008), emeraldAccent);
+      statusLed.position.set(0, -0.256, 0.022);
       statusLed.userData.sharedGlbMat = true;
       statusLed.userData.noCastShadow = true;
 
-      const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.024, 0.03), silverMetal);
-      topBar.position.set(0, 0.26, 0);
+      // Slim top camera / sensor bar
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.028, 0.032), darkSlate);
+      topBar.position.set(0, 0.285, 0.004);
       topBar.userData.sharedGlbMat = true;
+      const lensDot = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 10), blueGlowMat);
+      lensDot.rotation.x = Math.PI / 2;
+      lensDot.position.set(0, 0.285, 0.022);
+      lensDot.userData.sharedGlbMat = true;
+      lensDot.userData.noCastShadow = true;
 
-      headGrp.add(casing, trimBezel, screenPlane, statusLed, topBar);
-      inner.scale.setScalar(0.84);
+      headGrp.add(casing, trimBezel, screenPlane, statusLed, topBar, lensDot);
+      inner.scale.setScalar(0.98);
       break;
     }
   }

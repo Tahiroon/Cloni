@@ -2870,6 +2870,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         lastBedHeight?: number;
         lastBedLyingHeight?: number;
         lastBedZOffset?: number;
+        lastBedHeadLimitX?: number;
+        lastBedFootLimitX?: number;
+        lastBedPillowX?: number;
         lastBedTiltPitch?: number;
         lastBedEdgeX?: number;
         lastBedEdgeZ?: number;
@@ -5659,7 +5662,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const effClinicPosture: FppPatientPosture = isFppTarget
           ? curFppPosture ?? p.sessionPosture ?? 'sitting'
           : p.sessionPosture ?? (p.state === 'in_treatment' ? 'supine' : 'sitting');
-        const rollReadyOnBed = !isLyingStation || entry.lieBlend >= 0.86;
+        const rollReadyOnBed = !isLyingStation || entry.lieBlend >= 0.90;
         if (isLyingStation && (isFppTarget || p.sessionPosture) && rollReadyOnBed) {
           if (effClinicPosture === 'prone') {
             if (!entry.bedRollSign) {
@@ -5680,14 +5683,23 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             targetLeft = 1;
           }
         }
-        // Cap angular velocity at a relaxed human turning pace (~1.85 rad/s -> ~1.7s for supine <-> prone!)
+        // Natural human S-curve roll pacing: gentle start, confident push through side, soft cushion settle at end
         const rollDelta = targetBodyRoll - entry.bodyRoll;
-        const maxRollStep = Math.max(0.008, dt * (Math.abs(rollDelta) < 0.45 ? 1.45 : 1.95));
-        if (Math.abs(rollDelta) <= maxRollStep) {
+        const absRollDelta = Math.abs(rollDelta);
+        const humanRollSpeed =
+          absRollDelta < 0.35
+            ? THREE.MathUtils.lerp(0.45, 0.90, absRollDelta / 0.35)
+            : absRollDelta > 2.4
+              ? 1.05
+              : 1.32;
+        const maxRollStep = Math.max(0.006, dt * humanRollSpeed);
+        if (absRollDelta <= maxRollStep) {
           entry.bodyRoll = targetBodyRoll;
         } else {
           entry.bodyRoll += Math.sign(rollDelta) * maxRollStep;
         }
+        const activeBedRollDelta =
+          isLyingStation && entry.lieBlend >= 0.85 ? targetBodyRoll - entry.bodyRoll : 0;
         // Smooth blend flags derived from actual body angle so head turn & shoulder lift follow the real roll
         const absRoll = Math.abs(entry.bodyRoll);
         const derivedProne = THREE.MathUtils.clamp((absRoll - Math.PI * 0.55) / (Math.PI * 0.45), 0, 1);
@@ -5706,9 +5718,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           dt
         );
 
-        const buildPad = (bScale - 1.0) * 0.065;
-        const postureHeightLift =
-          entry.proneBlend * 0.012 + (entry.rightSideBlend + entry.leftSideBlend) * 0.032 + buildPad;
+        // Gravity/contact solver in humanoid3d.ts is the single source of truth for bed height (zero double-counting!)
+        const postureHeightLift = 0;
         const bedMattressTop = spr === 'exercise_mat' ? 0.066 : 0.52;
         const tiltDegRad =
           spr === 'tilt_table'
@@ -5731,6 +5742,37 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           spr === 'tilt_table'
             ? tiltFootLocalX * tiltCosPhi + tiltNormLocalY * tiltSinPhi
             : undefined;
+        // Exact inner bed bounds relative to bedCenterX so ZERO patient heads/feet clip past frames!
+        const bedHeadLimitX =
+          spr === 'traction_table'
+            ? -0.67
+            : spr === 'magnetotherapy'
+              ? -0.75
+              : spr === 'tilt_table'
+                ? -0.77
+                : spr === 'exercise_mat'
+                  ? -0.77
+                  : -0.838;
+        const bedFootLimitX =
+          spr === 'traction_table'
+            ? 0.62
+            : spr === 'magnetotherapy'
+              ? 0.73
+              : spr === 'tilt_table'
+                ? 0.742
+                : spr === 'exercise_mat'
+                  ? 0.77
+                  : 0.838;
+        const bedPillowX =
+          spr === 'traction_table'
+            ? -0.54
+            : spr === 'magnetotherapy'
+              ? -0.60
+              : spr === 'tilt_table'
+                ? -0.61
+                : spr === 'exercise_mat'
+                  ? -0.62
+                  : -0.66;
         const tiltPitch =
           spr === 'tilt_table' ? -Math.PI / 2 + tiltDegRad : -Math.PI / 2;
         const isBikeStation = Boolean(isAtStation && station && spr === 'exercise_bike');
@@ -5884,8 +5926,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             }
 
             const edgeSign = entry.bedEdgeSign ?? bedPose.edgeSign;
-            const edgeOffsetZ =
-              spr === 'exercise_mat' ? 0.22 : spr === 'treatment_bed' ? 0.24 : 0.25;
+            const edgeOffsetZ = spr === 'exercise_mat' ? 0.29 : 0.31;
             const edgePt = rotLocal(0, edgeSign * edgeOffsetZ);
             const edgeFacing =
               edgeSign === 1
@@ -5896,6 +5937,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             entry.lastBedHeight = bedSeatH;
             entry.lastBedLyingHeight = lyingHeight;
             entry.lastBedZOffset = bedBodyZOffset;
+            entry.lastBedHeadLimitX = bedHeadLimitX;
+            entry.lastBedFootLimitX = bedFootLimitX;
+            entry.lastBedPillowX = bedPillowX;
             entry.lastBedTiltPitch = tiltPitch;
             entry.lastBedEdgeX = edgePt.x;
             entry.lastBedEdgeZ = edgePt.z;
@@ -5979,9 +6023,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               } else if (rollClearedToSit) {
                 entry.bedTimer = Math.max(0, (entry.bedTimer ?? 1.5) - dt * 1.2);
               }
-              const u = THREE.MathUtils.clamp((entry.bedTimer ?? 0) / 1.95, 0, 1);
+              const u = THREE.MathUtils.clamp((entry.bedTimer ?? 0) / 2.3, 0, 1);
               const s = u * u * (3 - 2 * u);
-              const moveFrac = Math.min(1, u / 0.72);
+              const moveFrac = Math.min(1, u / 0.68);
               const moveS = moveFrac * moveFrac * (3 - 2 * moveFrac);
               bedDirectPos = true;
               bedDirectX = THREE.MathUtils.lerp(entry.bedStartX ?? edgePt.x, bedCenterPt.x, moveS);
@@ -6010,7 +6054,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               bedTargetLie = 1;
               if (!wantsLieOnBed && rollClearedToSit) {
                 entry.bedPhase = 'reclining';
-                entry.bedTimer = 1.95;
+                entry.bedTimer = 2.3;
                 entry.bedStartX = edgePt.x;
                 entry.bedStartZ = edgePt.z;
               }
@@ -6258,6 +6302,18 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           risingFromBed && entry.lastBedZOffset !== undefined
             ? entry.lastBedZOffset
             : bedBodyZOffset;
+        const effectiveBedHeadLimitX =
+          risingFromBed && entry.lastBedHeadLimitX !== undefined
+            ? entry.lastBedHeadLimitX
+            : bedHeadLimitX;
+        const effectiveBedFootLimitX =
+          risingFromBed && entry.lastBedFootLimitX !== undefined
+            ? entry.lastBedFootLimitX
+            : bedFootLimitX;
+        const effectiveBedPillowX =
+          risingFromBed && entry.lastBedPillowX !== undefined
+            ? entry.lastBedPillowX
+            : bedPillowX;
         const effectiveTiltPitch =
           risingFromBed && entry.lastBedTiltPitch !== undefined
             ? entry.lastBedTiltPitch
@@ -6378,15 +6434,15 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             if (wt < 1450) {
               drinkStage = 'filling';
               if (wc) {
-                const fillFrac = THREE.MathUtils.clamp(wt / 1220, 0.05, 1);
-                wc.alcoveCup.visible = wt < 1250;
+                const fillFrac = THREE.MathUtils.clamp(wt / 1200, 0.06, 1);
+                wc.alcoveCup.visible = wt < 1210;
                 wc.alcoveWater.scale.y = fillFrac;
                 wc.alcoveWater.position.y = 0.008 + fillFrac * 0.028;
-                wc.stream.visible = wt < 1220;
+                wc.stream.visible = wt < 1200;
                 wc.stream.scale.x = 0.85 + 0.18 * Math.sin(timeSec * 30);
                 wc.stream.scale.z = wc.stream.scale.x;
-                wc.bubble.visible = wt < 1220;
-                wc.bubble.position.y = 0.98 + ((timeSec * 0.36) % 0.26);
+                wc.bubble.visible = wt < 1200;
+                wc.bubble.position.y = 0.99 + ((timeSec * 0.36) % 0.25);
               }
             } else if (wt < 3450) {
               drinkStage = 'sipping';
@@ -6497,6 +6553,35 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           isAtStation && station && spr === 'balance_trainer' && isStationActiveInSession
         );
 
+        const compAllLower = `${p.clinicalCase.id} ${p.clinicalCase.chiefComplaintEn} ${p.clinicalCase.chiefComplaintAr}`.toLowerCase();
+        const orthoNow = p.orthosisType ?? p.clinicalCase.orthosisType;
+        const aidNow = p.clinicalCase.mobilityAid;
+        let gaitProfile: 'normal' | 'elderly' | 'stroke' | 'parkinson' | 'limp' = 'normal';
+        if (
+          compAllLower.includes('stroke') ||
+          compAllLower.includes('hemipar') ||
+          compAllLower.includes('hemipleg') ||
+          compAllLower.includes('جلطة') ||
+          compAllLower.includes('خزل')
+        ) {
+          gaitProfile = 'stroke';
+        } else if (compAllLower.includes('parkinson') || compAllLower.includes('باركنسون')) {
+          gaitProfile = 'parkinson';
+        } else if (
+          p.clinicalCase.id.includes('acl') ||
+          p.clinicalCase.id.includes('knee_oa') ||
+          p.clinicalCase.id.includes('ankle_') ||
+          p.clinicalCase.id.includes('plantar') ||
+          p.clinicalCase.id.includes('dvt') ||
+          p.clinicalCase.id.includes('patellofemoral') ||
+          aidNow === 'crutches' ||
+          ((orthoNow === 'knee_brace' || orthoNow === 'ankle_brace') && p.clinicalCase.vasPain >= 6)
+        ) {
+          gaitProfile = 'limp';
+        } else if (p.clinicalCase.age >= 60) {
+          gaitProfile = 'elderly';
+        }
+
         animateHumanoid3D(entry.rig, {
           pose,
           walkPhase: entry.walkPhase,
@@ -6509,6 +6594,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           seatHeight: effectiveSeatHeight,
           lyingHeight: effectiveLyingHeight,
           bedBodyZOffset: effectiveBedZOffset,
+          bedHeadLimitX: effectiveBedHeadLimitX,
+          bedFootLimitX: effectiveBedFootLimitX,
+          bedPillowX: effectiveBedPillowX,
+          bedRollDelta: activeBedRollDelta,
           tiltPitch: effectiveTiltPitch,
           bodyRoll: entry.bodyRoll,
           proneBlend: entry.proneBlend,
@@ -6544,6 +6633,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           hasRelief: p.state === 'in_treatment' || p.state === 'treated_leaving',
           age: p.clinicalCase.age,
           hasMobilityAid: Boolean(p.clinicalCase.mobilityAid && p.clinicalCase.mobilityAid !== 'none'),
+          gaitProfile,
           handshakeBlend: isFppTarget ? fppCamRef.current.handshakeBlend : 0,
           handshakeOsc: isFppTarget ? fppCamRef.current.handshakeOsc : 0,
           handshakeSmile: isFppTarget ? fppCamRef.current.handshakeSmile : 0,
@@ -6744,7 +6834,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           const seatX = deskPose ? deskPose.seatWorldX : s.gridX + 0.5;
           const seatZ = deskPose ? deskPose.seatWorldZ : s.gridY + 0.5;
           recSeatFacing = deskPose ? deskPose.seatFacingRad : 0;
-          recSeatHeight = deskPose ? deskPose.seatHeight : 0.38;
+          recSeatHeight = deskPose ? deskPose.seatHeight : 0.49;
 
           const findDeskApproach = (destX?: number, destY?: number) => {
             if (deskPose) {
@@ -7035,7 +7125,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               }
             }
           } else if (mode === 'leaving_seat') {
-            if (entry.sitBlend < 0.22) {
+            if (entry.sitBlend < 0.24) {
               const goalNode = entry.path[entry.path.length - 1];
               const app =
                 entry.recDeskApproachX !== undefined &&
@@ -7050,15 +7140,11 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
               const dist = Math.hypot(dx, dy);
               const step = 1.38 * dt;
               const nextMode = entry.recPurpose === 'cabinet' ? 'to_cabinet' : 'to_cooler';
-              const clearDirect =
-                entry.path.length > 0 &&
-                isTileWalkable(entry.gx, entry.gy, 0.21, obstacles) &&
-                hasContinuousLineOfSight(entry.gx, entry.gy, entry.path[0].x, entry.path[0].y, 0.21, obstacles);
-              if (dist <= Math.max(0.08, step) || clearDirect) {
-                if (!clearDirect) {
-                  entry.gx = app.x;
-                  entry.gy = app.y;
-                }
+              // Always finish sliding cleanly to the side approach point BEFORE switching to path walking
+              // so the receptionist never cuts diagonally through the chair backrest!
+              if (dist <= Math.max(0.08, step)) {
+                entry.gx = app.x;
+                entry.gy = app.y;
                 entry.recMode = nextMode;
               } else {
                 const res = resolveTileStep(
@@ -7066,7 +7152,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                   entry.gy,
                   entry.gx + (dx / dist) * step,
                   entry.gy + (dy / dist) * step,
-                  0.2,
+                  0.19,
                   obstacles,
                   deskItem?.instanceId
                 );
@@ -7349,15 +7435,15 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             if (wtMs < 1450) {
               recDrinkStage = 'filling';
               if (wc) {
-                const fillFrac = THREE.MathUtils.clamp(wtMs / 1220, 0.05, 1);
-                wc.alcoveCup.visible = wtMs < 1250;
+                const fillFrac = THREE.MathUtils.clamp(wtMs / 1200, 0.06, 1);
+                wc.alcoveCup.visible = wtMs < 1210;
                 wc.alcoveWater.scale.y = fillFrac;
                 wc.alcoveWater.position.y = 0.008 + fillFrac * 0.028;
-                wc.stream.visible = wtMs < 1220;
+                wc.stream.visible = wtMs < 1200;
                 wc.stream.scale.x = 0.85 + 0.18 * Math.sin(timeSec * 30);
                 wc.stream.scale.z = wc.stream.scale.x;
-                wc.bubble.visible = wtMs < 1220;
-                wc.bubble.position.y = 0.98 + ((timeSec * 0.36) % 0.26);
+                wc.bubble.visible = wtMs < 1200;
+                wc.bubble.position.y = 0.99 + ((timeSec * 0.36) % 0.25);
               }
             } else if (wtMs < 3450) {
               recDrinkStage = 'sipping';
@@ -7839,6 +7925,8 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                 entry.facingRad = lerpAngle(entry.facingRad, placeLook, Math.min(1, dt * 14));
               }
             } else if (recActiveMode === 'desk') {
+              const deskObj = curItems.find((it) => it.catalogId === 'reception_desk');
+              const dpNow = deskObj ? getReceptionDeskPose(deskObj) : null;
               const checkinPt = curPatients.find((pt) => pt.state === 'checkin_at_desk');
               let glanceTarget = checkinPt;
               if (!glanceTarget) {
@@ -7873,7 +7961,19 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                 let delta = rawAng - recSeatFacing;
                 while (delta > Math.PI) delta -= Math.PI * 2;
                 while (delta < -Math.PI) delta += Math.PI * 2;
-                desiredFacing = recSeatFacing + THREE.MathUtils.clamp(delta, -0.52, 0.52);
+                desiredFacing = recSeatFacing + THREE.MathUtils.clamp(delta, -0.45, 0.45);
+              } else if (dpNow && entry.recSeatedActivity === 'writing') {
+                recLookTargetWorld = {
+                  x: dpNow.deskFileWorldX,
+                  y: entry.groundY + 0.78,
+                  z: dpNow.deskFileWorldZ,
+                };
+              } else if (dpNow && entry.recSeatedActivity === 'typing') {
+                recLookTargetWorld = {
+                  x: dpNow.monitorWorldX,
+                  y: entry.groundY + 0.94,
+                  z: dpNow.monitorWorldZ,
+                };
               }
               entry.facingRad = lerpAngle(entry.facingRad, desiredFacing, Math.min(1, dt * 8));
             }

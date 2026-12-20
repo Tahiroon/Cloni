@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -156,12 +156,14 @@ export const PlayerCharacterModal: React.FC<PlayerCharacterModalProps> = ({
   const [editingName, setEditingName] = useState(false);
   // Keep changes in draft state so nothing rebuilds or saves until the student taps "Save"
   const [draft, setDraft] = useState<PlayerCharacterConfig>(profile);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setDraft(profile);
       setEditingName(false);
     }
+    wasOpenRef.current = open;
   }, [open, profile]);
 
   const isAr = language === 'ar';
@@ -399,14 +401,14 @@ export const PlayerCharacterModal: React.FC<PlayerCharacterModalProps> = ({
 
                       {/* Live Preview of Outdoor Signboard Title */}
                       <div
-                        className={`mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-extrabold ${
+                        className={`mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-extrabold max-w-full ${
                           isNight
-                            ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-300'
-                            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            ? 'bg-sky-950/60 border-sky-600/60 text-sky-200'
+                            : 'bg-sky-50 border-sky-300 text-sky-900'
                         }`}
                       >
-                        <span>{isAr ? 'على اللافتة الخارجية:' : 'Outdoor Sign:'}</span>
-                        <span className="font-black">{signPreviewTitle}</span>
+                        <span className="shrink-0">{isAr ? 'على اللافتة الخارجية:' : 'Outdoor Sign:'}</span>
+                        <span className="font-black truncate">{signPreviewTitle}</span>
                       </div>
 
                       {studentId && (
@@ -806,7 +808,14 @@ export const PlayerCharacterModal: React.FC<PlayerCharacterModalProps> = ({
                       <button
                         key={outfit.id}
                         type="button"
-                        onClick={() => setDraft((prev) => ({ ...prev, outfitId: outfit.id }))}
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            outfitId: outfit.id,
+                            scrubColorOverride:
+                              outfit.medicalWear === 'none' ? '' : prev.scrubColorOverride,
+                          }))
+                        }
                         className={`group text-start rounded-2xl p-2.5 border flex flex-col justify-between gap-2 transition-all active:scale-98 cursor-pointer ${
                           selected
                             ? isNight
@@ -881,7 +890,7 @@ export const PlayerCharacterModal: React.FC<PlayerCharacterModalProps> = ({
           <div className="min-w-0">
             {isDirty ? (
               <span className="text-xs font-extrabold text-amber-500 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
                 <span>{isAr ? 'لديك تعديلات غير محفوظة' : 'Unsaved changes'}</span>
               </span>
             ) : (

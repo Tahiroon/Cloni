@@ -452,14 +452,14 @@ export function buildObstacleBoxes(
     }
   }
 
-  // Courtyard Perimeter Fence (x = 27 with open gate z = 13.85..16.15, plus top/bottom fence)
-  boxes.push({ minX: 26.86, maxX: 27.14, minZ: 1.9, maxZ: 13.85 });
-  boxes.push({ minX: 26.86, maxX: 27.14, minZ: 16.15, maxZ: 22.1 });
+  // Courtyard Perimeter Fence (x = 27 with widened gate z = 12.60..17.40 for rickshaw entry, plus top/bottom fence)
+  boxes.push({ minX: 26.86, maxX: 27.14, minZ: 1.9, maxZ: 12.60 });
+  boxes.push({ minX: 26.86, maxX: 27.14, minZ: 17.40, maxZ: 22.1 });
   boxes.push({ minX: 22.0, maxX: 27.12, minZ: 1.88, maxZ: 2.12 });
   boxes.push({ minX: 22.0, maxX: 27.12, minZ: 21.88, maxZ: 22.12 });
 
-  // Courtyard Gate Pillars (x = 27.0, z = 13.75 and 16.25)
-  for (const pz of [13.75, 16.25]) {
+  // Courtyard Gate Pillars (x = 27.0, z = 12.48 and 17.52)
+  for (const pz of [12.48, 17.52]) {
     boxes.push({ minX: 26.76, maxX: 27.24, minZ: pz - 0.24, maxZ: pz + 0.24 });
   }
 
@@ -518,10 +518,10 @@ export function buildObstacleBoxes(
     const w = item.rotation % 2 === 0 ? fp.w : fp.d;
     const d = item.rotation % 2 === 0 ? fp.d : fp.w;
     if (item.catalogId === 'file_cabinet') {
-      // bookshelf.glb is wide & shallow (~0.68m x 0.22m); keep collider tight along its facing depth
+      // Tall clinical archive cabinet (~0.88m x 0.38m); keep collider tight along its facing depth
       // so staff can step right up to the open shelf to pick medical charts.
-      const insetX = item.rotation % 2 === 0 ? 0.15 : 0.33;
-      const insetZ = item.rotation % 2 === 0 ? 0.33 : 0.15;
+      const insetX = item.rotation % 2 === 0 ? 0.08 : 0.28;
+      const insetZ = item.rotation % 2 === 0 ? 0.28 : 0.08;
       boxes.push({
         minX: item.gridX + insetX,
         maxX: item.gridX + w - insetX,
@@ -698,9 +698,9 @@ function rotateItemLocalPoint(
   };
 }
 
-export const RECEPTION_CHAIR_LOCAL_X = -0.23;
-export const RECEPTION_CHAIR_LOCAL_Z = -0.34;
-const RECEPTION_CHAIR_SEAT_HEIGHT = 0.37;
+export const RECEPTION_CHAIR_LOCAL_X = -0.22;
+export const RECEPTION_CHAIR_LOCAL_Z = -0.44;
+export const RECEPTION_CHAIR_SEAT_HEIGHT = 0.49;
 
 interface ReceptionDeskPose {
   seatWorldX: number;
@@ -711,6 +711,10 @@ interface ReceptionDeskPose {
   seatHeight: number;
   deskFileWorldX: number;
   deskFileWorldZ: number;
+  monitorWorldX: number;
+  monitorWorldZ: number;
+  keyboardWorldX: number;
+  keyboardWorldZ: number;
   deskFrontWorldX: number;
   deskFrontWorldZ: number;
   approachCandidates: Array<{ x: number; y: number }>;
@@ -720,7 +724,7 @@ interface ReceptionDeskPose {
 
 /**
  * Shared exact coordinate & facing solver for the reception desk chair, staff approach,
- * file placement spots, and patient check-in spots across all 4 rotations and fractional placements.
+ * monitor/keyboard gaze anchors, file placement spots, and patient check-in spots across all 4 rotations.
  */
 export function getReceptionDeskPose(desk: PlacedItem): ReceptionDeskPose {
   const seatPt = rotateItemLocalPoint(
@@ -734,34 +738,49 @@ export function getReceptionDeskPose(desk: PlacedItem): ReceptionDeskPose {
     desk,
     2,
     1,
-    RECEPTION_CHAIR_LOCAL_X - 0.37,
-    0.13
+    RECEPTION_CHAIR_LOCAL_X - 0.42,
+    0.10
   );
-  const deskFrontPt = rotateItemLocalPoint(desk, 2, 1, 0, 1.35);
+  const monitorPt = rotateItemLocalPoint(
+    desk,
+    2,
+    1,
+    RECEPTION_CHAIR_LOCAL_X,
+    0.20
+  );
+  const keyboardPt = rotateItemLocalPoint(
+    desk,
+    2,
+    1,
+    RECEPTION_CHAIR_LOCAL_X + 0.01,
+    -0.01
+  );
+  const deskFrontPt = rotateItemLocalPoint(desk, 2, 1, 0, 1.48);
   const seatFacingRad = (-desk.rotation * Math.PI) / 2;
+  // Exit & enter cleanly to the LEFT/RIGHT sides of the swivel chair (never through the backrest!)
   const localApproaches: Array<[number, number]> = [
-    [-0.23, -0.78],
-    [-1.16, -0.32],
-    [1.16, -0.32],
-    [0.42, -0.78],
-    [-1.16, 0.32],
-    [1.16, 0.32],
+    [-0.92, -0.44],
+    [0.54, -0.44],
+    [-1.34, -0.44],
+    [1.34, -0.44],
+    [-0.22, -0.98],
+    [0.45, -0.96],
   ];
   const localPlaceSpots: Array<[number, number]> = [
-    [-1.12, 0.06],
-    [-1.12, -0.26],
-    [-0.60, -0.78],
-    [-0.48, -0.78],
-    [-0.23, -0.78],
-    [1.12, 0.06],
+    [-1.28, 0.04],
+    [-1.28, -0.32],
+    [-0.84, -0.68],
+    [-0.58, -0.94],
+    [1.28, 0.04],
+    [1.28, -0.32],
   ];
   const localCheckins: Array<[number, number]> = [
-    [0.0, 0.88],
-    [-0.58, 0.88],
-    [0.58, 0.88],
-    [-1.08, 0.56],
-    [1.08, 0.56],
-    [0.0, 1.42],
+    [0.0, 1.04],
+    [-0.64, 1.02],
+    [0.64, 1.02],
+    [-1.28, 0.62],
+    [1.28, 0.62],
+    [0.0, 1.54],
   ];
 
   return {
@@ -773,6 +792,10 @@ export function getReceptionDeskPose(desk: PlacedItem): ReceptionDeskPose {
     seatHeight: RECEPTION_CHAIR_SEAT_HEIGHT,
     deskFileWorldX: deskFilePt.x,
     deskFileWorldZ: deskFilePt.z,
+    monitorWorldX: monitorPt.x,
+    monitorWorldZ: monitorPt.z,
+    keyboardWorldX: keyboardPt.x,
+    keyboardWorldZ: keyboardPt.z,
     deskFrontWorldX: deskFrontPt.x,
     deskFrontWorldZ: deskFrontPt.z,
     approachCandidates: localApproaches.map(([lx, lz]) => {
@@ -795,14 +818,14 @@ export function getCabinetApproachPoints(cabinet: PlacedItem): Array<{
   y: number;
   facingRad: number;
 }> {
-  // Stand right in front of the slim shelf face (+Z local) with reachable side fallbacks
+  // Stand right in front of the tall archive shelf face (+Z local) with reachable side fallbacks
   const localSpots: Array<[number, number]> = [
-    [0, 0.42],
-    [0.2, 0.42],
-    [-0.2, 0.42],
-    [0.58, 0],
-    [-0.58, 0],
-    [0, -0.42],
+    [0, 0.50],
+    [0.24, 0.50],
+    [-0.24, 0.50],
+    [0.64, 0],
+    [-0.64, 0],
+    [0, -0.50],
   ];
   const cabCenterX = cabinet.gridX + 0.5;
   const cabCenterZ = cabinet.gridY + 0.5;
@@ -1073,7 +1096,7 @@ export function getTreatmentBedPose(
     const probe = rotPt(0, sign * 0.56);
     const probeClear = isWorldWalkable(probe.x, probe.z, 0.15, boxes, station.instanceId);
     let chosenApp: { x: number; z: number } | null = null;
-    for (const d of [0.74, 0.64, 0.56]) {
+    for (const d of [0.78, 0.68, 0.60]) {
       for (const ox of [0, 0.28, -0.28]) {
         const cand = rotPt(ox, sign * d);
         if (isWorldWalkable(cand.x, cand.z, 0.17, boxes, station.instanceId)) {
@@ -1138,8 +1161,7 @@ export function getTreatmentBedPose(
   }
 
   const edgeSign = chosen.sign;
-  const edgeOffsetZ =
-    sprite === 'exercise_mat' ? 0.22 : sprite === 'treatment_bed' ? 0.24 : 0.25;
+  const edgeOffsetZ = sprite === 'exercise_mat' ? 0.29 : 0.31;
   const edgePt = rotPt(0, edgeSign * edgeOffsetZ);
   const edgeFacing =
     edgeSign === 1

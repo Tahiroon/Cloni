@@ -40,7 +40,7 @@ interface GlbRegistry {
   onAssetLoaded: (cb: (key: string) => void) => () => void;
 }
 
-const ASSET_CACHE_NAME = 'therason-clinic-assets-v8';
+const ASSET_CACHE_NAME = 'therason-clinic-assets-v9';
 const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v1',
   'therason-clinic-assets-v2',
@@ -49,6 +49,7 @@ const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v5',
   'therason-clinic-assets-v6',
   'therason-clinic-assets-v7',
+  'therason-clinic-assets-v8',
 ];
 
 const IS_MOBILE_DEVICE =
@@ -81,9 +82,11 @@ const CORE_MODEL_PATHS: Record<string, string> = {
   bush_1: '/models/nature/bush_1.glb',
   bush_2: '/models/nature/bush_2.glb',
   grass_clump: '/models/nature/grass_clump.glb',
-  // Rocketbox shared skeletal animations (25 clips each: idle, breathe, walk, stroll, sit, talk, wave, drink, work_table)
+  // Rocketbox shared skeletal animations (25 base clips + 44 real mocap clinical, lying, rolling, ROM, stretch & exercise clips!)
   rb_anims_male: '/models/rocketbox/anims/male.glb',
   rb_anims_female: '/models/rocketbox/anims/female.glb',
+  rb_anims_extra_male: '/models/rocketbox/anims/clinical_male.glb',
+  rb_anims_extra_female: '/models/rocketbox/anims/clinical_female.glb',
   // Primary clinic cast (immediately available after boot)
   rb_doc_male: '/models/rocketbox/Medical_Male_01.glb',
   rb_doc_female: '/models/rocketbox/Medical_Female_02.glb',

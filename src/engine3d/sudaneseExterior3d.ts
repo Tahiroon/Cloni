@@ -4016,7 +4016,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   // =========================================================================
   // 3. CLINIC ENTRANCE WALKWAY, STAIRS, RAMP, COMPOUND WALL & TOTEM SIGN
   // =========================================================================
-  const walkway = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(3.68, 0.09, 3.1)), paverMat);
+  // Widened courtyard driveway apron spanning the smartly widened gate (z = 12.75..17.25) for rickshaw drop-off
+  const walkway = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(3.82, 0.09, 4.55)), paverMat);
   walkway.position.set(25.35, 0.025, 15.0);
   walkway.receiveShadow = true;
   root.add(walkway);
@@ -4240,65 +4241,80 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       root.add(pilBase, pil, pilCap, pilTrim);
     }
   };
-  addSudaneseCompoundWall(27.0, 7.85, 0.24, 11.7);
-  addSudaneseCompoundWall(27.0, 19.15, 0.24, 5.7, true);
+  // Widened gate opening z = 12.48..17.52 (~4.5m clear) so a rickshaw can pull right up to the steps
+  addSudaneseCompoundWall(27.0, 7.24, 0.24, 10.48);
+  addSudaneseCompoundWall(27.0, 19.76, 0.24, 4.48, true);
   addSudaneseCompoundWall(24.5, 2.0, 5.0, 0.24);
   addSudaneseCompoundWall(24.5, 22.0, 5.0, 0.24, true);
 
-  for (const pz of [13.72, 16.28]) {
+  for (const pz of [12.48, 17.52]) {
     const pBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.56, 0.22, 0.56)), curbConcreteMat);
     pBase.position.set(27.0, 0.11, pz);
     pBase.receiveShadow = true;
-    const pillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 1.12, 0.46)), stuccoWhiteMat);
-    pillar.position.set(27.0, 0.76, pz);
+    const pillar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 1.18, 0.46)), stuccoWhiteMat);
+    pillar.position.set(27.0, 0.79, pz);
     pillar.castShadow = true;
     pillar.receiveShadow = true;
     const pBand = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.51, 0.06, 0.51)), hoshRawCementMat);
-    pBand.position.set(27.0, 1.16, pz);
+    pBand.position.set(27.0, 1.22, pz);
     const stoneTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.58, 0.075, 0.58)), curbConcreteMat);
-    stoneTop.position.set(27.0, 1.34, pz);
+    stoneTop.position.set(27.0, 1.40, pz);
     const cap = new THREE.Mesh(
       trackGeom(new THREE.BoxGeometry(0.52, 0.065, 0.52)),
       clinicBlueTrimMat
     );
-    cap.position.set(27.0, 1.405, pz);
+    cap.position.set(27.0, 1.465, pz);
     const lantern = new THREE.Mesh(
       trackGeom(new THREE.BoxGeometry(0.24, 0.2, 0.24)),
       pillarLanternMat
     );
-    lantern.position.set(27.0, 1.535, pz);
+    lantern.position.set(27.0, 1.595, pz);
     root.add(pBase, pillar, pBand, stoneTop, cap, lantern);
   }
 
-  // Permanently open wrought-iron slatted entrance gates
+  // Permanently open double wrought-iron slatted entrance gates (scaled cleanly for widened opening)
   const gateLeftPivot = new THREE.Group();
-  gateLeftPivot.position.set(27.0, 0.05, 13.95);
+  gateLeftPivot.position.set(27.0, 0.05, 12.78);
   const gateRightPivot = new THREE.Group();
-  gateRightPivot.position.set(27.0, 0.05, 16.05);
+  gateRightPivot.position.set(27.0, 0.05, 17.22);
   for (const [piv, dir] of [
     [gateLeftPivot, 1],
     [gateRightPivot, -1],
   ] as Array<[THREE.Group, number]>) {
+    const leafLen = 1.48;
     const railTop = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.06, 0.06, 0.96)),
+      trackGeom(new THREE.BoxGeometry(0.06, 0.06, leafLen)),
       ironGateMat
     );
-    railTop.position.set(0, 0.78, dir * 0.48);
+    railTop.position.set(0, 0.84, dir * leafLen * 0.5);
+    const railMid = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.05, 0.045, leafLen)),
+      ironGateMat
+    );
+    railMid.position.set(0, 0.48, dir * leafLen * 0.5);
     const railBot = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.06, 0.06, 0.96)),
+      trackGeom(new THREE.BoxGeometry(0.06, 0.06, leafLen)),
       ironGateMat
     );
-    railBot.position.set(0, 0.14, dir * 0.48);
-    for (let bi = 0; bi < 6; bi++) {
-      const bar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.035, 0.74, 0.035)), ironGateMat);
-      bar.position.set(0, 0.46, dir * (0.08 + bi * 0.16));
-      piv.add(bar);
+    railBot.position.set(0, 0.14, dir * leafLen * 0.5);
+    const frameStile = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.06, 0.82, 0.06)),
+      ironGateMat
+    );
+    frameStile.position.set(0, 0.49, dir * leafLen);
+    for (let bi = 0; bi < 9; bi++) {
+      const bz = dir * (0.1 + bi * 0.16);
+      const bar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.032, 0.80, 0.032)), ironGateMat);
+      bar.position.set(0, 0.50, bz);
+      const finial = new THREE.Mesh(trackGeom(new THREE.ConeGeometry(0.026, 0.085, 6)), clinicBlueTrimMat);
+      finial.position.set(0, 0.94, bz);
+      piv.add(bar, finial);
     }
-    piv.add(railTop, railBot);
+    piv.add(railTop, railMid, railBot, frameStile);
     root.add(piv);
   }
-  gateLeftPivot.rotation.y = -1.42;
-  gateRightPivot.rotation.y = 1.42;
+  gateLeftPivot.rotation.y = -1.48;
+  gateRightPivot.rotation.y = 1.48;
 
   // Larger, taller double-sided VERTICAL clinic street signboard resting on TWO SHORT steel poles
   // that stop cleanly at the bottom edge of the frame (never extending behind or above the sign!).
@@ -4320,13 +4336,13 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         map: textures.therasonMonument,
         emissiveMap: textures.therasonMonument,
         emissive: 0xffffff,
-        emissiveIntensity: 0.34,
-        roughness: 0.94,
+        emissiveIntensity: 0.46,
+        roughness: 0.88,
         metalness: 0.0,
-        envMapIntensity: 0.05,
+        envMapIntensity: 0.04,
       })
     ),
-    -0.52
+    -1.25
   );
 
   // Two grounded weathered concrete footings + short steel poles ending right at the bottom sign frame
@@ -8530,9 +8546,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   // Authentic clinic-front partial-interlock waiting slots (`جزء منها فقط على السنترلوك`)
   // Clinic-side wheel rides UP onto interlock (x ≈ 28.23), road-side wheel stays on asphalt (x ≈ 29.33)!
   const CLINIC_QUEUE_SLOTS: Array<{ z: number; x: number; yaw: number }> = [
-    { z: 18.75, x: 28.86, yaw: 0.16 }, // Slot 0: south of gate, generous clearance before SE signboard!
-    { z: 11.0, x: 28.84, yaw: 0.14 },  // Slot 1: north of gate
-    { z: 7.1, x: 28.82, yaw: 0.15 },   // Slot 2: queued cleanly behind slot 1
+    { z: 19.25, x: 28.86, yaw: 0.16 }, // Slot 0: south of widened gate, generous turning clearance!
+    { z: 10.6, x: 28.84, yaw: 0.14 },  // Slot 1: north of widened gate
+    { z: 6.8, x: 28.82, yaw: 0.15 },   // Slot 2: queued cleanly behind slot 1
   ];
 
   // Helper: check if a queue slot is currently occupied or claimed by another raksha
@@ -9091,7 +9107,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   let eastJamPhase: 'free' | 'building' | 'peak' | 'clearing' = 'free';
   let eastJamScenarioIdx = 0;
   let eastJamScenario: JamScenario = SCENARIOS[0];
-  let eastJamTimer = 8.5;
+  let eastJamTimer = 28.0;
   let eastJamZ = 14.0;
   let pinchVehicleIdx = -1;
   let pinchNorthIdx = -1;
@@ -9102,6 +9118,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const carStuckTimer: number[] = carAgents.map(() => 0);       // how long stuck behind a slow/delayed vehicle
   const carWakeDelay: number[] = carAgents.map(() => 0);        // crisp human start reaction delay
   const carWaitTimer: number[] = carAgents.map(() => 0);        // anti-deadlock timer at junctions
+  const carDeadlockTimer: number[] = carAgents.map(() => 0);    // hard anti-gridlock watchdog (always frees well under 1 min!)
   const carHesitateTimer: number[] = carAgents.map(() => 0);    // occasional minor driver delay/distraction
   const carHesitateCd: number[] = carAgents.map((_, i) => 6 + (i * 3.7) % 14);
   const carMistakeBias: number[] = carAgents.map(() => 0);      // brief drift/swerve correction error
@@ -9127,6 +9144,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   // Per-raksha agile weaving, steering angle, minor mistakes & bump cooldown states
   const rqSidePref: number[] = rakshaQueue.map((_, i) => (i % 2 === 0 ? 1 : -1));
   const rqStuckTimer: number[] = rakshaQueue.map(() => 0);
+  const rqDeadlockTimer: number[] = rakshaQueue.map(() => 0);
   const rqHesitateTimer: number[] = rakshaQueue.map(() => 0);
   const rqBumpCd: number[] = rakshaQueue.map(() => 0);
   const rqSteerAngle: number[] = rakshaQueue.map(() => 0);
@@ -9214,14 +9232,19 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     halfW: number;
     wheelR: number;
     pitch: number;
+    subPhase: 'cruise_in' | 'turn_in' | 'stopped' | 'reverse_out' | 'shift_pause' | 'cruise_out';
+    subTimer: number;
   };
 
   const transportQueue: PatientTransportRequest[] = [];
   const transportStatusMap = new Map<string, PatientTransportStatus>();
   let activeTransport: ActiveTransportState | null = null;
 
-  const PT_CURB_X = 27.98;
   const PT_CURB_Z = 14.95;
+  const PT_RAK_STOP_X = 25.65;
+  const PT_RAK_STOP_Z = 14.80;
+  const PT_RAK_STOP_YAW = -1.02; // nose aimed SW inside gate toward entrance stairs!
+  const PT_RAK_ENTRY_Z = 12.15;
 
   const getCurbRoadY = (wx: number): number => {
     if (wx <= 28.98) return 0.065;
@@ -9236,9 +9259,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   };
 
   const syncActiveTransportStatus = (tr: ActiveTransportState) => {
-    const doorOffX = tr.req.kind === 'raksha' ? 0.56 : 0.86;
-    const doorOffZ = tr.req.kind === 'raksha' ? -0.10 : -0.08;
-    const curbX = tr.req.kind === 'raksha' ? 27.86 : 28.18;
+    const isRak = tr.req.kind === 'raksha';
+    const doorX = isRak ? tr.x - 0.80 : tr.x - 0.86;
+    const doorZ = isRak ? tr.z + 0.12 : tr.z - 0.08;
+    const curbX = isRak ? 24.10 : 28.18;
+    const curbZ = isRak ? 14.70 : PT_CURB_Z;
     transportStatusMap.set(tr.req.id, {
       phase: tr.phase,
       kind: tr.req.kind,
@@ -9246,10 +9271,10 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       y: getCurbRoadY(tr.x) + 0.008,
       z: tr.z,
       yaw: tr.yaw,
-      doorX: tr.x - doorOffX,
-      doorZ: tr.z + doorOffZ,
+      doorX,
+      doorZ,
       curbX,
-      curbZ: PT_CURB_Z,
+      curbZ,
     });
   };
 
@@ -9260,9 +9285,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const colorIdx = Math.abs(req.colorIdx ?? 0);
     const carIdx = colorIdx % ptCars.length;
     const cruiseX = isRak ? 30.12 : 30.42;
-    // Raksha hugs the clinic gate shoulder closely (climbs slightly onto the curb edge!)
-    const stopX = isRak ? 28.60 : 29.46;
-    const stopZ = 14.95;
+    // Raksha pulls smoothly INSIDE the widened gate right beside the entrance stairs!
+    const stopX = isRak ? PT_RAK_STOP_X : 29.46;
+    const stopZ = isRak ? PT_RAK_STOP_Z : 14.95;
     hideAllPtVehicles();
     if (isRak) {
       ptRaksha.setLivery(colorIdx % 5);
@@ -9294,6 +9319,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       halfW: isRak ? 0.62 : 0.85,
       wheelR: isRak ? 0.215 : 0.295,
       pitch: 0,
+      subPhase: 'cruise_in',
+      subTimer: 0,
     };
     syncActiveTransportStatus(activeTransport);
   };
@@ -9317,10 +9344,10 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       y: 0.02,
       z: -20.5,
       yaw: 0,
-      doorX: req.kind === 'raksha' ? 28.04 : 28.60,
-      doorZ: 14.85,
-      curbX: req.kind === 'raksha' ? 27.86 : 28.18,
-      curbZ: PT_CURB_Z,
+      doorX: req.kind === 'raksha' ? PT_RAK_STOP_X - 0.80 : 28.60,
+      doorZ: req.kind === 'raksha' ? PT_RAK_STOP_Z + 0.12 : 14.85,
+      curbX: req.kind === 'raksha' ? 24.10 : 28.18,
+      curbZ: req.kind === 'raksha' ? 14.70 : PT_CURB_Z,
     });
     startNextTransport();
   };
@@ -9335,7 +9362,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     if (activeTransport.req.kind === 'raksha') {
       ptRaksha.setPassengers(activeTransport.req.purpose === 'pickup' ? 1 : 0);
     }
-    activeTransport.waitAfterTransfer = activeTransport.req.purpose === 'pickup' ? 0.85 : 0.7;
+    activeTransport.waitAfterTransfer = activeTransport.req.purpose === 'pickup' ? 0.85 : 0.65;
   };
 
   const updateExterior = (timeSec: number, nightBlend: number) => {
@@ -9355,47 +9382,150 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       const prevZ = tr.z;
       const prevX = tr.x;
       const prevSpeed = tr.speed;
-      if (tr.phase === 'approaching') {
-        const remZ = tr.stopZ - tr.z;
-        const maxSpd = isRak ? 7.0 : 7.8;
-        const wantSpd = remZ > 0.08 ? Math.min(maxSpd, Math.max(0.65, Math.sqrt(Math.max(0, remZ * 4.1)))) : 0;
-        tr.speed = THREE.MathUtils.damp(tr.speed, wantSpd, remZ < 5.0 ? 5.8 : 3.2, dt);
-        tr.z += tr.speed * dt;
-        const pullIn = THREE.MathUtils.clamp((tr.z - 2.0) / 11.5, 0, 1);
-        const easedPull = pullIn * pullIn * (3 - 2 * pullIn);
-        const wantX = THREE.MathUtils.lerp(tr.cruiseX, tr.stopX, easedPull);
-        tr.x = THREE.MathUtils.damp(tr.x, wantX, 4.6, dt);
-        if (tr.z >= tr.stopZ - 0.04) {
-          tr.z = tr.stopZ;
-          tr.x = THREE.MathUtils.damp(tr.x, tr.stopX, 10.0, dt);
-          tr.speed = 0;
-          tr.phase = 'stopped';
-        }
-      } else if (tr.phase === 'stopped') {
-        tr.speed = THREE.MathUtils.damp(tr.speed, 0, 10.0, dt);
-        tr.x = THREE.MathUtils.damp(tr.x, tr.stopX, 8.0, dt);
-        if (tr.transferred) {
-          tr.waitAfterTransfer -= dt;
-          if (tr.waitAfterTransfer <= 0) {
-            tr.phase = 'departing';
+      let signedWheelSpin = 0;
+
+      if (isRak) {
+        if (tr.subPhase === 'cruise_in') {
+          const remZ = PT_RAK_ENTRY_Z - tr.z;
+          const wantSpd = remZ > 0.4 ? Math.min(7.0, Math.max(2.6, Math.sqrt(Math.max(0, remZ * 4.4)))) : 2.5;
+          tr.speed = THREE.MathUtils.damp(tr.speed, wantSpd, 4.0, dt);
+          tr.z += tr.speed * dt;
+          tr.x = THREE.MathUtils.damp(tr.x, tr.cruiseX, 4.2, dt);
+          tr.yaw = THREE.MathUtils.damp(tr.yaw, 0, 5.5, dt);
+          tr.steer = THREE.MathUtils.damp(tr.steer, 0, 7.5, dt);
+          signedWheelSpin = (tr.speed * dt) / tr.wheelR;
+          if (tr.z >= PT_RAK_ENTRY_Z) {
+            tr.subPhase = 'turn_in';
+            tr.subTimer = 0;
+          }
+        } else if (tr.subPhase === 'turn_in') {
+          // Smooth quadratic curve swinging West through the widened gate straight beside the stairs
+          const dur = 2.05;
+          tr.subTimer = Math.min(dur, tr.subTimer + dt);
+          const u = tr.subTimer / dur;
+          const eased = u * u * (3 - 2 * u);
+          const p0x = tr.cruiseX, p0z = PT_RAK_ENTRY_Z;
+          const p1x = 29.15, p1z = 13.78;
+          const p2x = tr.stopX, p2z = tr.stopZ;
+          const inv = 1 - eased;
+          tr.x = inv * inv * p0x + 2 * inv * eased * p1x + eased * eased * p2x;
+          tr.z = inv * inv * p0z + 2 * inv * eased * p1z + eased * eased * p2z;
+          const tx = 2 * inv * (p1x - p0x) + 2 * eased * (p2x - p1x);
+          const tz = 2 * inv * (p1z - p0z) + 2 * eased * (p2z - p1z);
+          const pathYaw = Math.atan2(tx, tz);
+          const blendYaw = u < 0.78 ? pathYaw : THREE.MathUtils.lerp(pathYaw, PT_RAK_STOP_YAW, (u - 0.78) / 0.22);
+          tr.yaw = THREE.MathUtils.damp(tr.yaw, blendYaw, 9.5, dt);
+          const ds = Math.hypot(tr.x - prevX, tr.z - prevZ);
+          tr.speed = ds / Math.max(0.001, dt);
+          tr.steer = THREE.MathUtils.damp(tr.steer, u < 0.85 ? -0.36 : 0, 7.0, dt);
+          signedWheelSpin = ds / tr.wheelR;
+          if (u >= 1) {
+            tr.x = tr.stopX;
+            tr.z = tr.stopZ;
+            tr.yaw = PT_RAK_STOP_YAW;
+            tr.speed = 0;
+            tr.steer = 0;
+            tr.phase = 'stopped';
+            tr.subPhase = 'stopped';
+            tr.subTimer = 0;
+          }
+        } else if (tr.subPhase === 'stopped') {
+          tr.speed = THREE.MathUtils.damp(tr.speed, 0, 10.0, dt);
+          tr.x = THREE.MathUtils.damp(tr.x, tr.stopX, 8.0, dt);
+          tr.yaw = THREE.MathUtils.damp(tr.yaw, PT_RAK_STOP_YAW, 8.0, dt);
+          tr.steer = THREE.MathUtils.damp(tr.steer, 0, 8.0, dt);
+          if (tr.transferred) {
+            tr.waitAfterTransfer -= dt;
+            if (tr.waitAfterTransfer <= 0) {
+              tr.phase = 'departing';
+              tr.subPhase = 'reverse_out';
+              tr.subTimer = 0;
+            }
+          }
+        } else if (tr.subPhase === 'reverse_out') {
+          // Gently back out through the wide gate onto the East road before heading south
+          const dur = 1.9;
+          tr.subTimer = Math.min(dur, tr.subTimer + dt);
+          const u = tr.subTimer / dur;
+          const eased = u * u * (3 - 2 * u);
+          const p0x = tr.stopX, p0z = tr.stopZ;
+          const p1x = 28.55, p1z = 14.05;
+          const p2x = tr.cruiseX, p2z = 15.10;
+          const inv = 1 - eased;
+          tr.x = inv * inv * p0x + 2 * inv * eased * p1x + eased * eased * p2x;
+          tr.z = inv * inv * p0z + 2 * inv * eased * p1z + eased * eased * p2z;
+          const wantYaw = THREE.MathUtils.lerp(PT_RAK_STOP_YAW, -0.18, Math.pow(eased, 1.3));
+          tr.yaw = THREE.MathUtils.damp(tr.yaw, wantYaw, 8.5, dt);
+          const ds = Math.hypot(tr.x - prevX, tr.z - prevZ);
+          tr.speed = -ds / Math.max(0.001, dt);
+          tr.steer = THREE.MathUtils.damp(tr.steer, 0.34, 6.5, dt);
+          signedWheelSpin = -ds / tr.wheelR;
+          if (u >= 1) {
+            tr.speed = 0;
+            tr.subPhase = 'shift_pause';
+            tr.subTimer = 0.28;
+          }
+        } else if (tr.subPhase === 'shift_pause') {
+          tr.subTimer -= dt;
+          tr.yaw = THREE.MathUtils.damp(tr.yaw, 0, 7.0, dt);
+          tr.steer = THREE.MathUtils.damp(tr.steer, 0, 7.5, dt);
+          if (tr.subTimer <= 0) {
+            tr.subPhase = 'cruise_out';
+          }
+        } else if (tr.subPhase === 'cruise_out') {
+          tr.speed = THREE.MathUtils.damp(tr.speed, 8.2, 2.2, dt);
+          tr.z += tr.speed * dt;
+          tr.x = THREE.MathUtils.damp(tr.x, tr.cruiseX, 4.5, dt);
+          tr.yaw = THREE.MathUtils.damp(tr.yaw, 0, 6.5, dt);
+          tr.steer = THREE.MathUtils.damp(tr.steer, 0, 7.5, dt);
+          signedWheelSpin = (tr.speed * dt) / tr.wheelR;
+          if (tr.z > 39.0) {
+            tr.phase = 'done';
+            syncActiveTransportStatus(tr);
+            hideAllPtVehicles();
+            activeTransport = null;
+            startNextTransport();
           }
         }
-      } else if (tr.phase === 'departing') {
-        const maxSpd = isRak ? 8.2 : 9.4;
-        tr.speed = THREE.MathUtils.damp(tr.speed, maxSpd, 1.9, dt);
-        tr.z += tr.speed * dt;
-        const mergeT = THREE.MathUtils.clamp((tr.z - tr.stopZ) / 9.0, 0, 1);
-        const wantX = THREE.MathUtils.lerp(tr.stopX, tr.cruiseX, mergeT * mergeT * (3 - 2 * mergeT));
-        tr.x = THREE.MathUtils.damp(tr.x, wantX, 4.2, dt);
-        if (tr.z > 39.0) {
-          tr.phase = 'done';
-          syncActiveTransportStatus(tr);
-          hideAllPtVehicles();
-          activeTransport = null;
-          startNextTransport();
+      } else {
+        if (tr.phase === 'approaching') {
+          const remZ = tr.stopZ - tr.z;
+          const wantSpd = remZ > 0.08 ? Math.min(7.8, Math.max(0.65, Math.sqrt(Math.max(0, remZ * 4.1)))) : 0;
+          tr.speed = THREE.MathUtils.damp(tr.speed, wantSpd, remZ < 5.0 ? 5.8 : 3.2, dt);
+          tr.z += tr.speed * dt;
+          const pullIn = THREE.MathUtils.clamp((tr.z - 2.0) / 11.5, 0, 1);
+          const easedPull = pullIn * pullIn * (3 - 2 * pullIn);
+          const wantX = THREE.MathUtils.lerp(tr.cruiseX, tr.stopX, easedPull);
+          tr.x = THREE.MathUtils.damp(tr.x, wantX, 4.6, dt);
+          if (tr.z >= tr.stopZ - 0.04) {
+            tr.z = tr.stopZ;
+            tr.x = THREE.MathUtils.damp(tr.x, tr.stopX, 10.0, dt);
+            tr.speed = 0;
+            tr.phase = 'stopped';
+          }
+        } else if (tr.phase === 'stopped') {
+          tr.speed = THREE.MathUtils.damp(tr.speed, 0, 10.0, dt);
+          tr.x = THREE.MathUtils.damp(tr.x, tr.stopX, 8.0, dt);
+          if (tr.transferred) {
+            tr.waitAfterTransfer -= dt;
+            if (tr.waitAfterTransfer <= 0) {
+              tr.phase = 'departing';
+            }
+          }
+        } else if (tr.phase === 'departing') {
+          tr.speed = THREE.MathUtils.damp(tr.speed, 9.4, 1.9, dt);
+          tr.z += tr.speed * dt;
+          const mergeT = THREE.MathUtils.clamp((tr.z - tr.stopZ) / 9.0, 0, 1);
+          const wantX = THREE.MathUtils.lerp(tr.stopX, tr.cruiseX, mergeT * mergeT * (3 - 2 * mergeT));
+          tr.x = THREE.MathUtils.damp(tr.x, wantX, 4.2, dt);
+          if (tr.z > 39.0) {
+            tr.phase = 'done';
+            syncActiveTransportStatus(tr);
+            hideAllPtVehicles();
+            activeTransport = null;
+            startNextTransport();
+          }
         }
-      }
-      if (activeTransport === tr) {
         const dx = tr.x - prevX;
         const dz = tr.z - prevZ;
         const ds = Math.hypot(dx, dz);
@@ -9403,10 +9533,13 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         tr.yaw = THREE.MathUtils.damp(tr.yaw, wantYaw, 6.2, dt);
         const wantSteer = THREE.MathUtils.clamp((wantYaw - tr.yaw) * 2.2, -0.45, 0.45);
         tr.steer = THREE.MathUtils.damp(tr.steer, wantSteer, 8.5, dt);
+        signedWheelSpin = ds / tr.wheelR;
+      }
+
+      if (activeTransport === tr) {
         const accel = (tr.speed - prevSpeed) / Math.max(0.001, dt);
         const wantPitch = THREE.MathUtils.clamp(accel * -0.0045, -0.025, 0.025);
         tr.pitch = THREE.MathUtils.damp(tr.pitch, wantPitch, 7.0, dt);
-        const wheelSpin = ds / tr.wheelR;
         const vehGroundY = getCurbRoadY(tr.x) + 0.008;
         if (isRak) {
           ptRaksha.group.position.set(tr.x, vehGroundY, tr.z);
@@ -9414,7 +9547,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
           ptRaksha.frontForkSteer.rotation.y = tr.steer;
           ptRaksha.handlebarSteer.rotation.y = tr.steer;
           for (let wi = 0; wi < ptRaksha.wheelPivots.length; wi++) {
-            ptRaksha.wheelPivots[wi].rotation.x += wheelSpin;
+            ptRaksha.wheelPivots[wi].rotation.x += signedWheelSpin;
           }
         } else {
           const car = ptCars[tr.carIdx];
@@ -9424,7 +9557,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
             car.frontSteerPivots[si].rotation.y = tr.steer;
           }
           for (let wi = 0; wi < car.wheelPivots.length; wi++) {
-            car.wheelPivots[wi].rotation.x += wheelSpin;
+            car.wheelPivots[wi].rotation.x += signedWheelSpin;
           }
         }
         syncActiveTransportStatus(tr);
@@ -9436,7 +9569,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       eastJamPhase = 'building';
       eastJamScenario = SCENARIOS[eastJamScenarioIdx % SCENARIOS.length];
       eastJamScenarioIdx++;
-      eastJamTimer = 4.5 + qRand() * 2.5;
+      eastJamTimer = 3.0 + qRand() * 1.5;
       pinchVehicleIdx = -1;
       pinchNorthIdx = -1;
       if (eastJamScenario === 'se_turn_gridlock') eastJamZ = 23.8;
@@ -9469,16 +9602,22 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pinchNorthIdx = bestN;
     } else if (eastJamPhase === 'building' && eastJamTimer <= 0) {
       eastJamPhase = 'peak';
-      eastJamTimer = 6.0 + qRand() * 3.5; // crisp, realistic congestion burst before unwinding!
+      eastJamTimer = 4.5 + qRand() * 2.5; // brief realistic slowdown before clearing cleanly!
     } else if (eastJamPhase === 'peak' && eastJamTimer <= 0) {
       eastJamPhase = 'clearing';
-      eastJamTimer = 4.2;
-      // Release the physical pinch vehicle immediately so the queue naturally surges free!
+      eastJamTimer = 4.0;
+      // Release the physical pinch vehicle(s) immediately so traffic surges free!
+      if (pinchVehicleIdx >= 0 && pinchVehicleIdx < carAgents.length) {
+        carAgents[pinchVehicleIdx].pauseTimer = 0;
+      }
+      if (pinchNorthIdx >= 0 && pinchNorthIdx < carAgents.length) {
+        carAgents[pinchNorthIdx].pauseTimer = 0;
+      }
       pinchVehicleIdx = -1;
       pinchNorthIdx = -1;
     } else if (eastJamPhase === 'clearing' && eastJamTimer <= 0) {
       eastJamPhase = 'free';
-      eastJamTimer = 10.5 + qRand() * 6.0; // generous brisk flowing stretches between pinches!
+      eastJamTimer = 38.0 + qRand() * 20.0; // smooth flowing traffic >82% of the time!
     }
     const jamActive = eastJamPhase === 'building' || eastJamPhase === 'peak';
     const jamSpillover = eastJamPhase === 'peak';
@@ -9728,6 +9867,20 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         if (Math.abs(rq.x - tgtX) < 0.18 && Math.abs(wrapAngle(rq.yaw)) < 0.16) {
           rq.state = 'cruising';
         }
+      }
+
+      // Hard anti-deadlock watchdog for non-parked rakshas (never stays stalled!)
+      if (rq.state !== 'stopped' && Math.abs(rq.speed) < 0.45) {
+        rqDeadlockTimer[i] += dt;
+        if (rqDeadlockTimer[i] > 14.0) {
+          rqPassTimer[i] = 0;
+          rqStuckTimer[i] = 0;
+          rqHesitateTimer[i] = 0;
+          tgtX = rightBlocked ? (leftBlocked ? baseLaneX : leftPassX) : rightPassX;
+          tgtSpeed = Math.max(tgtSpeed, 2.6);
+        }
+      } else {
+        rqDeadlockTimer[i] = Math.max(0, rqDeadlockTimer[i] - dt * 2.5);
       }
 
       // Clamp target X inside safe road margins so Pure Pursuit steers back inside instead of teleporting
@@ -10031,13 +10184,13 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         } else if (c.axis !== o.axis) {
           const along = c.axis === 'z' ? (o.z - c.z) * c.dir : (o.x - c.x) * c.dir;
           const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
-          if (along > 0.25 && along < 9.5 && lat < c.halfW + o.halfL + 0.42) {
+          if (along > 0.25 && along < 6.6 && lat < c.halfW + o.halfL + 0.36) {
             if (along < minGap) {
               minGap = along;
               aheadSpeed = 0;
               aheadIdx = -1;
               aheadIsCross = true;
-              aheadMovingFast = o.speed > 4.8 && along > 3.8;
+              aheadMovingFast = o.speed > 4.2 && along > 3.2;
             }
           }
         }
@@ -10139,10 +10292,10 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       if (c.pauseTimer > 0) {
         c.pauseTimer -= dt;
         tgtSpeed = 0;
-      } else {
+      } else if (!jamActive) {
         const curPos = c.axis === 'z' ? c.z : c.x;
         if (!c.pausedThisPass && Math.abs(curPos - c.pauseAtCoord) < 0.85) {
-          c.pauseTimer = 1.8 + qRand() * 2.6;
+          c.pauseTimer = 0.9 + qRand() * 1.2;
           c.pausedThisPass = true;
           tgtSpeed = 0;
         }
@@ -10324,17 +10477,44 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         tgtSpeed = Math.min(tgtSpeed, Math.max(0.65, aheadSpeed * (carBoldness[i] > 0.72 ? 1.02 : 0.94)));
       }
 
-      // Anti-deadlock tracker at junctions
+      // Anti-deadlock tracker at junctions + hard global anti-gridlock watchdog
       const nearJunction =
         (c.axis === 'z' && (Math.abs(c.z + 1.5) < 4.5 || Math.abs(c.z - 25.2) < 4.5)) ||
         (c.axis === 'x' && Math.abs(c.x - 32.0) < 5.0);
       if (Math.abs(c.speed) < 0.25 && !isPinchHolder && c.pauseTimer <= 0 && carReverseTimer[i] <= 0) {
         carWaitTimer[i] += dt;
-        if (nearJunction && carWaitTimer[i] > 2.8 + (i % 3) * 0.4 && minGap > c.halfL + 1.4) {
-          tgtSpeed = Math.max(tgtSpeed, 3.8);
+        if (nearJunction && carWaitTimer[i] > 2.4 + (i % 3) * 0.35 && minGap > c.halfL + 1.2) {
+          tgtSpeed = Math.max(tgtSpeed, 4.0);
         }
       } else {
-        carWaitTimer[i] = Math.max(0, carWaitTimer[i] - dt * 1.6);
+        carWaitTimer[i] = Math.max(0, carWaitTimer[i] - dt * 1.8);
+      }
+
+      // Hard watchdog guarantees NO vehicle EVER stays deadlocked anywhere near 1 minute!
+      if (Math.abs(c.speed) < 0.45) {
+        carDeadlockTimer[i] += dt;
+        if (carDeadlockTimer[i] > 10.0 && aheadIsCross) {
+          // Stop stalling for perpendicular hesitation after 10s — creep cleanly through
+          tgtSpeed = Math.max(tgtSpeed, 2.2);
+        }
+        if (carDeadlockTimer[i] > 18.0) {
+          // Force-release any lingering pinch/pause/deadlock so traffic ALWAYS keeps flowing
+          c.pauseTimer = 0;
+          carWakeDelay[i] = 0;
+          if (i === pinchVehicleIdx) pinchVehicleIdx = -1;
+          if (i === pinchNorthIdx) pinchNorthIdx = -1;
+          if (eastJamPhase !== 'free') {
+            eastJamPhase = 'clearing';
+            eastJamTimer = Math.min(eastJamTimer, 2.0);
+          }
+          if (c.turnState === 'turning') {
+            carOvertakeState[i] = 'lane';
+          }
+          tgtSpeed = Math.max(tgtSpeed, 2.8);
+          desiredLatOff = c.axis === 'z' ? Math.max(-1.6, Math.min(0.45, -0.55)) : desiredLatOff;
+        }
+      } else {
+        carDeadlockTimer[i] = Math.max(0, carDeadlockTimer[i] - dt * 2.5);
       }
 
       // Crisp human reaction delay when waking up from a dead stop

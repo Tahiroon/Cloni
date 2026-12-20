@@ -2026,8 +2026,8 @@ export default function App() {
         } else if (p.state === 'treated_leaving') {
           const up = { ...p };
           const depMode = up.departureMode || 'walk';
-          const exitX = depMode === 'walk' ? 27.65 : 27.98;
-          const exitY = depMode === 'walk' ? (up.walkExitDir === -1 ? 1.85 : 22.0) : 14.45;
+          const exitX = depMode === 'walk' ? 27.65 : depMode === 'raksha' ? 23.60 : 27.98;
+          const exitY = depMode === 'walk' ? (up.walkExitDir === -1 ? 1.85 : 22.0) : depMode === 'raksha' ? 14.20 : 14.45;
           up.path = buildPatientPath(up, exitX, exitY, up.leavingItemId);
           up.blockedTicks = 0;
           anyChanged = true;
@@ -2486,13 +2486,15 @@ export default function App() {
                       updated.path = buildPatientPath(updated, spot.x, spot.y);
                     } else if (updated.state === 'treated_leaving') {
                       const depMode = updated.departureMode || 'walk';
-                      const exitX = depMode === 'walk' ? 27.65 : 27.98;
+                      const exitX = depMode === 'walk' ? 27.65 : depMode === 'raksha' ? 23.60 : 27.98;
                       const exitY =
                         depMode === 'walk'
                           ? updated.walkExitDir === -1
                             ? 1.85
                             : 22.0
-                          : 14.45;
+                          : depMode === 'raksha'
+                            ? 14.20
+                            : 14.45;
                       updated.path =
                         updated.gridX < 21.5
                           ? buildPatientPath(updated, 22, 14.5, updated.leavingItemId)
@@ -2914,10 +2916,10 @@ export default function App() {
               const st = api?.getState(vehId);
               const nextT = (updated.transportTimer || 0) + dtMs;
               updated.transportTimer = nextT;
-              const doorGx = (st?.doorX ?? (updated.arrivalMode === 'car' ? 28.60 : 28.04)) - 0.5;
-              const doorGy = (st?.doorZ ?? 14.85) - 0.5;
-              const curbGx = (st?.curbX ?? (updated.arrivalMode === 'car' ? 28.18 : 27.86)) - 0.5;
-              const curbGy = (st?.curbZ ?? 14.95) - 0.5;
+              const doorGx = (st?.doorX ?? (updated.arrivalMode === 'car' ? 28.60 : 24.85)) - 0.5;
+              const doorGy = (st?.doorZ ?? (updated.arrivalMode === 'car' ? 14.85 : 14.92)) - 0.5;
+              const curbGx = (st?.curbX ?? (updated.arrivalMode === 'car' ? 28.18 : 24.10)) - 0.5;
+              const curbGy = (st?.curbZ ?? (updated.arrivalMode === 'car' ? 14.95 : 14.70)) - 0.5;
               const u = Math.min(1, nextT / 1350);
               const stepU = Math.min(1, u / 0.82);
               const eased = 1 - Math.pow(1 - stepU, 2.2);
@@ -2947,9 +2949,11 @@ export default function App() {
                   continue;
                 }
               } else {
-                const curbGx = 27.98;
-                const curbGy = 14.45;
-                if (updated.gridX < 27.1) {
+                const isRakPickup = depMode === 'raksha';
+                const curbGx = isRakPickup ? 23.60 : 27.98;
+                const curbGy = isRakPickup ? 14.20 : 14.45;
+                const waitReached = isRakPickup ? updated.gridX >= 23.25 : updated.gridX >= 27.1;
+                if (!waitReached) {
                   const exitPath = buildPatientPath(updated, curbGx, curbGy, updated.leavingItemId);
                   updated.path = exitPath.length > 0 ? exitPath : [{ x: curbGx, y: curbGy }];
                   changed = true;
@@ -3002,10 +3006,10 @@ export default function App() {
               const st = api?.getState(pickupId);
               const nextT = (updated.transportTimer || 0) + dtMs;
               updated.transportTimer = nextT;
-              const curbGx = (st?.curbX ?? (updated.departureMode === 'car' ? 28.18 : 27.86)) - 0.5;
-              const curbGy = (st?.curbZ ?? 14.95) - 0.5;
-              const doorGx = (st?.doorX ?? (updated.departureMode === 'car' ? 28.60 : 28.04)) - 0.5;
-              const doorGy = (st?.doorZ ?? 14.85) - 0.5;
+              const curbGx = (st?.curbX ?? (updated.departureMode === 'car' ? 28.18 : 24.10)) - 0.5;
+              const curbGy = (st?.curbZ ?? (updated.departureMode === 'car' ? 14.95 : 14.70)) - 0.5;
+              const doorGx = (st?.doorX ?? (updated.departureMode === 'car' ? 28.60 : 24.85)) - 0.5;
+              const doorGy = (st?.doorZ ?? (updated.departureMode === 'car' ? 14.85 : 14.92)) - 0.5;
               const u = Math.min(1, nextT / 1150);
               const eased = u * u * (3 - 2 * u);
               updated.gridX = curbGx + (doorGx - curbGx) * eased;
@@ -3569,9 +3573,15 @@ export default function App() {
         prev.map((pt) => {
           if (pt.id !== result.patientId) return pt;
           const depMode = pt.departureMode || 'walk';
-          const exitX = depMode === 'walk' ? 27.65 : 27.98;
+          const exitX = depMode === 'walk' ? 27.65 : depMode === 'raksha' ? 23.60 : 27.98;
           const exitY =
-            depMode === 'walk' ? (pt.walkExitDir === -1 ? 1.85 : 22.0) : 14.45;
+            depMode === 'walk'
+              ? pt.walkExitDir === -1
+                ? 1.85
+                : 22.0
+              : depMode === 'raksha'
+                ? 14.20
+                : 14.45;
           return {
             ...pt,
             state: 'treated_leaving',
@@ -4525,6 +4535,10 @@ export default function App() {
     () => clinic.missions.filter((m) => m.progress >= m.target && !m.claimed).length,
     [clinic.missions]
   );
+  const normalizedPlayerProfile = useMemo(
+    () => normalizePlayerProfile(clinic.playerProfile),
+    [clinic.playerProfile]
+  );
   const isoShortcutsBlocked = Boolean(
     !bootDismissed ||
       storeOpen ||
@@ -5471,7 +5485,7 @@ export default function App() {
       {/* Student Profile & Character Customizer (opened from Top-Right HUD Card) */}
       <PlayerCharacterModal
         open={characterModalOpen}
-        profile={normalizePlayerProfile(clinic.playerProfile)}
+        profile={normalizedPlayerProfile}
         language={clinic.language}
         lightingMode={lightingMode}
         clinicName={clinic.clinicName}

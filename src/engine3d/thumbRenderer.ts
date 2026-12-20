@@ -496,13 +496,13 @@ function getPlayerOutfitThumbKey(
   const isDefault =
     skin === PLAYER_DEFAULT_SKIN && !scrub && eye === 'none' && steth === 1;
   if (isDefault) {
-    return `pchar_${gender}_${outfit.id}_${effectiveTarha ? 1 : 0}`;
+    return `pchar2_${gender}_${outfit.id}_${effectiveTarha ? 1 : 0}`;
   }
-  return `pchar_${gender}_${outfit.id}_${effectiveTarha ? 1 : 0}_${skin.slice(1)}_${scrub ? scrub.slice(1) : 'def'}_${eye}_${eyeCol.slice(1)}_${steth}`;
+  return `pchar2_${gender}_${outfit.id}_${effectiveTarha ? 1 : 0}_${skin.slice(1)}_${scrub ? scrub.slice(1) : 'def'}_${eye}_${eyeCol.slice(1)}_${steth}`;
 }
 
 function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
-  if (!glbRegistry.ready) return;
+  if (!glbRegistry.coreReady) return;
 
   const deduped = new Map<string, PlayerThumbSpec>();
   for (const s of specs) {
@@ -522,19 +522,19 @@ function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
   if (!sess) return;
 
   const { renderer, scene, camera, textures, hemi, keyLight, fillLight, rimLight } = sess;
-  renderer.toneMappingExposure = 1.15;
-  scene.environmentIntensity = 0.76;
+  renderer.toneMappingExposure = 1.22;
+  scene.environmentIntensity = 0.85;
 
-  hemi.color.setHex(0xf8fafc);
-  hemi.intensity = 1.32;
-  keyLight.color.setHex(0xfff5e6);
-  keyLight.intensity = 1.85;
-  keyLight.position.set(2.6, 5.4, 4.8);
+  hemi.color.setHex(0xffffff);
+  hemi.intensity = 1.48;
+  keyLight.color.setHex(0xfff9f0);
+  keyLight.intensity = 1.95;
+  keyLight.position.set(2.2, 4.6, 5.2);
   fillLight.visible = true;
-  fillLight.intensity = 0.84;
-  fillLight.position.set(-2.4, 2.4, 3.8);
-  rimLight.intensity = 0.78;
-  rimLight.position.set(-3.2, 3.6, -3.4);
+  fillLight.intensity = 1.05;
+  fillLight.position.set(-2.6, 2.5, 4.2);
+  rimLight.intensity = 0.88;
+  rimLight.position.set(-2.8, 3.4, -3.2);
 
   camera.fov = 25;
   camera.near = 0.1;
@@ -591,10 +591,12 @@ function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
       walkBlend: 0,
       sitBlend: 0,
       doorPush: 0,
-      facingRad: 0.22,
+      facingRad: isFemale ? 0.16 : 0.22,
       timeSec: 0,
       isSelected: false,
-      actorSeed: 7,
+      actorSeed: isFemale ? 11 : 7,
+      handshakeSmile: isFemale ? 0.52 : 0.28,
+      hasRelief: true,
     });
 
     scene.add(rig.root);
@@ -696,7 +698,7 @@ export function usePlayerOutfitThumb(
     void hydrateThumbCacheFromIdb().then(() => {
       if (!mounted) return;
       update();
-      unsubGlb = glbRegistry.onReady(() => {
+      unsubGlb = glbRegistry.onCoreReady(() => {
         if (!thumbCache.has(key)) {
           schedulePlayerThumbRender({
             gender,
