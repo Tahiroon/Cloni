@@ -37,7 +37,7 @@ interface PersistedThumbRecord {
 const THUMB_DB_NAME = 'therason_thumb_cache_v1';
 const THUMB_DB_VERSION = 1;
 const THUMB_STORE = 'thumbs';
-const THUMB_SCHEMA_VERSION = 3;
+const THUMB_SCHEMA_VERSION = 5;
 
 const thumbCache = new Map<string, string>();
 const glbRenderedKeys = new Set<string>();
@@ -602,31 +602,27 @@ function renderPlayerOutfitBatch(specs: PlayerThumbSpec[]): void {
     scene.add(rig.root);
     rig.root.updateMatrixWorld(true);
 
-    // Dynamically frame the actual full character bounds (head-to-toe with clean margin) so nothing is cropped!
-    const box = new THREE.Box3().setFromObject(rig.root);
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-    if (box.isEmpty()) {
-      size.set(0.6, 1.72, 0.4);
-      center.set(0, 0.86, 0);
-    } else {
-      box.getSize(size);
-      box.getCenter(center);
-    }
+    // Dynamically frame using live Head & Foot bones (avoids SkinnedMesh bind-pose Box3 inflation!)
+    const headBone = rig.bones?.Head?.bone;
+    const footLBone = rig.bones?.FootL?.bone;
+    const headY = headBone ? headBone.getWorldPosition(new THREE.Vector3()).y + 0.16 : 1.54;
+    const footY = footLBone ? Math.max(0, footLBone.getWorldPosition(new THREE.Vector3()).y - 0.08) : 0;
+    const totalH = THREE.MathUtils.clamp(headY - footY, 1.32, 1.78);
+    const centerY = footY + totalH * 0.5;
     const fovRad = THREE.MathUtils.degToRad(26);
-    const fitH = Math.max(1.5, size.y * 1.18);
-    const fitW = Math.max(0.7, size.x * 1.25);
+    const fitH = totalH * 1.2;
+    const fitW = 0.78 * 1.24;
     const distY = fitH / (2 * Math.tan(fovRad / 2));
     const aspect = width / height;
     const distX = fitW / (2 * Math.tan(fovRad / 2) * aspect);
-    const dist = Math.max(distY, distX, 2.8);
+    const dist = Math.max(distY, distX, 2.85);
 
     camera.fov = 26;
     camera.near = 0.1;
     camera.far = 25;
     camera.aspect = aspect;
-    camera.position.set(center.x + 0.34, center.y + 0.08, center.z + dist);
-    camera.lookAt(center.x, center.y + 0.02, center.z);
+    camera.position.set(0.32, centerY + 0.06, dist);
+    camera.lookAt(0, centerY, 0);
     camera.updateProjectionMatrix();
 
     renderer.clear();

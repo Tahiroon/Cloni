@@ -1095,8 +1095,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
     const isLowMemMobile = isMobileGpu && (hwCores <= 4 || devMem <= 4);
     setHumanoidMobileMode(isMobileGpu, isLowMemMobile);
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && !isLowMemMobile,
       powerPreference: 'high-performance',
+      stencil: false,
     });
     const gl = renderer.getContext();
 
@@ -1200,8 +1201,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const effectiveAniso = isLowMemMobile
-      ? Math.min(8, maxAniso)
-      : Math.min(16, maxAniso);
+      ? Math.min(2, maxAniso)
+      : isMobileGpu
+        ? Math.min(4, maxAniso)
+        : Math.min(8, maxAniso);
     const textures: TextureBundle = createTextureBundle(effectiveAniso, {
       mobileOptimized: isLowMemMobile,
     });
@@ -2814,7 +2817,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
     // Pre-allocated PointLight Pool (wall-wash & lamp halos illuminate secondary fixtures at 0 shader cost)
     const SMART_LIGHT_POOL_SIZE = isSoftwareGl ? 2 : isMobileGpu ? 2 : 4;
-    const baseShadowIntervalMs = isLowMemMobile ? 120 : isMobileGpu ? 85 : 50;
+    const baseShadowIntervalMs = isLowMemMobile ? 220 : isMobileGpu ? 160 : 60;
     let shadowIntervalMs = baseShadowIntervalMs;
     const smartLightPool: THREE.PointLight[] = [];
     for (let i = 0; i < SMART_LIGHT_POOL_SIZE; i++) {
@@ -3177,6 +3180,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             }
           }
           wasNightActive = anyLightLit;
+          if (!latestRef.current.firstPersonPatientId) {
+            lightsLayer.visible = anyLightLit;
+          }
         }
         atmoDirty = false;
         return;
@@ -3200,6 +3206,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         nightCountsSig !== cachedNightCounts;
 
       wasNightActive = true;
+      lightsLayer.visible = true;
       atmoDirty = false;
 
       if (needsNightRescan) {
@@ -6320,7 +6327,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             : tiltPitch;
 
         const targetWalkBlendPt = isMoving
-          ? THREE.MathUtils.clamp(realSpeed / 1.12, 0.22, 1.05)
+          ? THREE.MathUtils.clamp(realSpeed / 1.15, 0.16, 1.08)
           : 0;
         entry.walkBlend = THREE.MathUtils.damp(
           entry.walkBlend,
@@ -7860,7 +7867,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             : realSpeed > 0.12 || (logicalMoving && stepDist > 0.0018);
 
         const targetWalkBlendSt = isMoving
-          ? THREE.MathUtils.clamp(realSpeed / 1.12, 0.22, 1.05)
+          ? THREE.MathUtils.clamp(realSpeed / 1.15, 0.16, 1.08)
           : 0;
         entry.walkBlend = THREE.MathUtils.damp(
           entry.walkBlend,
@@ -8133,7 +8140,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         : '';
       const animBucket =
         fbs.length > 0 || selTreatWaitId || pendStationId || hasTreatWaitPts
-          ? Math.floor(Date.now() / 42)
+          ? Math.floor(Date.now() / 80)
           : 0;
       const ovSig = `${w}x${h}|${fppActiveNow ? 1 : 0}|${csNow.curX.toFixed(3)},${csNow.curZ.toFixed(3)},${csNow.curZoom.toFixed(3)},${csNow.curYaw.toFixed(3)}|${isEdit ? (hoveredEditItemIdRef.current || '_') : ''}|${curItems.length}|${selTreeId || ''}|${selTreatWaitId || ''}|${pendStationId || ''}|${treatWaitSig}|${lang}|${lockedSig}|${draftSig}|${sceneAssetsInitialized ? 1 : 0}|${animBucket}`;
       if (ovSig === lastOverlaySig) {
@@ -8345,9 +8352,11 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         const by = sp.y - bh / 2;
 
         ctx.save();
-        ctx.shadowColor = 'rgba(4, 18, 42, 0.4)';
-        ctx.shadowBlur = 6;
-        ctx.shadowOffsetY = 2;
+        // Zero-cost crisp offset drop shadow (replaces expensive per-frame CPU shadowBlur on mobile)
+        ctx.fillStyle = 'rgba(4, 18, 42, 0.36)';
+        ctx.beginPath();
+        ctx.roundRect(bx + 1, by + 2.5, bw, bh, 8);
+        ctx.fill();
 
         const bgGrad = ctx.createLinearGradient(bx, by, bx, by + bh);
         bgGrad.addColorStop(0, 'rgba(13, 39, 77, 0.94)');
@@ -8358,7 +8367,6 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         ctx.beginPath();
         ctx.roundRect(bx, by, bw, bh, 8);
         ctx.fill();
-        ctx.shadowColor = 'transparent';
         ctx.stroke();
 
         // Compact gold coin emblem (left side)
@@ -8737,23 +8745,9 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       const dt = Math.min(0.08, Math.max(0.001, rawDt));
       lastMs = nowMs;
 
-      // Gentle smart adaptive DPR governor: preserves sharp edges & signage while smoothing heavy sustained lag (< 24 FPS)
+      // Keep full native visual sharpness at all times (performance wins come strictly from lossless CPU/GPU optimizations)
       if (!isSoftwareGl && rawDt > 0.004 && rawDt < 0.15) {
         perfAvgDt = perfAvgDt * 0.92 + rawDt * 0.08;
-        if (nowMs - perfWindowStartMs >= 2000) {
-          perfWindowStartMs = nowMs;
-          if (perfAvgDt > 0.042 && adaptiveDprScale > 0.88) {
-            adaptiveDprScale = 0.88;
-            shadowIntervalMs = Math.round(baseShadowIntervalMs * 1.35);
-            renderer.setPixelRatio(getTargetDpr(containerW, containerH));
-            renderer.setSize(containerW, containerH, false);
-          } else if (perfAvgDt < 0.022 && adaptiveDprScale < 1.0) {
-            adaptiveDprScale = 1.0;
-            shadowIntervalMs = baseShadowIntervalMs;
-            renderer.setPixelRatio(getTargetDpr(containerW, containerH));
-            renderer.setSize(containerW, containerH, false);
-          }
-        }
       }
 
       const cs = camStateRef.current;
@@ -10933,7 +10927,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             entry.mesh.visible = true;
           }
           draftLayer.visible = true;
-          lightsLayer.visible = true;
+          lightsLayer.visible = wasNightActive;
           fppBackdrop.group.visible = false;
           fppBackdrop.setLightFactor(0, false);
           fppHands.updateMotion(0, 0, tSec, false, camera.aspect);
@@ -11008,7 +11002,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         worldLayer.visible = true;
         itemsLayer.visible = true;
         draftLayer.visible = true;
-        lightsLayer.visible = true;
+        lightsLayer.visible = wasNightActive;
         fppBackdrop.group.visible = false;
 
         const effectiveLodZoom = cs.curZoom;

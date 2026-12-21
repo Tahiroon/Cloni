@@ -17,6 +17,7 @@ import {
   PatientTransportRequest,
   PatientTransportStatus,
 } from './sudaneseExterior3d';
+import { batchStaticMeshes } from './staticBatch';
 import { applyCrispSignageShader, TextureBundle } from './textures3d';
 
 export { WORLD_TREES };
@@ -532,12 +533,52 @@ export function buildClinicWorld3D(
       map: textures.plasterAlbedo,
       bumpMap: textures.stuccoBump,
       roughnessMap: textures.plasterRough,
-      bumpScale: 0.036,
-      roughness: 0.96,
+      bumpScale: 0.056,
+      roughness: 0.98,
       metalness: 0.0,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.2,
     })
   );
+  // Zero-cost world-space natural plaster variation & subtle vertical contact shading (breaks flat cartoon look!)
+  stuccoWhiteMat.customProgramCacheKey = () => 'clinic_plaster_patina_v1';
+  stuccoWhiteMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPlasterWorldPos;')
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvPlasterWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vPlasterWorldPos;
+        float plHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float plNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(plHash(i), plHash(i + vec2(1.0, 0.0)), f.x),
+                     mix(plHash(i + vec2(0.0, 1.0)), plHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec2 wpWall = vec2(vPlasterWorldPos.x + vPlasterWorldPos.z, vPlasterWorldPos.y);
+        float pMacro = plNoise(wpWall * 0.36);
+        float pMid = plNoise(wpWall * 1.15 + vec2(4.2, 8.7));
+        float pStreak = plNoise(vec2((vPlasterWorldPos.x + vPlasterWorldPos.z) * 1.85, vPlasterWorldPos.y * 0.32));
+        float shadeVar = 0.945 + 0.09 * (pMacro * 0.55 + pMid * 0.30 + pStreak * 0.15);
+        // Very soft warm/cool shift across rooms so no two walls feel copy-pasted
+        float warmShift = (pMacro - 0.5) * 0.032;
+        diffuseColor.rgb *= vec3(shadeVar + warmShift, shadeVar, shadeVar - warmShift * 0.8);
+        // Subtle dado-rail lower shading & upper cornice grounding
+        float h = vPlasterWorldPos.y;
+        float botAo = smoothstep(0.92, 1.38, h);
+        float topAo = smoothstep(3.05, 2.52, h);
+        diffuseColor.rgb *= mix(0.90, 1.0, botAo) * mix(0.94, 1.0, topAo);`
+      );
+  };
   const darkMullionMat = trackMat(
     makeMat({
       color: 0x26303e,
@@ -562,12 +603,41 @@ export function buildClinicWorld3D(
     makeMat({
       map: textures.wainscotAlbedo,
       bumpMap: textures.wainscotBump,
-      bumpScale: 0.024,
-      roughness: 0.74,
-      metalness: 0.03,
-      envMapIntensity: 0.34,
+      bumpScale: 0.028,
+      roughness: 0.82,
+      metalness: 0.02,
+      envMapIntensity: 0.24,
     })
   );
+  wainscotBlueMat.customProgramCacheKey = () => 'clinic_wainscot_patina_v1';
+  wainscotBlueMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWainWorldPos;')
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvWainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vWainWorldPos;
+        float wnHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float wnNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(wnHash(i), wnHash(i + vec2(1.0, 0.0)), f.x),
+                     mix(wnHash(i + vec2(0.0, 1.0)), wnHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float wN = wnNoise(vec2(vWainWorldPos.x + vWainWorldPos.z, vWainWorldPos.y) * 0.65);
+        float baseAo = smoothstep(0.08, 0.36, vWainWorldPos.y);
+        diffuseColor.rgb *= (0.94 + 0.10 * wN) * mix(0.86, 1.0, baseAo);`
+      );
+  };
   const epdmGasketMat = trackMat(
     makeMat({ color: 0x18202c, roughness: 0.88, metalness: 0.05 })
   );
@@ -735,10 +805,18 @@ export function buildClinicWorld3D(
     minX: number,
     maxX: number,
     minZ: number,
-    maxZ: number
+    maxZ: number,
+    inlayHex: number,
+    inlayStrength: number,
+    showMedallion: boolean
   ) => {
+    mat.customProgramCacheKey = () => 'medical_floor_inlay_v1';
     mat.onBeforeCompile = (shader) => {
+      const inlayCol = new THREE.Color(inlayHex);
       shader.uniforms.uRoomBounds = { value: new THREE.Vector4(minX, maxX, minZ, maxZ) };
+      shader.uniforms.uInlayTint = { value: inlayCol };
+      shader.uniforms.uInlayStrength = { value: inlayStrength };
+      shader.uniforms.uShowMedallion = { value: showMedallion ? 1.0 : 0.0 };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vFloorWorldXZ;')
         .replace(
@@ -751,6 +829,9 @@ export function buildClinicWorld3D(
           `#include <common>
           varying vec2 vFloorWorldXZ;
           uniform vec4 uRoomBounds;
+          uniform vec3 uInlayTint;
+          uniform float uInlayStrength;
+          uniform float uShowMedallion;
           float mfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float mfNoise(vec2 p) {
             vec2 i = floor(p); vec2 f = fract(p);
@@ -764,13 +845,45 @@ export function buildClinicWorld3D(
           `#include <color_fragment>
           float mBroad = mfNoise(vFloorWorldXZ * 0.24);
           float mSubtle = mfNoise(vFloorWorldXZ * 0.72 + vec2(7.1, 3.4));
-          diffuseColor.rgb *= (0.975 + 0.042 * (mBroad * 0.65 + mSubtle * 0.35));
+          diffuseColor.rgb *= (0.975 + 0.04 * (mBroad * 0.65 + mSubtle * 0.35));
           float dWall = min(
             min(vFloorWorldXZ.x - uRoomBounds.x, uRoomBounds.y - vFloorWorldXZ.x),
             min(vFloorWorldXZ.y - uRoomBounds.z, uRoomBounds.w - vFloorWorldXZ.y)
           );
           float wallAo = smoothstep(0.0, 0.36, dWall);
-          diffuseColor.rgb *= mix(0.89, 1.0, wallAo);`
+          diffuseColor.rgb *= mix(0.89, 1.0, wallAo);
+
+          // Zero-cost architectural tile inlays (border band + subtle geometric center medallion)
+          if (uShowMedallion > 0.5) {
+            vec2 rSize = uRoomBounds.yw - uRoomBounds.xz;
+            vec2 rCenter = 0.5 * (uRoomBounds.xz + uRoomBounds.yw);
+            float minSpan = min(rSize.x, rSize.y);
+            // Crisp slim border strip inset cleanly from walls (follows tile aesthetic)
+            float bOuter = 1.0 - smoothstep(0.015, 0.045, abs(dWall - 0.66));
+            float bInner = 1.0 - smoothstep(0.012, 0.036, abs(dWall - 0.84));
+            float borderMask = max(bOuter * 0.78, bInner * 0.42);
+            // Centered simple geometric tile medallion (rotated diamond + inner square)
+            float medMask = 0.0;
+            if (minSpan >= 3.6) {
+              vec2 d = abs(vFloorWorldXZ - rCenter);
+              float manhattan = d.x + d.y;
+              float cheb = max(d.x, d.y);
+              float medR = clamp(minSpan * 0.19, 0.62, 1.15);
+              // Outer subtle diamond ring
+              float diamRing = 1.0 - smoothstep(0.02, 0.055, abs(manhattan - medR));
+              // Inner delicate tile square frame
+              float sqRing = 1.0 - smoothstep(0.016, 0.046, abs(cheb - medR * 0.54));
+              // Small crisp center diamond accent
+              float coreDiam = 1.0 - smoothstep(medR * 0.22, medR * 0.25, manhattan);
+              // Subtle 4-way crosshair tile accent connecting frame to diamond
+              float cross = (1.0 - smoothstep(0.025, 0.05, min(d.x, d.y))) *
+                            smoothstep(medR * 0.28, medR * 0.34, cheb) *
+                            (1.0 - smoothstep(medR * 0.50, medR * 0.56, cheb));
+              medMask = max(max(diamRing * 0.85, sqRing * 0.58), max(coreDiam * 0.62, cross * 0.4));
+            }
+            float inlayAmt = clamp(max(borderMask, medMask) * uInlayStrength, 0.0, 0.52);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uInlayTint, inlayAmt);
+          }`
         );
     };
   };
@@ -805,12 +918,12 @@ export function buildClinicWorld3D(
           roughnessMap: roughTex,
           normalMap: normalTex,
           normalScale: new THREE.Vector2(0.75, 0.75),
-          roughness: 0.88,
-          metalness: 0.02,
-          envMapIntensity: 0.38,
+          roughness: 0.96,
+          metalness: 0.01,
+          envMapIntensity: 0.18,
         })
       );
-      applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1);
+      applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1, 0x8ea0b2, 0.0, false);
     } else if (room.floorTheme === 'gym_royal') {
       const gymTex = cloneTileTex(textures.gymRoyal, repX, repY);
       mat = trackMat(
@@ -819,12 +932,12 @@ export function buildClinicWorld3D(
           roughnessMap: roughTex,
           normalMap: normalTex,
           normalScale: new THREE.Vector2(1.05, 1.05),
-          roughness: 0.9,
-          metalness: 0.01,
-          envMapIntensity: 0.24,
+          roughness: 0.97,
+          metalness: 0.0,
+          envMapIntensity: 0.11,
         })
       );
-      applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1);
+      applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1, 0x6f879d, 0.42, true);
     } else if (room.floorTheme === 'tile_mint') {
       const mintTex = cloneTileTex(textures.tileMint, repX, repY);
       mat = trackMat(
@@ -833,12 +946,12 @@ export function buildClinicWorld3D(
           roughnessMap: roughTex,
           normalMap: normalTex,
           normalScale: new THREE.Vector2(1.05, 1.05),
-          roughness: 0.9,
-          metalness: 0.01,
-          envMapIntensity: 0.24,
+          roughness: 0.97,
+          metalness: 0.0,
+          envMapIntensity: 0.11,
         })
       );
-      applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1);
+      applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1, 0x6d8e83, 0.42, true);
     } else {
       const blueTex = cloneTileTex(textures.tileBlue, repX, repY);
       mat = trackMat(
@@ -846,13 +959,13 @@ export function buildClinicWorld3D(
           map: blueTex,
           roughnessMap: roughTex,
           normalMap: normalTex,
-          normalScale: new THREE.Vector2(1.12, 1.12),
-          roughness: 0.92,
-          metalness: 0.01,
-          envMapIntensity: 0.22,
+          normalScale: new THREE.Vector2(1.08, 1.08),
+          roughness: 0.98,
+          metalness: 0.0,
+          envMapIntensity: 0.1,
         })
       );
-      applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1);
+      applyMedicalFloorShader(mat, room.minX, room.maxX + 1, room.minY, room.maxY + 1, 0x7b8ea0, 0.36, true);
     }
 
     const floorMesh = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(w, 0.05, d)), mat);
@@ -1998,6 +2111,23 @@ export function buildClinicWorld3D(
     distantDetailsGroup.visible = true;
   };
 
+  const staticExcluded: THREE.Object3D[] = [
+    skyDome,
+    worldTreeHitMeshes,
+    microDetailsGroup,
+    distantDetailsGroup,
+    ...lockedRoomCovers,
+    ...sudaneseExterior.dynamicRoots,
+  ];
+  for (let i = 0; i < doors.length; i++) {
+    staticExcluded.push(doors[i].leftLeaf);
+    const rl = doors[i].rightLeaf;
+    if (rl) staticExcluded.push(rl);
+  }
+  const rootBatch = batchStaticMeshes(root, staticExcluded, { pruneTinyShadowCasters: true });
+  const distantBatch = batchStaticMeshes(distantDetailsGroup, [], { pruneTinyShadowCasters: true });
+  const microBatch = batchStaticMeshes(microDetailsGroup, [], { pruneTinyShadowCasters: true });
+
   return {
     group: root,
     doors,
@@ -2019,6 +2149,9 @@ export function buildClinicWorld3D(
     notifyPassengerTransferred: sudaneseExterior.notifyPassengerTransferred,
     setZoomLod,
     dispose: () => {
+      rootBatch.dispose();
+      distantBatch.dispose();
+      microBatch.dispose();
       sudaneseExterior.dispose();
       disposables.forEach((d) => d.dispose());
     },

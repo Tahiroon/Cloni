@@ -49,6 +49,7 @@ export interface SudaneseExteriorHandle {
   notifyPassengerTransferred: (id: string) => void;
   gateLeftPivot: THREE.Group;
   gateRightPivot: THREE.Group;
+  dynamicRoots: THREE.Object3D[];
   dispose: () => void;
 }
 
@@ -7247,9 +7248,9 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   const rakshaEastSeeds = [
     { z: 20.55, livery: 0, stopX: 28.78, yaw: 0.2, speed: 9.2, parked: true, slot: 0, paxCount: 0 },   // Hero Yellow waiting (driver only)
     { z: 11.0, livery: 1, stopX: 28.82, yaw: 0.16, speed: 8.6, parked: true, slot: 1, paxCount: 0 },   // Classic Black waiting (driver only)
-    { z: 1.5, livery: 2, stopX: 28.8, yaw: 0.18, speed: 10.6, parked: false, slot: -1, paxCount: 2 },   // Emerald Green cruising with 2 passengers
-    { z: -9.5, livery: 3, stopX: 28.82, yaw: 0.17, speed: 9.8, parked: false, slot: -1, paxCount: 0 }, // Dusty Yellow cruising empty
-    { z: -21.0, livery: 4, stopX: 28.8, yaw: 0.19, speed: 11.4, parked: false, slot: -1, paxCount: 3 }, // Maroon cruising fast with 3 passengers
+    { z: 1.5, livery: 2, stopX: 28.8, yaw: 0.18, speed: 7.4, parked: false, slot: -1, paxCount: 2 },   // Emerald Green cruising calmly with 2 passengers
+    { z: -11.5, livery: 3, stopX: 28.82, yaw: 0.17, speed: 6.7, parked: false, slot: -1, paxCount: 0 }, // Dusty Yellow cruising empty
+    { z: -26.0, livery: 4, stopX: 28.8, yaw: 0.19, speed: 7.8, parked: false, slot: -1, paxCount: 3 }, // Maroon cruising with 3 passengers
   ];
   const rakshaQueue = rakshaEastSeeds.map((seed, idx) => {
     const startX = seed.parked ? seed.stopX : 30.35 + (idx % 2 === 0 ? 0.14 : -0.1);
@@ -8640,8 +8641,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pitch: 0,
       roll: 0,
       yaw: Math.PI,
-      minBound: -24.0,
-      maxBound: 44.0,
+      minBound: -36.0,
+      maxBound: 64.0,
       pauseTimer: 0,
       pausedThisPass: true,
       pauseAtCoord: 10.0,
@@ -8668,8 +8669,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pitch: 0,
       roll: 0,
       yaw: Math.PI,
-      minBound: -24.0,
-      maxBound: 44.0,
+      minBound: -40.0,
+      maxBound: 68.0,
       pauseTimer: 0,
       pausedThisPass: true,
       pauseAtCoord: 16.0,
@@ -8696,8 +8697,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pitch: 0,
       roll: 0,
       yaw: Math.PI,
-      minBound: -24.0,
-      maxBound: 44.0,
+      minBound: -44.0,
+      maxBound: 72.0,
       pauseTimer: 0,
       pausedThisPass: true,
       pauseAtCoord: 20.0,
@@ -8811,8 +8812,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pitch: 0,
       roll: 0,
       yaw: Math.PI,
-      minBound: -24.0,
-      maxBound: 56.0,
+      minBound: -42.0,
+      maxBound: 76.0,
       pauseTimer: 0,
       pausedThisPass: false,
       pauseAtCoord: 13.8,
@@ -8839,8 +8840,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pitch: 0,
       roll: 0,
       yaw: Math.PI,
-      minBound: -24.0,
-      maxBound: 58.0,
+      minBound: -48.0,
+      maxBound: 82.0,
       pauseTimer: 0,
       pausedThisPass: false,
       pauseAtCoord: 12.2,
@@ -8867,8 +8868,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pitch: 0,
       roll: 0,
       yaw: Math.PI,
-      minBound: -24.0,
-      maxBound: 58.0,
+      minBound: -52.0,
+      maxBound: 84.0,
       pauseTimer: 0,
       pausedThisPass: true,
       pauseAtCoord: 14.0,
@@ -8895,8 +8896,8 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       pitch: 0,
       roll: 0,
       yaw: Math.PI,
-      minBound: -24.0,
-      maxBound: 60.0,
+      minBound: -56.0,
+      maxBound: 88.0,
       pauseTimer: 0,
       pausedThisPass: true,
       pauseAtCoord: 18.0,
@@ -9013,146 +9014,12 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     stoppedThisPass: false,
   };
 
-  // Ultra-lightweight pre-allocated dynamic dust puff pool (zero per-frame allocations, negligible CPU/GPU cost!)
-  interface DustPuff {
-    sprite: THREE.Sprite;
-    mat: THREE.SpriteMaterial;
-    active: boolean;
-    age: number;
-    life: number;
-    vx: number;
-    vy: number;
-    vz: number;
-    baseScale: number;
-    maxOpacity: number;
-  }
-  const DUST_POOL_SIZE = 44;
-  const dustPool: DustPuff[] = [];
-  for (let di = 0; di < DUST_POOL_SIZE; di++) {
-    const dm = trackMat(
-      new THREE.SpriteMaterial({
-        map: dustPuffTex,
-        color: di % 2 === 0 ? 0xd2b58b : 0xc2a37a,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      })
-    );
-    const sp = new THREE.Sprite(dm);
-    sp.visible = false;
-    sp.renderOrder = 4;
-    root.add(sp);
-    dustPool.push({
-      sprite: sp,
-      mat: dm,
-      active: false,
-      age: 0,
-      life: 1.5,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      baseScale: 0.7,
-      maxOpacity: 0.28,
-    });
-  }
-  let dustCursor = 0;
-  let dustSpawnCd = 0;
-  const spawnDustPuff = (
-    px: number,
-    pz: number,
-    vx: number,
-    vz: number,
-    scale = 0.72,
-    maxOp = 0.28,
-    life = 1.6
-  ) => {
-    const p = dustPool[dustCursor];
-    dustCursor = (dustCursor + 1) % DUST_POOL_SIZE;
-    p.active = true;
-    p.age = 0;
-    p.life = life;
-    p.vx = vx;
-    p.vy = 0.14 + (dustCursor % 3) * 0.05;
-    p.vz = vz;
-    p.baseScale = scale;
-    p.maxOpacity = maxOp;
-    p.sprite.position.set(px, 0.12, pz);
-    p.sprite.scale.set(scale, scale * 0.78, 1);
-    p.mat.opacity = 0;
-    p.sprite.visible = true;
-  };
-  // Four gentle wind-blown dust wisps skimming continuously across the sandy SE junction
-  const wispMats = [
-    trackMat(new THREE.SpriteMaterial({ map: dustPuffTex, color: 0xc8ac84, transparent: true, opacity: 0.16, depthWrite: false })),
-    trackMat(new THREE.SpriteMaterial({ map: dustPuffTex, color: 0xb99d76, transparent: true, opacity: 0.14, depthWrite: false })),
-    trackMat(new THREE.SpriteMaterial({ map: dustPuffTex, color: 0xd0b48a, transparent: true, opacity: 0.12, depthWrite: false })),
-    trackMat(new THREE.SpriteMaterial({ map: dustPuffTex, color: 0xb69568, transparent: true, opacity: 0.12, depthWrite: false })),
-  ];
-  const windWisps = wispMats.map((m) => {
-    const sp = new THREE.Sprite(m);
-    sp.renderOrder = 4;
-    root.add(sp);
-    return sp;
-  });
-
-  // Flexible Brisk Khartoum Traffic Director (Physical Junction-Caused Bottlenecks + Smart Overtaking)
-  // Flow stays fast & agile; occasional logical bottlenecks happen when a real vehicle pauses or boxes a junction!
-  type JamScenario = 'se_turn_gridlock' | 'hiace_boarding_choke' | 'ne_junction_box' | 'two_way_bottleneck';
-  const SCENARIOS: JamScenario[] = [
-    'se_turn_gridlock',
-    'hiace_boarding_choke',
-    'ne_junction_box',
-    'two_way_bottleneck',
-  ];
-  let eastJamPhase: 'free' | 'building' | 'peak' | 'clearing' = 'free';
-  let eastJamScenarioIdx = 0;
-  let eastJamScenario: JamScenario = SCENARIOS[0];
-  let eastJamTimer = 28.0;
-  let eastJamZ = 14.0;
-  let pinchVehicleIdx = -1;
-  let pinchNorthIdx = -1;
-
-  // Per-vehicle dynamic flexibility & human personality states
-  const carPassLat: number[] = carAgents.map(() => 0);          // lateral weave/overtake offset (X for z-axis cars, Z for x-axis cars)
-  const carPassDir: number[] = carAgents.map((_, i) => (i % 2 === 0 ? 1 : -1));
-  const carStuckTimer: number[] = carAgents.map(() => 0);       // how long stuck behind a slow/delayed vehicle
-  const carWakeDelay: number[] = carAgents.map(() => 0);        // crisp human start reaction delay
-  const carWaitTimer: number[] = carAgents.map(() => 0);        // anti-deadlock timer at junctions
-  const carDeadlockTimer: number[] = carAgents.map(() => 0);    // hard anti-gridlock watchdog (always frees well under 1 min!)
-  const carHesitateTimer: number[] = carAgents.map(() => 0);    // occasional minor driver delay/distraction
-  const carHesitateCd: number[] = carAgents.map((_, i) => 6 + (i * 3.7) % 14);
-  const carMistakeBias: number[] = carAgents.map(() => 0);      // brief drift/swerve correction error
-  const carMistakeTimer: number[] = carAgents.map(() => 0);
-  const carTurnR: number[] = carAgents.map(() => 3.0);          // slightly varied SE corner radius
-  // Faster, wider driver personality spread (0.86x cautious to 1.38x impatient!)
-  const carDriverMult: number[] = carAgents.map((_, idx) => 0.86 + ((idx * 37) % 11) * 0.052);
-  const carBoldness: number[] = carAgents.map((_, idx) => 0.38 + ((idx * 53) % 10) * 0.068);
+  // Lightweight lane offsets & angle helpers (no dust sprite pools, jam machines, or per-vehicle bloat!)
   const carLaneBias: number[] = carAgents.map((c, idx) =>
-    c.dirtRoad ? ((idx % 3) - 1) * 0.08 : ((idx % 5) - 2) * 0.1
+    c.dirtRoad ? ((idx % 3) - 1) * 0.08 : ((idx % 5) - 2) * 0.08
   );
-  const carPeekYaw: number[] = carAgents.map(() => 0);
-
-  // Explicit overtaking state machines & real bicycle steering helpers (zero crab-sliding!)
-  const carOvertakeState: Array<'lane' | 'pulling_out' | 'passing' | 'merging_back'> = carAgents.map(() => 'lane');
-  const carOvertakeOffset: number[] = carAgents.map(() => 0);
-  const carOvertakeTimer: number[] = carAgents.map(() => 0);
-  const carOvertakeTargetIdx: number[] = carAgents.map(() => -1);
-  const carReverseTimer: number[] = carAgents.map(() => 0);
-  const carReverseSteer: number[] = carAgents.map(() => 0);
-  const carReverseCd: number[] = carAgents.map(() => 0);
-
-  // Per-raksha agile weaving, steering angle, minor mistakes & bump cooldown states
-  const rqSidePref: number[] = rakshaQueue.map((_, i) => (i % 2 === 0 ? 1 : -1));
-  const rqStuckTimer: number[] = rakshaQueue.map(() => 0);
-  const rqDeadlockTimer: number[] = rakshaQueue.map(() => 0);
-  const rqHesitateTimer: number[] = rakshaQueue.map(() => 0);
-  const rqBumpCd: number[] = rakshaQueue.map(() => 0);
-  const rqSteerAngle: number[] = rakshaQueue.map(() => 0);
-  const rqPassTargetX: number[] = rakshaQueue.map(() => 0);
-  const rqPassTimer: number[] = rakshaQueue.map(() => 0);
-  const carBumpCd: number[] = carAgents.map(() => 0);
-  let northRakPassZ = 0;
-  let northRakPassTimer = 0;
+  let lastExtNightBlend = -1;
+  let parkedRakshasPlaced = false;
 
   const wrapAngle = (a: number): number => {
     let r = a;
@@ -9162,26 +9029,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
   };
   const dampAngle = (current: number, target: number, lambda: number, dt: number): number =>
     wrapAngle(current + wrapAngle(target - current) * (1 - Math.exp(-lambda * dt)));
-
-  /** Pure-Pursuit front-wheel steering angle toward world lookahead point (tx, tz) */
-  const computePursuitSteer = (
-    x: number,
-    z: number,
-    yaw: number,
-    tx: number,
-    tz: number,
-    wheelbase: number,
-    maxSteer: number,
-    reverse = false
-  ): number => {
-    const dx = tx - x;
-    const dz = tz - z;
-    const dist = Math.max(0.4, Math.hypot(dx, dz));
-    const heading = reverse ? wrapAngle(yaw + Math.PI) : yaw;
-    const alpha = wrapAngle(Math.atan2(dx, dz) - heading);
-    const rawSteer = Math.atan2(2 * wheelbase * Math.sin(alpha), dist);
-    return THREE.MathUtils.clamp(reverse ? -rawSteer : rawSteer, -maxSteer, maxSteer);
-  };
 
   /** Pick a natural moving passenger count: ~42% empty (driver only), ~26% 1 rider, ~22% 2 riders, ~10% 3 riders */
   const pickMovingRakshaPax = (): number => {
@@ -9369,8 +9216,13 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     const rawDt = lastVehTime === 0 ? 0.016 : timeSec - lastVehTime;
     lastVehTime = timeSec;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
-    for (let i = 0; i < carBumpCd.length; i++) if (carBumpCd[i] > 0) carBumpCd[i] -= dt;
-    for (let i = 0; i < rqBumpCd.length; i++) if (rqBumpCd[i] > 0) rqBumpCd[i] -= dt;
+    if (!parkedRakshasPlaced) {
+      parkedRakshasPlaced = true;
+      rakshaOppNorthBuilt.group.position.y = 0.028;
+      rakshaOppNorthBuilt.group.rotation.z = 0.04;
+      rakshaOppSouthBuilt.group.position.y = 0.018;
+      rakshaOppSouthBuilt.group.rotation.z = 0.03;
+    }
 
     // 0. Dedicated patient drop-off / pickup vehicle controller
     if (!activeTransport && transportQueue.length > 0) {
@@ -9381,8 +9233,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
       const isRak = tr.req.kind === 'raksha';
       const prevZ = tr.z;
       const prevX = tr.x;
-      const prevSpeed = tr.speed;
-      let signedWheelSpin = 0;
 
       if (isRak) {
         if (tr.subPhase === 'cruise_in') {
@@ -9392,8 +9242,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
           tr.z += tr.speed * dt;
           tr.x = THREE.MathUtils.damp(tr.x, tr.cruiseX, 4.2, dt);
           tr.yaw = THREE.MathUtils.damp(tr.yaw, 0, 5.5, dt);
-          tr.steer = THREE.MathUtils.damp(tr.steer, 0, 7.5, dt);
-          signedWheelSpin = (tr.speed * dt) / tr.wheelR;
           if (tr.z >= PT_RAK_ENTRY_Z) {
             tr.subPhase = 'turn_in';
             tr.subTimer = 0;
@@ -9417,14 +9265,11 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
           tr.yaw = THREE.MathUtils.damp(tr.yaw, blendYaw, 9.5, dt);
           const ds = Math.hypot(tr.x - prevX, tr.z - prevZ);
           tr.speed = ds / Math.max(0.001, dt);
-          tr.steer = THREE.MathUtils.damp(tr.steer, u < 0.85 ? -0.36 : 0, 7.0, dt);
-          signedWheelSpin = ds / tr.wheelR;
           if (u >= 1) {
             tr.x = tr.stopX;
             tr.z = tr.stopZ;
             tr.yaw = PT_RAK_STOP_YAW;
             tr.speed = 0;
-            tr.steer = 0;
             tr.phase = 'stopped';
             tr.subPhase = 'stopped';
             tr.subTimer = 0;
@@ -9433,7 +9278,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
           tr.speed = THREE.MathUtils.damp(tr.speed, 0, 10.0, dt);
           tr.x = THREE.MathUtils.damp(tr.x, tr.stopX, 8.0, dt);
           tr.yaw = THREE.MathUtils.damp(tr.yaw, PT_RAK_STOP_YAW, 8.0, dt);
-          tr.steer = THREE.MathUtils.damp(tr.steer, 0, 8.0, dt);
           if (tr.transferred) {
             tr.waitAfterTransfer -= dt;
             if (tr.waitAfterTransfer <= 0) {
@@ -9458,8 +9302,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
           tr.yaw = THREE.MathUtils.damp(tr.yaw, wantYaw, 8.5, dt);
           const ds = Math.hypot(tr.x - prevX, tr.z - prevZ);
           tr.speed = -ds / Math.max(0.001, dt);
-          tr.steer = THREE.MathUtils.damp(tr.steer, 0.34, 6.5, dt);
-          signedWheelSpin = -ds / tr.wheelR;
           if (u >= 1) {
             tr.speed = 0;
             tr.subPhase = 'shift_pause';
@@ -9468,7 +9310,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         } else if (tr.subPhase === 'shift_pause') {
           tr.subTimer -= dt;
           tr.yaw = THREE.MathUtils.damp(tr.yaw, 0, 7.0, dt);
-          tr.steer = THREE.MathUtils.damp(tr.steer, 0, 7.5, dt);
           if (tr.subTimer <= 0) {
             tr.subPhase = 'cruise_out';
           }
@@ -9477,8 +9318,6 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
           tr.z += tr.speed * dt;
           tr.x = THREE.MathUtils.damp(tr.x, tr.cruiseX, 4.5, dt);
           tr.yaw = THREE.MathUtils.damp(tr.yaw, 0, 6.5, dt);
-          tr.steer = THREE.MathUtils.damp(tr.steer, 0, 7.5, dt);
-          signedWheelSpin = (tr.speed * dt) / tr.wheelR;
           if (tr.z > 39.0) {
             tr.phase = 'done';
             syncActiveTransportStatus(tr);
@@ -9528,188 +9367,75 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         }
         const dx = tr.x - prevX;
         const dz = tr.z - prevZ;
-        const ds = Math.hypot(dx, dz);
         const wantYaw = dz > 0.0005 ? THREE.MathUtils.clamp(Math.atan2(dx, dz), -0.24, 0.24) : 0;
         tr.yaw = THREE.MathUtils.damp(tr.yaw, wantYaw, 6.2, dt);
-        const wantSteer = THREE.MathUtils.clamp((wantYaw - tr.yaw) * 2.2, -0.45, 0.45);
-        tr.steer = THREE.MathUtils.damp(tr.steer, wantSteer, 8.5, dt);
-        signedWheelSpin = ds / tr.wheelR;
       }
 
       if (activeTransport === tr) {
-        const accel = (tr.speed - prevSpeed) / Math.max(0.001, dt);
-        const wantPitch = THREE.MathUtils.clamp(accel * -0.0045, -0.025, 0.025);
-        tr.pitch = THREE.MathUtils.damp(tr.pitch, wantPitch, 7.0, dt);
         const vehGroundY = getCurbRoadY(tr.x) + 0.008;
         if (isRak) {
           ptRaksha.group.position.set(tr.x, vehGroundY, tr.z);
-          ptRaksha.group.rotation.set(tr.pitch, tr.yaw, 0);
-          ptRaksha.frontForkSteer.rotation.y = tr.steer;
-          ptRaksha.handlebarSteer.rotation.y = tr.steer;
-          for (let wi = 0; wi < ptRaksha.wheelPivots.length; wi++) {
-            ptRaksha.wheelPivots[wi].rotation.x += signedWheelSpin;
-          }
+          ptRaksha.group.rotation.set(0, tr.yaw, 0);
         } else {
           const car = ptCars[tr.carIdx];
           car.group.position.set(tr.x, vehGroundY, tr.z);
-          car.group.rotation.set(tr.pitch, tr.yaw, 0);
-          for (let si = 0; si < car.frontSteerPivots.length; si++) {
-            car.frontSteerPivots[si].rotation.y = tr.steer;
-          }
-          for (let wi = 0; wi < car.wheelPivots.length; wi++) {
-            car.wheelPivots[wi].rotation.x += signedWheelSpin;
-          }
+          car.group.rotation.set(0, tr.yaw, 0);
         }
         syncActiveTransportStatus(tr);
       }
     }
 
-    eastJamTimer -= dt;
-    if (eastJamPhase === 'free' && eastJamTimer <= 0) {
-      eastJamPhase = 'building';
-      eastJamScenario = SCENARIOS[eastJamScenarioIdx % SCENARIOS.length];
-      eastJamScenarioIdx++;
-      eastJamTimer = 3.0 + qRand() * 1.5;
-      pinchVehicleIdx = -1;
-      pinchNorthIdx = -1;
-      if (eastJamScenario === 'se_turn_gridlock') eastJamZ = 23.8;
-      else if (eastJamScenario === 'hiace_boarding_choke') eastJamZ = 13.5 + qRand() * 2.8;
-      else if (eastJamScenario === 'ne_junction_box') eastJamZ = -0.4 + qRand() * 1.8;
-      else eastJamZ = 10.5 + qRand() * 6.0;
-
-      // Pick REAL physical lead vehicle(s) near the trigger zone to cause the bottleneck organically!
-      let bestE = -1;
-      let bestEDist = 999;
-      let bestN = -1;
-      let bestNDist = 999;
-      for (let k = 0; k < carAgents.length; k++) {
-        const ca = carAgents[k];
-        if (ca.axis === 'z' && ca.dir === -1) {
-          const d = ca.z - eastJamZ;
-          if (d > -2.5 && d < 20.0 && Math.abs(d) < bestEDist) {
-            bestEDist = Math.abs(d);
-            bestE = k;
-          }
-        } else if (ca.axis === 'x' && ca.z < 1.5 && ca.dir === 1) {
-          const d = 31.8 - ca.x;
-          if (d > -2.0 && d < 24.0 && Math.abs(d) < bestNDist) {
-            bestNDist = Math.abs(d);
-            bestN = k;
-          }
-        }
-      }
-      pinchVehicleIdx = bestE;
-      pinchNorthIdx = bestN;
-    } else if (eastJamPhase === 'building' && eastJamTimer <= 0) {
-      eastJamPhase = 'peak';
-      eastJamTimer = 4.5 + qRand() * 2.5; // brief realistic slowdown before clearing cleanly!
-    } else if (eastJamPhase === 'peak' && eastJamTimer <= 0) {
-      eastJamPhase = 'clearing';
-      eastJamTimer = 4.0;
-      // Release the physical pinch vehicle(s) immediately so traffic surges free!
-      if (pinchVehicleIdx >= 0 && pinchVehicleIdx < carAgents.length) {
-        carAgents[pinchVehicleIdx].pauseTimer = 0;
-      }
-      if (pinchNorthIdx >= 0 && pinchNorthIdx < carAgents.length) {
-        carAgents[pinchNorthIdx].pauseTimer = 0;
-      }
-      pinchVehicleIdx = -1;
-      pinchNorthIdx = -1;
-    } else if (eastJamPhase === 'clearing' && eastJamTimer <= 0) {
-      eastJamPhase = 'free';
-      eastJamTimer = 38.0 + qRand() * 20.0; // smooth flowing traffic >82% of the time!
-    }
-    const jamActive = eastJamPhase === 'building' || eastJamPhase === 'peak';
-    const jamSpillover = eastJamPhase === 'peak';
-
-    // 1. Agile Southbound Rakshas on East Street — Real Front-Fork Bicycle Steering, Overtaking & Interlock Climb!
-    const RQ_WHEELBASE = 1.58;
-    const RQ_MAX_STEER = 0.62;
+    // 1. Lightweight East-street Raksha flow (calm spacing, no wheel/fork/pitch/dust micro-sims)
     for (let i = 0; i < rakshaQueue.length; i++) {
       const rq = rakshaQueue[i];
       const baseLaneX = 30.36 + rq.laneOffset;
-      const prevSpeed = rq.speed;
-      const prevRoll = rq.roll;
-      if (rqPassTimer[i] > 0) rqPassTimer[i] -= dt;
+      let targetSpeed = rq.cruiseSpeed;
+      let targetX = baseLaneX;
+      let targetYaw = 0;
 
-      // Scan ahead for blockers AND check BOTH left (clinic-side) and right (center-line) passing gaps
-      let blocker: { x: number; z: number; speed: number; halfZ: number; halfX: number } | null = null;
-      let blockerGap = 999;
-      let leftBlocked = false;
-      let rightBlocked = false;
-      const leftPassX = 29.74;  // nimble left/west slip beside waiting rakshas (clear of signboard!)
-      const rightPassX = 31.14; // nimble right/east slip toward center asphalt (west of East cars!)
-
+      // Smoothly yield to the nearest southbound raksha ahead in the same travel lane
+      let minGap = 999;
+      let leaderSpeed = rq.cruiseSpeed;
       for (let j = 0; j < rakshaQueue.length; j++) {
         if (i === j) continue;
         const o = rakshaQueue[j];
-        const gap = o.z - rq.z;
-        const lat = Math.abs(o.x - rq.x);
-        if (gap > -0.1 && gap < 13.0 && lat < 1.24) {
-          if (gap < blockerGap) {
-            blockerGap = gap;
-            blocker = { x: o.x, z: o.z, speed: o.speed, halfZ: 1.22, halfX: 0.62 };
-          }
-        }
-        if (gap > -2.9 && gap < 5.6) {
-          if (Math.abs(o.x - leftPassX) < 1.08) leftBlocked = true;
-          if (Math.abs(o.x - rightPassX) < 1.08) rightBlocked = true;
-        }
-      }
-      // Also avoid parked clinic-side waiting rakshas near leftPassX
-      if (rq.z > 5.0 && rq.z < 20.6) {
-        for (let j = 0; j < rakshaQueue.length; j++) {
-          if (i === j || rakshaQueue[j].state !== 'stopped') continue;
-          if (Math.abs(rakshaQueue[j].z - rq.z) < 4.2 && rakshaQueue[j].x < 29.3) {
-            leftBlocked = true;
-          }
-        }
-      }
-      // Tight rotated hull check for cars ahead/beside
-      for (let c = 0; c < carAgents.length; c++) {
-        const car = carAgents[c];
-        const gap = car.z - rq.z;
-        const cLat = Math.abs(car.x - rq.x);
-        const ca = Math.abs(Math.cos(car.yaw));
-        const sa = Math.abs(Math.sin(car.yaw));
-        const diagTight = 1 - 0.24 * Math.abs(Math.sin(2 * car.yaw));
-        const cHalfZ = (car.halfW * sa + car.halfL * ca) * diagTight;
-        const cHalfX = (car.halfW * ca + car.halfL * sa) * diagTight;
-        if (gap > 0.1 && gap < 9.5 && cLat < 0.58 + cHalfX) {
-          if (gap < blockerGap) {
-            blockerGap = gap;
-            blocker = { x: car.x, z: car.z, speed: car.axis === 'z' ? 0 : Math.abs(car.speed), halfZ: cHalfZ, halfX: cHalfX };
-          }
-        }
-        if (gap > -2.6 && gap < 4.8) {
-          if (Math.abs(car.x - leftPassX) < cHalfX + 0.58) leftBlocked = true;
-          if (Math.abs(car.x - rightPassX) < cHalfX + 0.58) rightBlocked = true;
-        }
-      }
-      // Also avoid active patient drop-off/pickup vehicle near the clinic gate
-      if (activeTransport && activeTransport.z > -18 && activeTransport.z < 36) {
-        const tGap = activeTransport.z - rq.z;
-        const tLat = Math.abs(activeTransport.x - rq.x);
-        if (tGap > 0.1 && tGap < 10.5 && tLat < 0.62 + activeTransport.halfW) {
-          if (tGap < blockerGap) {
-            blockerGap = tGap;
-            blocker = {
-              x: activeTransport.x,
-              z: activeTransport.z,
-              speed: activeTransport.speed,
-              halfZ: activeTransport.halfL,
-              halfX: activeTransport.halfW,
-            };
-          }
-        }
-        if (tGap > -3.0 && tGap < 5.5) {
-          if (Math.abs(activeTransport.x - leftPassX) < activeTransport.halfW + 0.62) leftBlocked = true;
-          if (Math.abs(activeTransport.x - rightPassX) < activeTransport.halfW + 0.62) rightBlocked = true;
+        // Ignore curb-parked rakshas when driving in the main road lane
+        if (o.state === "stopped" && o.x < 29.35 && rq.x >= 29.5) continue;
+        const dz = o.z - rq.z;
+        if (dz > 0 && dz < minGap && Math.abs(o.x - rq.x) < 1.35) {
+          minGap = dz;
+          leaderSpeed = o.speed;
         }
       }
 
-      // Smart queue rule: keep 1–2 calm waiting Rakshas by the clinic; ONLY empty cruisers pull in!
-      if (rq.state === 'cruising' && rq.queueSlot === -1 && !rq.stoppedThisPass && !rq.hasPassengers) {
+      // Yield to dedicated patient transport vehicle if it is directly ahead
+      if (activeTransport && activeTransport.z > -18 && activeTransport.z < 36) {
+        const tGap = activeTransport.z - rq.z;
+        if (tGap > 0 && tGap < minGap && Math.abs(activeTransport.x - rq.x) < activeTransport.halfW + 0.9) {
+          minGap = tGap;
+          leaderSpeed = Math.max(0, activeTransport.speed);
+        }
+      }
+
+      // Yield softly to cars occupying the same lane directly ahead
+      for (let c = 0; c < carAgents.length; c++) {
+        const car = carAgents[c];
+        const cGap = car.z - rq.z;
+        if (cGap > 0 && cGap < minGap && Math.abs(car.x - rq.x) < car.halfW + 0.9) {
+          minGap = cGap;
+          leaderSpeed = Math.max(0, car.dir === 1 ? car.speed : 0);
+        }
+      }
+
+      // Empty cruisers occasionally claim one of the clinic curb queue slots
+      if (
+        rq.state === "cruising" &&
+        !rq.hasPassengers &&
+        !rq.stoppedThisPass &&
+        rq.queueSlot < 0 &&
+        rq.z > -8 &&
+        rq.z < 14
+      ) {
         let waitingCount = 0;
         for (let k = 0; k < rakshaQueue.length; k++) {
           if (k !== i && rakshaQueue[k].queueSlot >= 0) waitingCount++;
@@ -9719,231 +9445,99 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
           let bestDist = 999;
           for (let si = 0; si < CLINIC_QUEUE_SLOTS.length; si++) {
             if (isQueueSlotTaken(si, i)) continue;
-            const dist = CLINIC_QUEUE_SLOTS[si].z - rq.z;
-            if (dist > 3.5 && dist < 34.0 && dist < bestDist) {
-              bestDist = dist;
+            const d = CLINIC_QUEUE_SLOTS[si].z - rq.z;
+            if (d > 4.0 && d < 18.0 && d < bestDist) {
+              bestDist = d;
               bestSlot = si;
             }
           }
           if (bestSlot >= 0) {
-            rq.queueSlot = bestSlot;
             const slot = CLINIC_QUEUE_SLOTS[bestSlot];
-            rq.targetStopZ = slot.z + (qRand() - 0.5) * 0.16;
-            rq.targetStopX = slot.x + (qRand() - 0.5) * 0.05;
-            rq.targetYaw = slot.yaw + (qRand() - 0.5) * 0.05;
+            rq.queueSlot = bestSlot;
+            rq.targetStopZ = slot.z;
+            rq.targetStopX = slot.x;
+            rq.targetYaw = slot.yaw;
+            rq.state = "pulling_off";
           }
         }
       }
 
-      const bumpSlow = Math.abs(rq.z - 9.8) < 2.2 ? 4.2 + (i % 3) * 0.7 : 99;
-      let tgtX = baseLaneX;
-      // Distinct per-raksha brisk speed spread so fast ones weave constantly around slower ones!
-      const rSpeedFactor = 0.88 + ((i * 29) % 7) * 0.085;
-      let tgtSpeed = Math.min(rq.cruiseSpeed * rSpeedFactor * (0.93 + Math.sin(timeSec * 0.55 + rq.idlePhase) * 0.07), bumpSlow);
-
-      // Occasional brief human hesitation (causes trailing raksha/car to swiftly overtake!)
-      if (rq.state === 'cruising' && rqHesitateTimer[i] > 0) {
-        rqHesitateTimer[i] -= dt;
-        tgtSpeed = Math.min(tgtSpeed, 1.4);
-      } else if (rq.state === 'cruising' && rq.z > 2.0 && rq.z < 18.0 && qRand() < 0.0012 && !jamActive) {
-        rqHesitateTimer[i] = 0.8 + qRand() * 1.1;
-      }
-
-      // Only one pinch raksha occasionally double-stops briefly during boarding/bottleneck scenarios
-      const rPinchStop =
-        jamActive &&
-        i === 2 &&
-        ((eastJamScenario === 'hiace_boarding_choke' && rq.z > 11.2 && rq.z < 14.6) ||
-          (eastJamScenario === 'two_way_bottleneck' && rq.z > 12.6 && rq.z < 16.4));
-      if (rPinchStop && rq.state === 'cruising') {
-        tgtSpeed = jamSpillover ? Math.max(0, Math.sin(timeSec * 2.1 + rq.idlePhase) * 0.7) : 0.6;
-      }
-
-      let isPullingManuever = false;
-      if (rq.state === 'cruising') {
-        tgtX = baseLaneX + Math.sin(timeSec * 0.52 + rq.idlePhase) * (jamSpillover ? 0.2 : 0.11);
-
-        // Hold committed overtaking lane briefly so the raksha finishes the curve cleanly!
-        if (rqPassTimer[i] > 0) {
-          tgtX = rqPassTargetX[i];
-          isPullingManuever = true;
-          tgtSpeed = Math.min(rq.cruiseSpeed * 1.16, bumpSlow);
-          if (blocker && blockerGap < 1.22 + blocker.halfZ + 0.2 && Math.abs(blocker.x - rq.x) < 0.95) {
-            tgtSpeed = Math.min(tgtSpeed, Math.max(0.5, blocker.speed * 0.9));
-          }
-        } else if (blocker && (blocker.speed < tgtSpeed * 0.84 || blockerGap < 8.8)) {
-          rqStuckTimer[i] += dt;
-          const canRight = !rightBlocked && blocker.x <= 30.8;
-          const canLeft = !leftBlocked && blocker.x >= 30.0 && !(rq.z > 20.0 && rq.z < 24.8);
-          if (canRight && (rqSidePref[i] > 0 || !canLeft)) {
-            rqPassTargetX[i] = Math.min(rightPassX + 0.16, Math.max(baseLaneX + 0.58, blocker.x + 1.38));
-            rqPassTimer[i] = 1.05;
-            tgtX = rqPassTargetX[i];
-            isPullingManuever = true;
-            tgtSpeed = Math.min(rq.cruiseSpeed * 1.24, bumpSlow);
-          } else if (canLeft) {
-            rqPassTargetX[i] = Math.max(leftPassX, Math.min(baseLaneX - 0.52, blocker.x - 1.38));
-            rqPassTimer[i] = 1.05;
-            tgtX = rqPassTargetX[i];
-            isPullingManuever = true;
-            tgtSpeed = Math.min(rq.cruiseSpeed * 1.2, bumpSlow);
-          } else if (blocker.halfX < 0.82 && !rightBlocked) {
-            rqPassTargetX[i] = rightPassX + 0.18;
-            rqPassTimer[i] = 0.95;
-            tgtX = rqPassTargetX[i];
-            isPullingManuever = true;
-            tgtSpeed = Math.min(rq.cruiseSpeed * 1.18, bumpSlow);
-          } else {
-            // Very tight nimble queuing — inches close & turns front wheel toward the gap!
-            const safeRStop = 1.22 + blocker.halfZ + 0.16;
-            tgtSpeed = blockerGap < safeRStop ? 0 : Math.min(tgtSpeed, Math.max(0.55, blocker.speed * 0.96));
-            if (rqStuckTimer[i] > 0.45 && blockerGap > safeRStop + 0.1) {
-              tgtX = baseLaneX + rqSidePref[i] * 0.45;
-              tgtSpeed = Math.max(tgtSpeed, 0.9 + Math.sin(timeSec * 2.4 + rq.idlePhase) * 0.35);
-            }
-          }
-        } else {
-          rqStuckTimer[i] = Math.max(0, rqStuckTimer[i] - dt * 1.5);
-        }
-
-        // Informal close cut past SE signboard corner (`z ∈ [20.5, 24.5]` — nimble drivers skim close!)
-        if (rq.z > 20.5 && rq.z < 24.5) {
-          if (i % 2 === 0 && rq.state === 'cruising' && !leftBlocked) {
-            tgtX = Math.min(tgtX, 29.42);
-          } else if (tgtX < 29.26) {
-            tgtX = 29.32;
-          }
-        }
-
-        if (rq.queueSlot >= 0 && rq.z >= rq.targetStopZ - 8.2 && rq.z < rq.targetStopZ - 0.5) {
-          rq.state = 'pulling_off';
-        }
-      } else if (rq.state === 'pulling_off') {
+      if (rq.state === "pulling_off") {
         const distLeft = rq.targetStopZ - rq.z;
-        tgtX = rq.targetStopX;
-        isPullingManuever = true;
-        tgtSpeed = Math.min(rq.cruiseSpeed * 0.78, Math.max(0.75, Math.sqrt(Math.max(0.1, distLeft) * 4.2)));
-        if (blocker && blockerGap < 2.8 && Math.abs(blocker.x - rq.x) < 1.0) {
-          tgtSpeed = 0;
-        }
-        if (distLeft <= 0.18) {
-          rq.state = 'stopped';
+        targetX = rq.targetStopX;
+        targetYaw = rq.targetYaw;
+        targetSpeed = distLeft > 0.35 ? Math.min(rq.cruiseSpeed * 0.65, Math.max(0.8, distLeft * 0.65)) : 0;
+        if (distLeft <= 0.35) {
+          rq.z = rq.targetStopZ;
+          rq.x = rq.targetStopX;
+          rq.yaw = rq.targetYaw;
           rq.speed = 0;
+          rq.state = "stopped";
           rq.stoppedThisPass = true;
+          rq.stopTimer = 16.0 + qRand() * 14.0;
           rq.paxCount = 0;
           rq.hasPassengers = false;
           rq.setPassengers(0);
-          rq.stopTimer = 14.0 + qRand() * 12.0;
-          rq.engineOn = qRand() < 0.4;
         }
-      } else if (rq.state === 'stopped') {
-        tgtX = rq.targetStopX;
-        tgtSpeed = 0;
-        if (rq.paxGrp.visible) rq.setPassengers(0);
+      } else if (rq.state === "stopped") {
+        targetX = rq.targetStopX;
+        targetYaw = rq.targetYaw;
+        targetSpeed = 0;
         rq.stopTimer -= dt;
-        let mergeClear = true;
-        for (let j = 0; j < rakshaQueue.length; j++) {
-          if (i === j) continue;
-          const o = rakshaQueue[j];
-          if (o.state === 'stopped') continue;
-          if (o.z > rq.z - 5.2 && o.z < rq.z + 2.8 && o.x < 31.25) {
-            mergeClear = false;
-            break;
-          }
-        }
-        if (rq.stopTimer <= 0 && mergeClear) {
-          rq.engineOn = true;
+        if (rq.stopTimer <= 0) {
           rq.queueSlot = -1;
-          rq.state = 'pulling_in';
+          rq.state = "pulling_in";
         }
-      } else {
-        tgtX = baseLaneX;
-        isPullingManuever = true;
-        tgtSpeed = Math.min(rq.cruiseSpeed, bumpSlow);
-        if (blocker && blockerGap < 4.6) {
-          if (!rightBlocked) tgtX = Math.min(rightPassX, blocker.x + 1.44);
-          else tgtSpeed = 1.1;
-        }
-        if (Math.abs(rq.x - tgtX) < 0.18 && Math.abs(wrapAngle(rq.yaw)) < 0.16) {
-          rq.state = 'cruising';
+      } else if (rq.state === "pulling_in") {
+        targetX = baseLaneX;
+        targetYaw = 0;
+        targetSpeed = minGap < 5.0 ? 0 : rq.cruiseSpeed * 0.72;
+        if (Math.abs(rq.x - baseLaneX) < 0.14) {
+          rq.state = "cruising";
         }
       }
 
-      // Hard anti-deadlock watchdog for non-parked rakshas (never stays stalled!)
-      if (rq.state !== 'stopped' && Math.abs(rq.speed) < 0.45) {
-        rqDeadlockTimer[i] += dt;
-        if (rqDeadlockTimer[i] > 14.0) {
-          rqPassTimer[i] = 0;
-          rqStuckTimer[i] = 0;
-          rqHesitateTimer[i] = 0;
-          tgtX = rightBlocked ? (leftBlocked ? baseLaneX : leftPassX) : rightPassX;
-          tgtSpeed = Math.max(tgtSpeed, 2.6);
+      // Proportional safe-gap braking (4.0m minimum spacing, smooth fade up to 10.5m)
+      if (rq.state !== "stopped") {
+        const safeGap = 4.0;
+        if (minGap <= safeGap) {
+          targetSpeed = 0;
+        } else if (minGap < 10.5) {
+          const blend = (minGap - safeGap) / (10.5 - safeGap);
+          targetSpeed = Math.min(targetSpeed, leaderSpeed + (targetSpeed - leaderSpeed) * blend);
         }
+        rq.speed = THREE.MathUtils.damp(rq.speed, targetSpeed, targetSpeed < rq.speed ? 6.0 : 2.8, dt);
+        if (rq.speed < 0.04) rq.speed = 0;
+
+        rq.x = THREE.MathUtils.damp(rq.x, targetX, rq.state === "cruising" ? 2.4 : 1.9, dt);
+        rq.z += rq.speed * dt;
+        const headingBias = rq.state === "pulling_off" ? targetYaw : THREE.MathUtils.clamp((targetX - rq.x) * 0.38, -0.28, 0.28);
+        rq.yaw = dampAngle(rq.yaw, headingBias, 4.5, dt);
       } else {
-        rqDeadlockTimer[i] = Math.max(0, rqDeadlockTimer[i] - dt * 2.5);
+        rq.speed = 0;
+        rq.yaw = dampAngle(rq.yaw, rq.targetYaw, 4.0, dt);
       }
 
-      // Clamp target X inside safe road margins so Pure Pursuit steers back inside instead of teleporting
-      tgtX = Math.min(31.32, Math.max(rq.state === 'pulling_off' || rq.state === 'stopped' ? 28.72 : 29.24, tgtX));
-
-      const accelRate = tgtSpeed < rq.speed ? 4.8 : 3.5;
-      rq.speed = THREE.MathUtils.damp(rq.speed, tgtSpeed, accelRate, dt);
-      let yawRate = 0;
-      if (rq.state === 'stopped') {
-        rq.vx = 0;
-        rq.vz = 0;
-        rq.yaw = dampAngle(rq.yaw, rq.targetYaw, 3.2, dt);
-        // Relax front fork slightly toward a casual parked angle
-        rqSteerAngle[i] = THREE.MathUtils.damp(rqSteerAngle[i], rq.targetYaw * 0.45, 3.6, dt);
-      } else {
-        // Real Pure-Pursuit bicycle steering — NO sideways crab sliding!
-        const lookDistZ =
-          rq.state === 'pulling_off'
-            ? THREE.MathUtils.clamp(Math.min(3.4, Math.max(1.5, rq.targetStopZ - rq.z + 0.9)), 1.5, 3.4)
-            : isPullingManuever
-              ? THREE.MathUtils.clamp(1.75 + rq.speed * 0.24, 1.85, 3.6)
-              : THREE.MathUtils.clamp(2.2 + rq.speed * 0.3, 2.3, 4.4);
-        const lookX = tgtX;
-        const lookZ = rq.z + lookDistZ;
-        const desiredSteer = computePursuitSteer(rq.x, rq.z, rq.yaw, lookX, lookZ, RQ_WHEELBASE, RQ_MAX_STEER);
-        rqSteerAngle[i] = THREE.MathUtils.damp(rqSteerAngle[i], desiredSteer, 8.6, dt);
-
-        // Advance STRICTLY along heading & front-wheel curvature
-        yawRate = (rq.speed / RQ_WHEELBASE) * Math.tan(rqSteerAngle[i]);
-        rq.yaw = wrapAngle(rq.yaw + yawRate * dt);
-        // Keep heading physically plausible along East street
-        rq.yaw = THREE.MathUtils.clamp(rq.yaw, -0.78, 0.78);
-        rq.vx = Math.sin(rq.yaw) * rq.speed;
-        rq.vz = Math.cos(rq.yaw) * rq.speed;
-        rq.x += rq.vx * dt;
-        rq.z += rq.vz * dt;
-      }
-
-      // Wrap off-screen raksha cleanly once entry is strictly clear
+      // Clean off-screen wrap with wide natural spacing (>= 10.5m)
       if (rq.z > Q_Z_MAX) {
-        let entryZ = Q_Z_MIN - qRand() * 8.0;
-        let tries = 0;
-        while (tries < 10) {
+        let entryZ = Q_Z_MIN - qRand() * 10.0;
+        for (let tries = 0; tries < 14; tries++) {
           let hit = false;
           for (let k = 0; k < rakshaQueue.length; k++) {
-            if (k !== i && Math.abs(rakshaQueue[k].z - entryZ) < 5.6) {
+            if (k !== i && Math.abs(rakshaQueue[k].z - entryZ) < 10.5) {
               hit = true;
               break;
             }
           }
           if (!hit) break;
-          entryZ -= 6.0;
-          tries++;
+          entryZ -= 10.5;
         }
         rq.z = entryZ;
         rq.x = baseLaneX;
-        rq.vx = 0;
-        rq.vz = 0;
         rq.yaw = 0;
-        rqSteerAngle[i] = 0;
-        rqPassTimer[i] = 0;
         rq.queueSlot = -1;
         rq.stoppedThisPass = false;
+        rq.state = "cruising";
         const nextLiv = pickDistinctRakshaLivery(i, rq.liveryIdx);
         rq.liveryIdx = nextLiv;
         rq.setLivery(nextLiv);
@@ -9951,1287 +9545,280 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
         rq.paxCount = nextPax;
         rq.hasPassengers = nextPax > 0;
         rq.setPassengers(nextPax);
-        rq.cruiseSpeed = 8.4 + qRand() * 3.4;
-        rq.laneOffset = (qRand() - 0.5) * 0.56;
-        rqSidePref[i] = qRand() < 0.5 ? 1 : -1;
-        rqStuckTimer[i] = 0;
-        rqHesitateTimer[i] = 0;
-        rq.state = 'cruising';
-        rq.engineOn = true;
+        rq.cruiseSpeed = 6.2 + qRand() * 1.9;
+        rq.speed = rq.cruiseSpeed * 0.85;
+        rq.laneOffset = (qRand() - 0.5) * 0.3;
       }
 
-      // Real suspension pitch + cornering lateral-acceleration roll + partial interlock curb climb
-      const accel = (rq.speed - prevSpeed) / dt;
-      const targetPitch = THREE.MathUtils.clamp(-accel * 0.007, -0.044, 0.044);
-      rq.pitch = THREE.MathUtils.damp(rq.pitch, targetPitch, 7.0, dt);
-
-      const onCurbZone = rq.z > 0.6 && rq.z < 23.4 && !(rq.z > 13.7 && rq.z < 16.3);
-      const curbBlend = onCurbZone ? THREE.MathUtils.clamp((29.55 - rq.x) / 0.85, 0, 1) : 0;
-      const latAccel = rq.speed * yawRate;
-      const steerLean = rq.state === 'stopped' ? 0 : THREE.MathUtils.clamp(-latAccel * 0.011, -0.062, 0.062);
-      const targetRoll = -0.072 * curbBlend + steerLean;
-      rq.roll = THREE.MathUtils.damp(prevRoll, targetRoll, 6.8, dt);
-
-      const speedBumpHop = Math.max(0, 1 - Math.abs(rq.z - 9.8) / 0.75) * 0.032 * Math.min(1, rq.speed / 3.5);
-      const idleJitter =
-        rq.state === 'stopped' && rq.engineOn ? Math.sin(timeSec * 34 + rq.idlePhase) * 0.0018 : 0;
-      const groundY = 0.014 + curbBlend * 0.032;
-      rq.mesh.position.set(rq.x, groundY + speedBumpHop + idleJitter, rq.z);
-      rq.mesh.rotation.y = rq.yaw;
-      rq.mesh.rotation.x = rq.pitch;
-      rq.mesh.rotation.z = rq.roll;
-      // Visually steer front fork, front tire, fender, handlebar, driver torso & gently sway passengers!
-      rq.frontForkSteer.rotation.y = rqSteerAngle[i];
-      rq.handlebarSteer.rotation.y = rqSteerAngle[i] * 0.72;
-      rq.driverMesh.rotation.y = rqSteerAngle[i] * 0.22;
-      rq.driverMesh.rotation.z = -steerLean * 0.4;
-      rq.paxGrp.rotation.z = -steerLean * 0.58;
-      const wSpin = (rq.speed * dt) / 0.22;
-      for (let wi = 0; wi < rq.wheelPivots.length; wi++) rq.wheelPivots[wi].rotation.x += wSpin;
+      const curbBlend = THREE.MathUtils.clamp((29.38 - rq.x) / 0.65, 0, 1);
+      rq.mesh.position.set(rq.x, 0.014 + curbBlend * 0.032, rq.z);
+      rq.mesh.rotation.set(0, rq.yaw, -0.072 * curbBlend);
     }
 
-    // Opposite-side sandy shoulder Rakshas (driver only, tilted casually off-asphalt)
-    rakshaOppNorthBuilt.group.position.y = 0.028 + Math.sin(timeSec * 29) * 0.0018;
-    rakshaOppNorthBuilt.group.rotation.z = 0.05;
-    rakshaOppNorthBuilt.frontForkSteer.rotation.y = -0.18;
-    rakshaOppSouthBuilt.group.position.y = 0.018;
-    rakshaOppSouthBuilt.group.rotation.z = 0.04;
-    rakshaOppSouthBuilt.frontForkSteer.rotation.y = 0.14;
-
-    // 2. North Street Westbound Raksha — real front-fork bicycle steering & passenger mix!
-    const nBumpSlow = Math.abs(northRakState.x - 12.2) < 2.2 ? 3.8 : 99;
-    const prevNSpeed = northRakState.speed;
-    if (northRakPassTimer > 0) northRakPassTimer -= dt;
-    let nTgtZ = -2.65;
-    let nTgtSpeed = Math.min(northRakState.cruiseSpeed, nBumpSlow);
-    if (northRakState.state === 'cruising') {
-      if (
-        !northRakState.stoppedThisPass &&
-        !northRakState.hasPassengers &&
-        northRakState.x <= northRakState.targetStopX + 6.5 &&
-        northRakState.x > northRakState.targetStopX + 0.4
-      ) {
-        northRakState.state = 'pulling_off';
-      }
-    } else if (northRakState.state === 'pulling_off') {
-      const distLeft = northRakState.x - northRakState.targetStopX;
-      nTgtZ = northRakState.targetStopZ;
-      nTgtSpeed = Math.min(northRakState.cruiseSpeed * 0.78, Math.max(0.75, Math.sqrt(Math.max(0.1, distLeft) * 4.0)));
-      if (distLeft <= 0.18) {
-        northRakState.state = 'stopped';
-        northRakState.speed = 0;
-        northRakState.stoppedThisPass = true;
-        northRakState.paxCount = 0;
-        northRakState.hasPassengers = false;
-        cruisingRakshaNorthBuilt.setPassengers(0);
-        northRakState.stopTimer = 3.2 + qRand() * 5.2;
-        northRakState.engineOn = qRand() < 0.6;
-      }
-    } else if (northRakState.state === 'stopped') {
-      nTgtZ = northRakState.targetStopZ;
-      nTgtSpeed = 0;
-      northRakState.stopTimer -= dt;
-      if (northRakState.stopTimer <= 0) {
-        northRakState.engineOn = true;
-        northRakState.state = 'pulling_in';
-      }
-    } else {
-      nTgtZ = -2.65;
-      if (Math.abs(northRakState.z + 2.65) < 0.18 && Math.abs(wrapAngle(northRakState.yaw + Math.PI / 2)) < 0.16) {
-        northRakState.state = 'cruising';
-      }
-    }
-    // Slip around any North-street car blocking directly ahead with a real steering curve
-    let nDesiredPassZ = northRakPassTimer > 0 ? northRakPassZ : 0;
-    for (let c = 0; c < carAgents.length; c++) {
-      const car = carAgents[c];
-      const zDiff = Math.abs(car.z - northRakState.z);
-      const cGap = northRakState.x - car.x; // westbound (-X)
-      if (zDiff < 1.5 && cGap > -0.2 && cGap < 7.8) {
-        if (car.z > -2.3) {
-          nDesiredPassZ = -0.78;
-          northRakPassTimer = 1.0;
-          nTgtSpeed = Math.min(nTgtSpeed, Math.max(2.8, northRakState.cruiseSpeed * 0.9));
-        } else {
-          nTgtSpeed = cGap < 3.4 ? 0 : Math.min(nTgtSpeed, Math.max(0.7, car.speed * 0.88));
+    // 2. Lightweight North-street westbound Raksha (calm cruise + occasional pull-over)
+    {
+      let nTgtZ = -2.65;
+      let nTgtSpeed = northRakState.cruiseSpeed;
+      if (northRakState.state === "cruising") {
+        if (
+          !northRakState.stoppedThisPass &&
+          !northRakState.hasPassengers &&
+          northRakState.x <= northRakState.targetStopX + 6.0 &&
+          northRakState.x > northRakState.targetStopX + 0.4
+        ) {
+          northRakState.state = "pulling_off";
         }
+      } else if (northRakState.state === "pulling_off") {
+        const distLeft = northRakState.x - northRakState.targetStopX;
+        nTgtZ = northRakState.targetStopZ;
+        nTgtSpeed = distLeft > 0.35 ? Math.min(northRakState.cruiseSpeed * 0.68, Math.max(0.75, distLeft * 0.65)) : 0;
+        if (distLeft <= 0.35) {
+          northRakState.state = "stopped";
+          northRakState.speed = 0;
+          northRakState.stoppedThisPass = true;
+          northRakState.paxCount = 0;
+          northRakState.hasPassengers = false;
+          cruisingRakshaNorthBuilt.setPassengers(0);
+          northRakState.stopTimer = 5.0 + qRand() * 7.0;
+        }
+      } else if (northRakState.state === "stopped") {
+        nTgtZ = northRakState.targetStopZ;
+        nTgtSpeed = 0;
+        northRakState.stopTimer -= dt;
+        if (northRakState.stopTimer <= 0) northRakState.state = "pulling_in";
+      } else if (northRakState.state === "pulling_in") {
+        if (Math.abs(northRakState.z + 2.65) < 0.14) northRakState.state = "cruising";
       }
-    }
-    northRakPassZ = THREE.MathUtils.damp(northRakPassZ, nDesiredPassZ, 4.5, dt);
-    if (northRakState.state === 'cruising') nTgtZ = -2.65 + northRakPassZ;
-    northRakState.speed = THREE.MathUtils.damp(
-      northRakState.speed,
-      nTgtSpeed,
-      nTgtSpeed < northRakState.speed ? 4.8 : 3.2,
-      dt
-    );
-    let nYawRate = 0;
-    if (northRakState.state !== 'stopped') {
-      const lookDist = THREE.MathUtils.clamp(2.0 + northRakState.speed * 0.28, 2.0, 4.0);
-      const desiredNSteer = computePursuitSteer(
-        northRakState.x,
-        northRakState.z,
-        northRakState.yaw,
-        northRakState.x - lookDist,
-        nTgtZ,
-        RQ_WHEELBASE,
-        RQ_MAX_STEER
-      );
-      northRakState.steerAngle = THREE.MathUtils.damp(northRakState.steerAngle, desiredNSteer, 8.2, dt);
-      nYawRate = (northRakState.speed / RQ_WHEELBASE) * Math.tan(northRakState.steerAngle);
-      northRakState.yaw = dampAngle(
-        northRakState.yaw,
-        wrapAngle(northRakState.yaw + nYawRate * dt),
-        18.0,
-        dt
-      );
-      northRakState.vx = Math.sin(northRakState.yaw) * northRakState.speed;
-      northRakState.vz = Math.cos(northRakState.yaw) * northRakState.speed;
-      northRakState.x += northRakState.vx * dt;
-      northRakState.z += northRakState.vz * dt;
-    } else {
-      northRakState.steerAngle = THREE.MathUtils.damp(northRakState.steerAngle, -0.14, 3.6, dt);
-    }
-    if (northRakState.x < -22.0) {
-      northRakState.x = 43.0 + qRand() * 9.0;
-      northRakState.z = -2.65;
-      northRakState.yaw = -Math.PI / 2;
-      northRakState.steerAngle = 0;
-      northRakState.cruiseSpeed = 8.2 + qRand() * 2.4;
-      const nextNPax = pickMovingRakshaPax();
-      northRakState.paxCount = nextNPax;
-      northRakState.hasPassengers = nextNPax > 0;
-      cruisingRakshaNorthBuilt.setPassengers(nextNPax);
-      northRakState.stoppedThisPass = northRakState.hasPassengers || qRand() >= 0.55;
-      northRakState.targetStopX = qRand() < 0.65 ? 9.8 + qRand() * 4.4 : 18.0 + qRand() * 5.8;
-      northRakState.targetStopZ = -3.46 - qRand() * 0.16;
-      northRakPassZ = 0;
-      northRakPassTimer = 0;
-      northRakState.state = 'cruising';
-    }
-    northRakState.pitch = THREE.MathUtils.damp(
-      northRakState.pitch,
-      THREE.MathUtils.clamp(-((northRakState.speed - prevNSpeed) / dt) * 0.011, -0.044, 0.044),
-      6.4,
-      dt
-    );
-    const nTargetRoll =
-      northRakState.state === 'stopped' ? 0 : THREE.MathUtils.clamp(-northRakState.speed * nYawRate * 0.011, -0.055, 0.055);
-    northRakState.roll = THREE.MathUtils.damp(northRakState.roll, nTargetRoll, 6.4, dt);
-    const nBumpHop = Math.max(0, 1 - Math.abs(northRakState.x - 12.2) / 0.7) * 0.03 * Math.min(1, northRakState.speed / 2);
-    cruisingRakshaNorth.position.set(
-      northRakState.x,
-      0.02 + nBumpHop + (northRakState.state === 'stopped' && northRakState.engineOn ? Math.sin(timeSec * 31) * 0.002 : 0),
-      northRakState.z
-    );
-    cruisingRakshaNorth.rotation.y = northRakState.yaw;
-    cruisingRakshaNorth.rotation.x = northRakState.pitch;
-    cruisingRakshaNorth.rotation.z = northRakState.roll;
-    cruisingRakshaNorthBuilt.frontForkSteer.rotation.y = northRakState.steerAngle;
-    cruisingRakshaNorthBuilt.handlebarSteer.rotation.y = northRakState.steerAngle * 0.72;
-    cruisingRakshaNorthBuilt.driverMesh.rotation.y = northRakState.steerAngle * 0.22;
-    cruisingRakshaNorthBuilt.paxGrp.rotation.z = -northRakState.roll * 0.58;
-    const nwSpin = (northRakState.speed * dt) / 0.22;
-    for (let wi = 0; wi < cruisingRakshaNorthBuilt.wheelPivots.length; wi++) {
-      cruisingRakshaNorthBuilt.wheelPivots[wi].rotation.x += nwSpin;
+
+      if (northRakState.state !== "stopped") {
+        let nGap = 999;
+        for (let c = 0; c < carAgents.length; c++) {
+          const car = carAgents[c];
+          const gap = northRakState.x - car.x;
+          if (gap > 0 && gap < nGap && Math.abs(car.z - northRakState.z) < 1.6) {
+            nGap = gap;
+          }
+        }
+        if (nGap <= 4.2) nTgtSpeed = 0;
+        else if (nGap < 10.0) nTgtSpeed *= (nGap - 4.2) / 5.8;
+
+        northRakState.speed = THREE.MathUtils.damp(northRakState.speed, nTgtSpeed, nTgtSpeed < northRakState.speed ? 6.0 : 2.8, dt);
+        northRakState.x -= northRakState.speed * dt;
+        northRakState.z = THREE.MathUtils.damp(northRakState.z, nTgtZ, 2.2, dt);
+        northRakState.yaw = dampAngle(
+          northRakState.yaw,
+          -Math.PI / 2 + THREE.MathUtils.clamp((northRakState.z - nTgtZ) * 0.45, -0.22, 0.22),
+          4.5,
+          dt
+        );
+      } else {
+        northRakState.speed = 0;
+        northRakState.yaw = dampAngle(northRakState.yaw, -Math.PI / 2, 4.0, dt);
+      }
+
+      if (northRakState.x < -22.0) {
+        northRakState.x = 43.0 + qRand() * 9.0;
+        northRakState.z = -2.65;
+        northRakState.yaw = -Math.PI / 2;
+        northRakState.cruiseSpeed = 6.8 + qRand() * 2.0;
+        northRakState.speed = northRakState.cruiseSpeed * 0.9;
+        const nextNPax = pickMovingRakshaPax();
+        northRakState.paxCount = nextNPax;
+        northRakState.hasPassengers = nextNPax > 0;
+        cruisingRakshaNorthBuilt.setPassengers(nextNPax);
+        northRakState.stoppedThisPass = northRakState.hasPassengers || qRand() >= 0.5;
+        northRakState.targetStopX = 10.5 + qRand() * 11.0;
+        northRakState.targetStopZ = -3.48;
+        northRakState.state = "cruising";
+      }
+
+      cruisingRakshaNorth.position.set(northRakState.x, 0.02, northRakState.z);
+      cruisingRakshaNorth.rotation.set(0, northRakState.yaw, 0);
     }
 
-    // 3. Brisk, Flexible Cars — TRUE Ackermann/Bicycle Steering, Real Overtaking Curves & Reverse-Wiggle Escape!
+    // 3. Lightweight car traffic loop (clean lane-following + SE corner arc, no wheel/pitch/bump/dust/SAT)
     for (let i = 0; i < carAgents.length; i++) {
       const c = carAgents[i];
-      const prevCSpeed = c.speed;
-      if (carReverseCd[i] > 0) carReverseCd[i] -= dt;
-      if (carOvertakeTimer[i] > 0) carOvertakeTimer[i] -= dt;
-
+      let targetSpeed = c.cruiseSpeed;
       let minGap = 999;
-      let aheadSpeed = c.cruiseSpeed;
-      let aheadLatOffset = 0;
-      let aheadHalfW = 0.9;
-      let aheadHalfL = 2.2;
-      let aheadIdx = -1;
-      let aheadIsCross = false;
-      let aheadMovingFast = false;
+      let aheadHalfL = 2.0;
+      let leaderSpeed = c.cruiseSpeed;
 
-      // Scan ahead: same-direction vehicles + genuine cross-traffic entering our path
-      for (let j = 0; j < carAgents.length; j++) {
-        if (i === j) continue;
-        const o = carAgents[j];
-        if (c.axis === o.axis && c.dir === o.dir) {
-          const gap = c.axis === 'z' ? (o.z - c.z) * c.dir : (o.x - c.x) * c.dir;
-          const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
-          if (gap > 0 && gap < minGap && lat < c.halfW + o.halfW + 0.16) {
-            minGap = gap;
-            aheadSpeed = o.speed;
-            aheadLatOffset = c.axis === 'z' ? o.x - c.laneCoord : o.z - c.laneCoord;
-            aheadHalfW = o.halfW;
-            aheadHalfL = o.halfL;
-            aheadIdx = j;
-            aheadIsCross = false;
-          }
-        } else if (c.axis === o.axis && c.dir !== o.dir) {
-          // Head-on check when overtaking or drifting close to opposing traffic
-          const gap = c.axis === 'z' ? (o.z - c.z) * c.dir : (o.x - c.x) * c.dir;
-          const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
-          if (gap > 0 && gap < Math.min(minGap, 12.5) && lat < c.halfW + o.halfW + 0.16) {
-            minGap = gap;
-            aheadSpeed = 0;
-            aheadLatOffset = c.axis === 'z' ? o.x - c.laneCoord : o.z - c.laneCoord;
-            aheadHalfW = o.halfW;
-            aheadHalfL = o.halfL;
-            aheadIdx = -1;
-            aheadIsCross = false;
-          }
-        } else if (c.axis !== o.axis) {
-          const along = c.axis === 'z' ? (o.z - c.z) * c.dir : (o.x - c.x) * c.dir;
-          const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
-          if (along > 0.25 && along < 6.6 && lat < c.halfW + o.halfL + 0.36) {
-            if (along < minGap) {
-              minGap = along;
-              aheadSpeed = 0;
-              aheadIdx = -1;
-              aheadIsCross = true;
-              aheadMovingFast = o.speed > 4.2 && along > 3.2;
-            }
-          }
-        }
-      }
-
-      // East cars yield lightly only if a raksha genuinely encroaches into the car lane
-      if (c.axis === 'z') {
-        for (let r = 0; r < rakshaQueue.length; r++) {
-          const rq = rakshaQueue[r];
-          const gap = (rq.z - c.z) * c.dir;
-          if (gap > 0 && gap < 6.0 && Math.abs(rq.x - c.x) < c.halfW + 0.62) {
-            if (gap < minGap) {
+      // Check only same-axis vehicles ahead in the same lane (O(1)-cost per car)
+      if (!(c.turnSE && c.turnState === "turning")) {
+        for (let j = 0; j < carAgents.length; j++) {
+          if (i === j) continue;
+          const o = carAgents[j];
+          if (c.axis === "z") {
+            if (Math.abs(o.x - c.x) > c.halfW + o.halfW + 0.55) continue;
+            const gap = (o.z - c.z) * c.dir;
+            if (gap > 0 && gap < minGap) {
               minGap = gap;
-              aheadSpeed = rq.speed;
-              aheadLatOffset = rq.x - c.laneCoord;
-              aheadHalfW = 0.62;
-              aheadHalfL = 1.22;
-              aheadIdx = -1;
-              aheadIsCross = false;
-            }
-          }
-        }
-        if (activeTransport && activeTransport.z > -18 && activeTransport.z < 36) {
-          const tGap = (activeTransport.z - c.z) * c.dir;
-          if (tGap > 0 && tGap < 7.5 && Math.abs(activeTransport.x - c.x) < c.halfW + activeTransport.halfW + 0.15) {
-            if (tGap < minGap) {
-              minGap = tGap;
-              aheadSpeed = activeTransport.speed;
-              aheadLatOffset = activeTransport.x - c.laneCoord;
-              aheadHalfW = activeTransport.halfW;
-              aheadHalfL = activeTransport.halfL;
-              aheadIdx = -1;
-              aheadIsCross = false;
-            }
-          }
-        }
-      }
-
-      // Realistic speed-hump slowdown
-      let cBumpCap = 99;
-      if (c.axis === 'z') {
-        const distToBump = (9.8 - c.z) * c.dir;
-        if (distToBump > -0.9 && distToBump < 3.6) cBumpCap = 4.4;
-      } else if (!c.dirtRoad) {
-        const distToBump = (12.2 - c.x) * c.dir;
-        if (distToBump > -0.9 && distToBump < 3.4) cBumpCap = 4.2;
-      }
-
-      const baseTarget = Math.min(
-        c.cruiseSpeed * carDriverMult[i] * (0.94 + Math.sin(timeSec * 0.42 + c.phase) * 0.06),
-        cBumpCap
-      );
-      let tgtSpeed = baseTarget;
-
-      // Occasional realistic minor human mistakes (brief hesitation / mild lane drift)
-      carHesitateCd[i] -= dt;
-      if (carHesitateTimer[i] > 0) {
-        carHesitateTimer[i] -= dt;
-        tgtSpeed = Math.min(tgtSpeed, 1.1);
-      } else if (carHesitateCd[i] <= 0 && c.speed > 2.5 && c.turnState !== 'turning') {
-        carHesitateCd[i] = 14.0 + qRand() * 18.0;
-        if (qRand() < 0.42) {
-          carHesitateTimer[i] = 0.65 + qRand() * 0.95;
-        } else {
-          carMistakeTimer[i] = 0.8 + qRand() * 0.7;
-          carMistakeBias[i] = (qRand() < 0.5 ? -1 : 1) * (c.dirtRoad ? 0.26 : 0.2);
-        }
-      }
-      if (carMistakeTimer[i] > 0) {
-        carMistakeTimer[i] -= dt;
-      } else {
-        carMistakeBias[i] = THREE.MathUtils.damp(carMistakeBias[i], 0, 3.0, dt);
-      }
-
-      // Logical Physical-Vehicle-Driven Bottlenecks
-      let isPinchHolder = false;
-      if (jamActive) {
-        if (eastJamScenario === 'hiace_boarding_choke' && i === pinchVehicleIdx && c.axis === 'z' && c.z > 9.5 && c.z < 18.0) {
-          isPinchHolder = true;
-        } else if (eastJamScenario === 'ne_junction_box') {
-          if (i === pinchVehicleIdx && c.axis === 'z' && c.z > -3.0 && c.z < 3.0) {
-            isPinchHolder = true;
-          }
-          if (i === pinchNorthIdx && c.axis === 'x' && c.z < 1.5 && c.x > 28.0 && c.x < 35.0) {
-            isPinchHolder = true;
-          }
-        } else if (eastJamScenario === 'se_turn_gridlock') {
-          if (i === pinchVehicleIdx && c.axis === 'z' && c.z > 21.0 && c.z < 27.0) {
-            isPinchHolder = true;
-          }
-        } else if (eastJamScenario === 'two_way_bottleneck' && i === pinchVehicleIdx && c.axis === 'z' && c.z > 6.0 && c.z < 20.0) {
-          tgtSpeed = Math.min(tgtSpeed, 1.85 + Math.max(0, Math.sin(timeSec * 1.4 + c.phase)) * 0.65);
-        }
-      }
-      if (isPinchHolder) {
-        tgtSpeed = jamSpillover ? Math.max(0, Math.sin(timeSec * 1.9 + c.phase) * 0.65) : 0.0;
-      }
-
-      if (c.pauseTimer > 0) {
-        c.pauseTimer -= dt;
-        tgtSpeed = 0;
-      } else if (!jamActive) {
-        const curPos = c.axis === 'z' ? c.z : c.x;
-        if (!c.pausedThisPass && Math.abs(curPos - c.pauseAtCoord) < 0.85) {
-          c.pauseTimer = 0.9 + qRand() * 1.2;
-          c.pausedThisPass = true;
-          tgtSpeed = 0;
-        }
-      }
-
-      // Check lane clearance helper for real overtaking state machine
-      const checkSideClear = (candOffset: number): boolean => {
-        if (c.axis === 'z') {
-          const targetX = c.laneCoord + candOffset;
-          if (targetX < 30.48 || targetX > 33.12) return false;
-          for (let j = 0; j < carAgents.length; j++) {
-            if (j === i) continue;
-            const o = carAgents[j];
-            if (Math.abs(o.z - c.z) < o.halfL + c.halfL + 2.4) {
-              if (Math.abs(o.x - targetX) < o.halfW + c.halfW + 0.22) return false;
-            }
-          }
-          if (candOffset < -0.5) {
-            for (let r = 0; r < rakshaQueue.length; r++) {
-              const rq = rakshaQueue[r];
-              const zWinAhead = rq.state === 'stopped' ? c.halfL + 1.6 : c.halfL + 6.2;
-              const zWinBehind = rq.state === 'stopped' ? c.halfL + 1.4 : c.halfL + 2.8;
-              if (rq.z < c.z + zWinBehind && rq.z > c.z - zWinAhead && Math.abs(rq.x - targetX) < c.halfW + 0.72) {
-                return false;
-              }
-            }
-          }
-          return true;
-        }
-        const targetZ = c.laneCoord + candOffset;
-        for (let j = 0; j < carAgents.length; j++) {
-          if (j === i) continue;
-          const o = carAgents[j];
-          const xNeed = o.dir !== c.dir ? o.halfL + c.halfL + 10.5 : o.halfL + c.halfL + 4.2;
-          if (Math.abs(o.x - c.x) < xNeed && Math.abs(o.z - targetZ) < o.halfW + c.halfW + 0.14) {
-            return false;
-          }
-        }
-        if (!c.dirtRoad && Math.abs(northRakState.x - c.x) < 9.5 && Math.abs(northRakState.z - targetZ) < c.halfW + 0.78) {
-          return false;
-        }
-        return true;
-      };
-
-      // Check rear clearance before executing a reverse-and-steer wiggle
-      const isRearClear = (): boolean => {
-        for (let j = 0; j < carAgents.length; j++) {
-          if (j === i) continue;
-          const o = carAgents[j];
-          if (o.axis !== c.axis || o.dir !== c.dir) continue;
-          const rearGap = c.axis === 'z' ? (c.z - o.z) * c.dir : (c.x - o.x) * c.dir;
-          const lat = c.axis === 'z' ? Math.abs(o.x - c.x) : Math.abs(o.z - c.z);
-          if (rearGap > 0 && rearGap < c.halfL + o.halfL + 1.9 && lat < c.halfW + o.halfW + 0.25) {
-            return false;
-          }
-        }
-        return true;
-      };
-
-      // Bumper-to-bumper following distance
-      const safeStopGap = c.halfL + aheadHalfL + 0.62;
-      const blockedBySlow =
-        !isPinchHolder &&
-        c.pauseTimer <= 0 &&
-        !aheadIsCross &&
-        minGap < safeStopGap + 7.2 &&
-        aheadSpeed < baseTarget * 0.85;
-
-      // EXPLICIT REAL OVERTAKING STATE MACHINE (pulling_out -> passing -> merging_back)
-      let desiredLatOff = carLaneBias[i] + carMistakeBias[i];
-      let peekIntent = 0;
-      const curLatOff = c.axis === 'z' ? c.x - c.laneCoord : c.z - c.laneCoord;
-
-      if (c.turnState === 'turning' || isPinchHolder || c.pauseTimer > 0) {
-        if (carOvertakeState[i] !== 'lane' && c.turnState === 'turning') {
-          carOvertakeState[i] = 'lane';
-          carOvertakeOffset[i] = 0;
-          carOvertakeTargetIdx[i] = -1;
-        }
-      } else if (carOvertakeState[i] === 'lane') {
-        if (blockedBySlow) {
-          carStuckTimer[i] += dt * (1.0 + carBoldness[i] * 0.95);
-        } else {
-          carStuckTimer[i] = Math.max(0, carStuckTimer[i] - dt * 0.9);
-        }
-        if (carStuckTimer[i] > 0.28 && blockedBySlow) {
-          const cands =
-            c.axis === 'z'
-              ? [-2.02, 0.5]
-              : c.dirtRoad
-                ? [c.dir === 1 ? -1.16 : 1.16]
-                : [-1.92];
-          let chosen: number | null = null;
-          for (let ci = 0; ci < cands.length; ci++) {
-            if (checkSideClear(cands[ci])) {
-              chosen = cands[ci];
-              break;
-            }
-          }
-          if (chosen !== null) {
-            carOvertakeState[i] = 'pulling_out';
-            carOvertakeOffset[i] = chosen;
-            carOvertakeTargetIdx[i] = aheadIdx;
-            carOvertakeTimer[i] = 4.2;
-            // If boxed in WAY too close to turn out cleanly without clipping, execute a real reverse-and-steer wiggle!
-            if (
-              minGap < c.halfL + aheadHalfL + 0.85 &&
-              c.speed < 1.2 &&
-              carReverseCd[i] <= 0 &&
-              isRearClear()
-            ) {
-              const pDx = c.axis === 'z' ? chosen : 0;
-              const pDz = c.axis === 'z' ? 0 : chosen;
-              const wantSign = Math.sign(Math.cos(c.yaw) * pDx - Math.sin(c.yaw) * pDz) || 1;
-              carReverseTimer[i] = 0.58;
-              carReverseSteer[i] = -wantSign * c.maxSteer * 0.88; // crank front wheels OPPOSITE while backing up!
-              carReverseCd[i] = 6.5;
+              aheadHalfL = o.halfL;
+              leaderSpeed = o.axis === "z" && o.dir === c.dir ? o.speed : 0;
             }
           } else {
-            // Both sides busy right now -> visibly angle front wheels toward the open gap to show intent!
-            peekIntent = c.axis === 'z' ? 0.18 : c.dir === 1 ? 0.14 : -0.14;
+            if (Math.abs(o.z - c.z) > c.halfW + o.halfW + 0.55) continue;
+            const gap = (o.x - c.x) * c.dir;
+            if (gap > 0 && gap < minGap) {
+              minGap = gap;
+              aheadHalfL = o.halfL;
+              leaderSpeed = o.axis === "x" && o.dir === c.dir ? o.speed : 0;
+            }
           }
         }
-      } else if (carOvertakeState[i] === 'pulling_out') {
-        desiredLatOff = carOvertakeOffset[i];
-        tgtSpeed = Math.min(baseTarget * 1.2, cBumpCap);
-        // Abort cleanly if passing lane suddenly gets closed or maneuver times out
-        if (
-          carOvertakeTimer[i] <= 0 ||
-          (Math.abs(curLatOff - carOvertakeOffset[i]) > 0.72 && !checkSideClear(carOvertakeOffset[i]))
-        ) {
-          carOvertakeState[i] = 'merging_back';
-          carOvertakeOffset[i] = 0;
-          carOvertakeTargetIdx[i] = -1;
-        } else if (Math.abs(curLatOff - carOvertakeOffset[i]) < 0.34) {
-          carOvertakeState[i] = 'passing';
-          carOvertakeTimer[i] = 3.2;
-        }
-      } else if (carOvertakeState[i] === 'passing') {
-        desiredLatOff = carOvertakeOffset[i];
-        tgtSpeed = Math.min(baseTarget * 1.24, cBumpCap);
-        let clearedBlocker = carOvertakeTimer[i] <= 0;
-        const tid = carOvertakeTargetIdx[i];
-        if (tid >= 0 && tid < carAgents.length) {
-          const b = carAgents[tid];
-          const passedDist = c.axis === 'z' ? (c.z - b.z) * c.dir : (c.x - b.x) * c.dir;
-          if (passedDist > c.halfL + b.halfL + 1.45) clearedBlocker = true;
-        } else if (minGap > safeStopGap + 5.0) {
-          clearedBlocker = true;
-        }
-        if (clearedBlocker) {
-          carOvertakeState[i] = 'merging_back';
-          carOvertakeOffset[i] = 0;
-          carOvertakeTargetIdx[i] = -1;
-        }
-      } else {
-        // merging_back: smoothly steer back into lane center
-        desiredLatOff = carLaneBias[i];
-        if (Math.abs(curLatOff - desiredLatOff) < 0.24) {
-          carOvertakeState[i] = 'lane';
-          carStuckTimer[i] = 0;
-        }
-      }
-
-      // If genuinely laterally clear of the blocker during an overtake, release trailing brake!
-      const isOvertaking = carOvertakeState[i] === 'pulling_out' || carOvertakeState[i] === 'passing';
-      if (isOvertaking && !aheadIsCross && Math.abs(curLatOff - aheadLatOffset) > c.halfW + aheadHalfW + 0.04) {
-        minGap = Math.max(minGap, safeStopGap + 3.2);
-      }
-
-      if (minGap < safeStopGap) {
-        // While pulling out into an open lane, creep gently with wheels cranked instead of freezing stiff!
-        if (isOvertaking && checkSideClear(carOvertakeOffset[i]) && minGap > c.halfL + aheadHalfL + 0.28) {
-          tgtSpeed = Math.min(tgtSpeed, 1.85);
-        } else {
-          tgtSpeed = aheadIsCross && aheadMovingFast ? Math.min(tgtSpeed, 2.2) : 0;
-        }
-      } else if (minGap < safeStopGap + 3.8) {
-        tgtSpeed = Math.min(tgtSpeed, Math.max(0.65, aheadSpeed * (carBoldness[i] > 0.72 ? 1.02 : 0.94)));
-      }
-
-      // Anti-deadlock tracker at junctions + hard global anti-gridlock watchdog
-      const nearJunction =
-        (c.axis === 'z' && (Math.abs(c.z + 1.5) < 4.5 || Math.abs(c.z - 25.2) < 4.5)) ||
-        (c.axis === 'x' && Math.abs(c.x - 32.0) < 5.0);
-      if (Math.abs(c.speed) < 0.25 && !isPinchHolder && c.pauseTimer <= 0 && carReverseTimer[i] <= 0) {
-        carWaitTimer[i] += dt;
-        if (nearJunction && carWaitTimer[i] > 2.4 + (i % 3) * 0.35 && minGap > c.halfL + 1.2) {
-          tgtSpeed = Math.max(tgtSpeed, 4.0);
-        }
-      } else {
-        carWaitTimer[i] = Math.max(0, carWaitTimer[i] - dt * 1.8);
-      }
-
-      // Hard watchdog guarantees NO vehicle EVER stays deadlocked anywhere near 1 minute!
-      if (Math.abs(c.speed) < 0.45) {
-        carDeadlockTimer[i] += dt;
-        if (carDeadlockTimer[i] > 10.0 && aheadIsCross) {
-          // Stop stalling for perpendicular hesitation after 10s — creep cleanly through
-          tgtSpeed = Math.max(tgtSpeed, 2.2);
-        }
-        if (carDeadlockTimer[i] > 18.0) {
-          // Force-release any lingering pinch/pause/deadlock so traffic ALWAYS keeps flowing
-          c.pauseTimer = 0;
-          carWakeDelay[i] = 0;
-          if (i === pinchVehicleIdx) pinchVehicleIdx = -1;
-          if (i === pinchNorthIdx) pinchNorthIdx = -1;
-          if (eastJamPhase !== 'free') {
-            eastJamPhase = 'clearing';
-            eastJamTimer = Math.min(eastJamTimer, 2.0);
+        // Also yield gently to active patient transport vehicle if crossing directly ahead
+        if (activeTransport && c.axis === "z") {
+          const gap = (activeTransport.z - c.z) * c.dir;
+          if (gap > 0 && gap < minGap && Math.abs(activeTransport.x - c.x) < c.halfW + activeTransport.halfW + 0.6) {
+            minGap = gap;
+            aheadHalfL = activeTransport.halfL;
+            leaderSpeed = 0;
           }
-          if (c.turnState === 'turning') {
-            carOvertakeState[i] = 'lane';
-          }
-          tgtSpeed = Math.max(tgtSpeed, 2.8);
-          desiredLatOff = c.axis === 'z' ? Math.max(-1.6, Math.min(0.45, -0.55)) : desiredLatOff;
-        }
-      } else {
-        carDeadlockTimer[i] = Math.max(0, carDeadlockTimer[i] - dt * 2.5);
-      }
-
-      // Crisp human reaction delay when waking up from a dead stop
-      if (carReverseTimer[i] <= 0) {
-        if (Math.abs(c.speed) < 0.18 && tgtSpeed <= 0.1) {
-          if (carWakeDelay[i] <= 0.01) carWakeDelay[i] = 0.12 + (1 - carBoldness[i]) * 0.3;
-        } else if (tgtSpeed > 0.3 && carWakeDelay[i] > 0) {
-          carWakeDelay[i] -= dt;
-          tgtSpeed = 0;
         }
       }
 
-      if (c.dirtRoad && tgtSpeed > 0.2) {
-        tgtSpeed *= 0.89 + Math.sin(timeSec * 0.78 + c.phase) * 0.09;
+      const safeGap = c.halfL + aheadHalfL + 1.8;
+      if (minGap <= safeGap) {
+        targetSpeed = 0;
+      } else if (minGap < safeGap + 7.5) {
+        const blend = (minGap - safeGap) / 7.5;
+        targetSpeed = Math.min(targetSpeed, leaderSpeed + (targetSpeed - leaderSpeed) * blend);
       }
 
-      // Active reverse-and-steer wiggle overrides forward speed briefly
-      const isReversing = carReverseTimer[i] > 0;
-      if (isReversing) {
-        carReverseTimer[i] -= dt;
-        tgtSpeed = -1.65;
+      // Smooth SE corner turn from South dirt road (+X) onto East main road (-Z)
+      const turnRadius = 2.9;
+      const arcCenterX = 32.55 - turnRadius;
+      const arcCenterZ = 26.82 - turnRadius;
+      if (c.turnSE && c.turnState === "approach" && c.x >= arcCenterX) {
+        c.turnState = "turning";
+        c.turnTheta = 0;
       }
 
-      const lateBrake = !isReversing && tgtSpeed < c.speed - 2.6 && minGap < safeStopGap + 1.8 && carBoldness[i] > 0.65;
-      const cRate = isReversing ? 5.8 : tgtSpeed < c.speed ? (lateBrake ? 6.4 : 4.9) : 2.7 * carDriverMult[i];
-      c.speed = THREE.MathUtils.damp(c.speed, tgtSpeed, cRate, dt);
-
-      carPassLat[i] = desiredLatOff;
-      carPeekYaw[i] = THREE.MathUtils.damp(carPeekYaw[i], peekIntent, 4.0, dt);
-
-      let yawRate = 0;
-      // SE corner turn driven by REAL Pure-Pursuit front-wheel steering along smooth arc waypoints!
-      if (c.turnSE && c.turnState === 'turning') {
-        const theta = c.turnTheta ?? 0;
-        const turnR = carTurnR[i];
-        const arcCenterX = 32.55 - turnR;
-        const arcCenterZ = 26.82 - turnR;
-        const turnSpeed = minGap < safeStopGap ? 0.0 : 4.5 + carBoldness[i] * 1.3;
-        c.speed = THREE.MathUtils.damp(c.speed, turnSpeed, 5.0, dt);
-
-        // Advance lookahead arc angle smoothly along the corner
-        const lookTheta = Math.min(Math.PI / 2, theta + 0.62);
-        const lx = arcCenterX + turnR * Math.sin(lookTheta);
-        const lz = lookTheta >= Math.PI / 2 - 0.01 ? arcCenterZ - 2.2 : arcCenterZ + turnR * Math.cos(lookTheta);
-        const desiredSteer = computePursuitSteer(c.x, c.z, c.yaw, lx, lz, c.wheelbase, c.maxSteer);
-        c.steerAngle = THREE.MathUtils.damp(c.steerAngle, desiredSteer, 7.6, dt);
-
-        yawRate = (c.speed / c.wheelbase) * Math.tan(c.steerAngle);
-        c.yaw = wrapAngle(c.yaw + yawRate * dt);
-        c.x += Math.sin(c.yaw) * c.speed * dt;
-        c.z += Math.cos(c.yaw) * c.speed * dt;
-
-        // Track progress theta from closest position on arc
-        const estTheta = Math.atan2(Math.max(0, c.x - arcCenterX), Math.max(0, c.z - arcCenterZ));
-        c.turnTheta = Math.max(theta, Math.min(Math.PI / 2, estTheta));
-        if (c.z <= arcCenterZ + 0.25 || c.turnTheta >= Math.PI / 2 - 0.06) {
-          c.axis = 'z';
+      if (c.turnSE && c.turnState === "turning") {
+        const tSpd = Math.min(targetSpeed, 4.6);
+        c.speed = THREE.MathUtils.damp(c.speed, tSpd, 4.5, dt);
+        const theta = (c.turnTheta ?? 0) + (c.speed * dt) / turnRadius;
+        c.turnTheta = Math.min(Math.PI / 2, theta);
+        c.x = arcCenterX + turnRadius * Math.sin(c.turnTheta);
+        c.z = arcCenterZ + turnRadius * Math.cos(c.turnTheta);
+        c.yaw = Math.PI / 2 + c.turnTheta;
+        if (c.turnTheta >= Math.PI / 2 - 0.01) {
+          c.axis = "z";
           c.dir = -1;
           c.laneCoord = 32.55;
-          c.turnState = 'done';
+          c.x = 32.55;
+          c.yaw = Math.PI;
+          c.turnState = "done";
           c.dirtRoad = false;
         }
-      } else if (c.axis === 'z') {
-        const pullRightOff = c.pauseTimer > 0 || isPinchHolder ? 0.34 : 0;
-        const naturalWeave =
-          carOvertakeState[i] === 'lane'
-            ? desiredLatOff + Math.sin(timeSec * 0.42 + c.phase) * 0.09 + pullRightOff
-            : desiredLatOff;
-        const targetX = Math.min(33.08, Math.max(30.48, c.laneCoord + naturalWeave));
-        const lookAheadDist =
-          isOvertaking || carOvertakeState[i] === 'merging_back'
-            ? THREE.MathUtils.clamp(2.5 + Math.abs(c.speed) * 0.34, 2.7, 5.4)
-            : THREE.MathUtils.clamp(3.3 + Math.abs(c.speed) * 0.44, 3.4, 6.8);
-        const lookZ = c.z + c.dir * lookAheadDist;
-
-        let desiredSteer = isReversing
-          ? carReverseSteer[i]
-          : computePursuitSteer(c.x, c.z, c.yaw, targetX, lookZ, c.wheelbase, c.maxSteer);
-        // When stopped and waiting to squeeze out, visibly angle front tires toward the open gap!
-        if (!isReversing && Math.abs(c.speed) < 0.35 && Math.abs(carPeekYaw[i]) > 0.04) {
-          desiredSteer = THREE.MathUtils.clamp(carPeekYaw[i] * 1.9, -0.36, 0.36);
-        }
-        c.steerAngle = THREE.MathUtils.damp(c.steerAngle, desiredSteer, 7.2, dt);
-
-        yawRate = (c.speed / c.wheelbase) * Math.tan(c.steerAngle);
-        c.yaw = wrapAngle(c.yaw + yawRate * dt);
-        c.x += Math.sin(c.yaw) * c.speed * dt;
-        c.z += Math.cos(c.yaw) * c.speed * dt;
-
-        // Soft asphalt shoulder nudge (turns heading back in instead of instant X snap)
-        if (c.x < 30.42) {
-          c.x = 30.42;
-          if (Math.sin(c.yaw) < 0) c.steerAngle = Math.min(c.steerAngle, -0.2);
-        } else if (c.x > 33.12) {
-          c.x = 33.12;
-          if (Math.sin(c.yaw) > 0) c.steerAngle = Math.max(c.steerAngle, 0.2);
-        }
+      } else if (c.axis === "z") {
+        c.speed = THREE.MathUtils.damp(c.speed, targetSpeed, targetSpeed < c.speed ? 5.8 : 2.6, dt);
+        c.z += c.dir * c.speed * dt;
+        const laneX = c.laneCoord + carLaneBias[i];
+        c.x = THREE.MathUtils.damp(c.x, laneX, 2.5, dt);
+        c.yaw = dampAngle(c.yaw, c.dir === -1 ? Math.PI : 0, 5.0, dt);
 
         if (c.dir === -1 && c.z < c.minBound) {
-          carPassLat[i] = 0;
-          carOvertakeState[i] = 'lane';
-          carOvertakeOffset[i] = 0;
-          carOvertakeTargetIdx[i] = -1;
-          carReverseTimer[i] = 0;
-          carStuckTimer[i] = 0;
-          carWaitTimer[i] = 0;
-          carPassDir[i] = qRand() < 0.5 ? 1 : -1;
           if (c.turnSE) {
             let spawnX = -20.0 - qRand() * 4.0;
-            let tries = 0;
-            while (tries < 10) {
+            for (let tries = 0; tries < 10; tries++) {
               let hit = false;
               for (let j = 0; j < carAgents.length; j++) {
-                if (j === i || carAgents[j].axis !== 'x' || Math.abs(carAgents[j].laneCoord - 26.82) > 1.2) continue;
-                if (Math.abs(carAgents[j].x - spawnX) < 10.5) {
+                if (j !== i && carAgents[j].axis === "x" && Math.abs(carAgents[j].laneCoord - 26.82) < 1.2 && Math.abs(carAgents[j].x - spawnX) < 10.5) {
                   hit = true;
                   break;
                 }
               }
               if (!hit) break;
               spawnX -= 10.8;
-              tries++;
             }
-            c.axis = 'x';
+            c.axis = "x";
             c.dir = 1;
             c.laneCoord = 26.82;
             c.x = spawnX;
             c.z = 26.82;
             c.yaw = Math.PI / 2;
-            c.steerAngle = 0;
             c.dirtRoad = true;
-            c.turnState = 'approach';
+            c.turnState = "approach";
             c.turnTheta = 0;
-            carTurnR[i] = 2.65 + qRand() * 0.8;
-            c.cruiseSpeed = 6.8 + qRand() * 1.4;
-            c.pausedThisPass = qRand() < 0.65;
-            c.pauseAtCoord = 10.0 + qRand() * 10.0;
+            c.cruiseSpeed = 6.4 + qRand() * 1.4;
           } else {
-            let spawnZ = c.maxBound + qRand() * 6.5;
-            let tries = 0;
-            while (tries < 12) {
+            let spawnZ = c.maxBound + qRand() * 6.0;
+            for (let tries = 0; tries < 12; tries++) {
               let hit = false;
               for (let j = 0; j < carAgents.length; j++) {
-                if (j === i || carAgents[j].axis !== 'z') continue;
-                if (Math.abs(carAgents[j].z - spawnZ) < 8.5) {
+                if (j !== i && carAgents[j].axis === "z" && Math.abs(carAgents[j].z - spawnZ) < 10.0) {
                   hit = true;
                   break;
                 }
               }
               if (!hit) break;
-              spawnZ += 9.0;
-              tries++;
+              spawnZ += 10.5;
             }
             c.z = spawnZ;
             c.x = c.laneCoord + carLaneBias[i];
             c.yaw = Math.PI;
-            c.steerAngle = 0;
-            c.cruiseSpeed = (c.halfL > 2.25 ? 9.0 : 9.8) + qRand() * 1.8;
-            c.pausedThisPass = qRand() < 0.62;
-            c.pauseAtCoord = 4.0 + qRand() * 24.0;
+            c.cruiseSpeed = (c.halfL > 2.25 ? 7.4 : 8.2) + qRand() * 1.6;
           }
         }
       } else {
-        const baseWeave = c.dirtRoad ? Math.sin(c.x * 0.28 + c.phase) * 0.07 : Math.sin(timeSec * 0.34 + c.phase) * 0.06;
-        const laneOff =
-          carOvertakeState[i] === 'lane' ? desiredLatOff + baseWeave : desiredLatOff;
-        const targetZ = c.laneCoord + laneOff;
-        const lookAheadDist =
-          isOvertaking || carOvertakeState[i] === 'merging_back'
-            ? THREE.MathUtils.clamp(2.5 + Math.abs(c.speed) * 0.34, 2.7, 5.4)
-            : THREE.MathUtils.clamp(3.3 + Math.abs(c.speed) * 0.44, 3.4, 6.8);
-        const lookX = c.x + c.dir * lookAheadDist;
+        c.speed = THREE.MathUtils.damp(c.speed, targetSpeed, targetSpeed < c.speed ? 5.8 : 2.6, dt);
+        c.x += c.dir * c.speed * dt;
+        const laneZ = c.laneCoord + carLaneBias[i];
+        c.z = THREE.MathUtils.damp(c.z, laneZ, 2.5, dt);
+        c.yaw = dampAngle(c.yaw, c.dir === 1 ? Math.PI / 2 : -Math.PI / 2, 5.0, dt);
 
-        let desiredSteer = isReversing
-          ? carReverseSteer[i]
-          : computePursuitSteer(c.x, c.z, c.yaw, lookX, targetZ, c.wheelbase, c.maxSteer);
-        if (!isReversing && Math.abs(c.speed) < 0.35 && Math.abs(carPeekYaw[i]) > 0.04) {
-          desiredSteer = THREE.MathUtils.clamp(carPeekYaw[i] * 1.8, -0.34, 0.34);
-        }
-        c.steerAngle = THREE.MathUtils.damp(c.steerAngle, desiredSteer, 7.2, dt);
-
-        yawRate = (c.speed / c.wheelbase) * Math.tan(c.steerAngle);
-        c.yaw = wrapAngle(c.yaw + yawRate * dt);
-        c.x += Math.sin(c.yaw) * c.speed * dt;
-        c.z += Math.cos(c.yaw) * c.speed * dt;
-
-        // Initiate tangent SE corner turn smoothly
-        const turnStartX = 32.55 - carTurnR[i];
-        if (c.turnSE && c.turnState === 'approach' && c.x >= turnStartX - 0.3 && c.x <= turnStartX + 1.4) {
-          const gapNeed = carBoldness[i] > 0.68 ? 2.4 : 3.2;
-          let blocked = false;
-          for (let j = 0; j < carAgents.length; j++) {
-            if (j === i) continue;
-            const o = carAgents[j];
-            if (o.axis === 'z' && Math.abs(o.x - 32.55) < 1.5 && o.z > 22.8 - gapNeed && o.z < 27.6 + gapNeed) {
-              blocked = true;
-              break;
-            }
-          }
-          if (!blocked || carWaitTimer[i] > 2.8) {
-            c.turnState = 'turning';
-            c.turnTheta = 0;
-            carWaitTimer[i] = 0;
-          } else {
-            c.speed = THREE.MathUtils.damp(c.speed, 0, 7.2, dt);
-            c.steerAngle = THREE.MathUtils.damp(c.steerAngle, 0.24, 5.0, dt);
-            carWaitTimer[i] += dt;
-          }
-        }
         if ((c.dir === 1 && c.x > c.maxBound) || (c.dir === -1 && c.x < c.minBound)) {
-          carPassLat[i] = 0;
-          carOvertakeState[i] = 'lane';
-          carOvertakeOffset[i] = 0;
-          carOvertakeTargetIdx[i] = -1;
-          carReverseTimer[i] = 0;
-          carStuckTimer[i] = 0;
-          carWaitTimer[i] = 0;
           let spawnX = c.dir === 1 ? c.minBound - qRand() * 5.0 : c.maxBound + qRand() * 5.0;
-          let tries = 0;
-          while (tries < 10) {
+          for (let tries = 0; tries < 10; tries++) {
             let hit = false;
             for (let j = 0; j < carAgents.length; j++) {
-              if (j === i || carAgents[j].axis !== 'x' || Math.abs(carAgents[j].laneCoord - c.laneCoord) > 1.2) continue;
-              if (Math.abs(carAgents[j].x - spawnX) < 9.0) {
+              if (j !== i && carAgents[j].axis === "x" && Math.abs(carAgents[j].laneCoord - c.laneCoord) < 1.2 && Math.abs(carAgents[j].x - spawnX) < 10.0) {
                 hit = true;
                 break;
               }
             }
             if (!hit) break;
-            spawnX += c.dir === 1 ? -9.2 : 9.2;
-            tries++;
+            spawnX += c.dir === 1 ? -10.5 : 10.5;
           }
           c.x = spawnX;
           c.z = c.laneCoord + carLaneBias[i];
           c.yaw = c.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
-          c.steerAngle = 0;
-          c.cruiseSpeed = (c.dirtRoad ? 6.8 : 8.8) + qRand() * 1.8;
-          c.pausedThisPass = qRand() < 0.68;
-          c.pauseAtCoord = 4.0 + qRand() * 20.0;
+          c.cruiseSpeed = (c.dirtRoad ? 6.2 : 7.8) + qRand() * 1.5;
         }
       }
 
-      const cAccel = (c.speed - prevCSpeed) / dt;
-      c.pitch = THREE.MathUtils.damp(c.pitch, THREE.MathUtils.clamp(-cAccel * 0.0085, -0.042, 0.042), 5.6, dt);
-      const carBumpHop =
-        c.axis === 'z'
-          ? Math.max(0, 1 - Math.abs(c.z - 9.8) / 0.95) * 0.034 * Math.min(1, Math.abs(c.speed) / 3.0)
-          : !c.dirtRoad
-            ? Math.max(0, 1 - Math.abs(c.x - 12.2) / 0.85) * 0.03 * Math.min(1, Math.abs(c.speed) / 3.0)
-            : 0;
-      const bounceY =
-        carBumpHop +
-        (c.dirtRoad && Math.abs(c.speed) > 0.2
-          ? Math.max(0, Math.sin(c.x * 1.8 + c.phase) * 0.019 + Math.sin(c.x * 4.1 + c.phase) * 0.007)
-          : 0);
-      // Real body roll driven by physical lateral acceleration (v * yawRate)
-      const cLatAccel = c.speed * yawRate;
-      const targetRoll =
-        (c.dirtRoad && Math.abs(c.speed) > 0.2 ? Math.cos(c.x * 1.35 + c.phase) * 0.022 : 0) +
-        THREE.MathUtils.clamp(-cLatAccel * 0.012, -0.058, 0.058);
-      c.roll = THREE.MathUtils.damp(c.roll, targetRoll, 6.0, dt);
-
-      c.group.position.set(c.x, 0.02 + bounceY, c.z);
-      c.group.rotation.y = c.yaw;
-      c.group.rotation.x = c.pitch;
-      c.group.rotation.z = c.roll;
-      // Visually steer front wheels around Y (spinPivot child rolls cleanly on its steered axle!)
-      for (let si = 0; si < c.frontSteerPivots.length; si++) {
-        c.frontSteerPivots[si].rotation.y = c.steerAngle;
-      }
-      const wRot = (c.speed * dt) / c.wheelR;
-      for (let wi = 0; wi < c.wheelPivots.length; wi++) c.wheelPivots[wi].rotation.x += wRot;
+      c.group.position.set(c.x, 0.02, c.z);
+      c.group.rotation.set(0, c.yaw, 0);
     }
 
-    // 4. Realistic Glancing Contact & Non-Overlap Resolver (Angular Deflection + Steer-Away, Minimal Crab!)
-    // Pass A: Raksha ↔ Raksha (with minor tap/rub jolt, yaw bounce & tiny dust puff!)
-    for (let iter = 0; iter < 2; iter++) {
-      for (let i = 0; i < rakshaQueue.length; i++) {
-        const a = rakshaQueue[i];
-        for (let j = i + 1; j < rakshaQueue.length; j++) {
-          const b = rakshaQueue[j];
-          const minX = 1.24;
-          const minZ = 2.4;
-          const dx = b.x - a.x;
-          const dz = b.z - a.z;
-          if (Math.abs(dx) < minX && Math.abs(dz) < minZ) {
-            const aFixed = a.state === 'stopped';
-            const bFixed = b.state === 'stopped';
-            if (Math.abs(dz) > 0.55 || (!aFixed && !bFixed)) {
-              const trailerIdx = a.z <= b.z ? i : j;
-              const trailer = a.z <= b.z ? a : b;
-              const leader = a.z <= b.z ? b : a;
-              if (trailer.state !== 'stopped') {
-                trailer.z = leader.z - minZ;
-                if (iter === 0 && trailer.speed > 1.15 && rqBumpCd[trailerIdx] <= 0) {
-                  trailer.pitch = -0.052;
-                  trailer.roll = (trailerIdx % 2 === 0 ? 1 : -1) * 0.058;
-                  trailer.yaw = wrapAngle(trailer.yaw + (dx >= 0 ? -0.055 : 0.055));
-                  rqSteerAngle[trailerIdx] = dx >= 0 ? -0.28 : 0.28;
-                  leader.pitch = 0.036;
-                  rqHesitateTimer[trailerIdx] = 0.4 + qRand() * 0.35;
-                  rqBumpCd[trailerIdx] = 6.0;
-                  spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, (qRand() - 0.5) * 0.8, (qRand() - 0.5) * 0.8, 0.62, 0.36, 1.0);
-                }
-                trailer.speed = Math.min(trailer.speed, Math.max(0.4, leader.speed * 0.84));
-                trailer.mesh.position.z = trailer.z;
-              } else if (leader.state !== 'stopped') {
-                leader.z = trailer.z + minZ;
-                leader.mesh.position.z = leader.z;
-              }
-            } else {
-              const moverIdx = aFixed ? j : i;
-              const mover = aFixed ? b : a;
-              const anchor = aFixed ? a : b;
-              const pushRight = mover.x >= anchor.x ? 1 : -1;
-              mover.x = Math.min(31.26, Math.max(29.22, anchor.x + pushRight * minX));
-              if (iter === 0 && mover.speed > 0.8 && rqBumpCd[moverIdx] <= 0) {
-                mover.roll = -pushRight * 0.052;
-                mover.yaw = wrapAngle(mover.yaw + pushRight * 0.055);
-                rqSteerAngle[moverIdx] = pushRight * 0.32; // visibly steer away to keep rolling free!
-                rqBumpCd[moverIdx] = 5.0;
-                spawnDustPuff((mover.x + anchor.x) * 0.5, (mover.z + anchor.z) * 0.5, pushRight * 0.4, 0, 0.48, 0.28, 0.85);
-              }
-              mover.speed = Math.min(mover.speed, Math.max(0.8, mover.speed * 0.86));
-              mover.mesh.position.x = mover.x;
-            }
-          }
-        }
-      }
-    }
-
-    // Pass B: Raksha ↔ ALL CarAgents (tight rotated hull + steer-away glancing contact!)
-    for (let i = 0; i < rakshaQueue.length; i++) {
-      const rq = rakshaQueue[i];
-      for (let c = 0; c < carAgents.length; c++) {
-        const car = carAgents[c];
-        const ca = Math.abs(Math.cos(car.yaw));
-        const sa = Math.abs(Math.sin(car.yaw));
-        const cEx = car.halfW * ca + car.halfL * sa;
-        const cEz = car.halfW * sa + car.halfL * ca;
-        const minX = 0.62 + cEx + 0.06;
-        const minZ = 1.2 + cEz + 0.1;
-        const dx = car.x - rq.x;
-        const dz = car.z - rq.z;
-        if (Math.abs(dx) < minX && Math.abs(dz) < minZ) {
-          if (car.axis === 'z') {
-            if (Math.abs(dz) < cEz + 0.6) {
-              const overlap = minX - Math.abs(dx);
-              const carPush = rq.state === 'stopped' ? overlap : overlap * 0.54;
-              const rqPush = rq.state === 'stopped' ? 0 : overlap * 0.54;
-              car.x = Math.min(33.16, car.x + carPush);
-              car.group.position.x = car.x;
-              if (rq.state !== 'stopped') {
-                rq.x = Math.max(29.18, rq.x - rqPush);
-                rq.mesh.position.x = rq.x;
-                if (rqBumpCd[i] <= 0 && (rq.speed > 0.9 || Math.abs(car.speed) > 1.1)) {
-                  rq.roll = 0.055;
-                  rq.yaw = wrapAngle(rq.yaw - 0.06);
-                  rqSteerAngle[i] = -0.34;
-                  car.roll = -0.028;
-                  car.yaw = wrapAngle(car.yaw + 0.04);
-                  car.steerAngle = -0.22; // car heading north steers gently east (away)
-                  rqBumpCd[i] = 5.5;
-                  carBumpCd[c] = 5.5;
-                  spawnDustPuff((car.x + rq.x) * 0.5, (car.z + rq.z) * 0.5, -0.5, (qRand() - 0.5) * 0.5, 0.54, 0.34, 0.95);
-                }
-              }
-            } else if (rq.state !== 'stopped' && rq.z < car.z) {
-              rq.z = car.z - minZ;
-              rq.speed = Math.min(rq.speed, 0.45);
-              rq.mesh.position.z = rq.z;
-            }
-          } else if (car.turnState !== 'turning') {
-            if (rq.state !== 'stopped' && rq.z <= car.z + 0.25) {
-              rq.z = car.z - minZ;
-              rq.speed = 0;
-              rq.mesh.position.z = rq.z;
-            }
-          } else {
-            if (rq.state !== 'stopped' && rq.z < car.z) {
-              rq.speed = THREE.MathUtils.damp(rq.speed, 0, 8.5, dt);
-            } else {
-              car.speed = THREE.MathUtils.damp(car.speed, 0, 8.5, dt);
-            }
-          }
-        }
-      }
-      // Close signboard brush margin (allows rakshas to skim very close without clipping poles!)
-      const sdx = rq.x - SIGN_X;
-      const sdz = rq.z - SIGN_Z;
-      const sDist = Math.hypot(sdx, sdz);
-      if (sDist < SIGN_KEEP_OUT_R) {
-        rq.x = Math.max(rq.x, SIGN_X + SIGN_KEEP_OUT_R);
-        rq.mesh.position.x = rq.x;
-        if (rqBumpCd[i] <= 0 && rq.speed > 1.2) {
-          rq.roll = -0.045;
-          rq.yaw = wrapAngle(rq.yaw + 0.05);
-          rqSteerAngle[i] = 0.28;
-          rqBumpCd[i] = 4.5;
-          spawnDustPuff(SIGN_X + 0.55, rq.z, 0.45, 0.3, 0.5, 0.32, 0.9);
-        }
-      }
-    }
-
-    // Pass C: North-street Raksha ↔ ALL CarAgents
-    for (let c = 0; c < carAgents.length; c++) {
-      const car = carAgents[c];
-      const ca = Math.abs(Math.cos(car.yaw));
-      const sa = Math.abs(Math.sin(car.yaw));
-      const cEx = car.halfW * ca + car.halfL * sa;
-      const cEz = car.halfW * sa + car.halfL * ca;
-      const minX = 1.2 + cEx + 0.08;
-      const minZ = 0.62 + cEz + 0.06;
-      if (Math.abs(car.x - northRakState.x) < minX && Math.abs(car.z - northRakState.z) < minZ) {
-        if (Math.abs(car.x - northRakState.x) < cEx + 0.5) {
-          northRakState.z = Math.min(northRakState.z, car.z - minZ);
-          northRakState.steerAngle = -0.26;
-        } else if (northRakState.x >= car.x) {
-          northRakState.x = car.x + minX;
-          northRakState.speed = 0;
-        }
-        cruisingRakshaNorth.position.x = northRakState.x;
-        cruisingRakshaNorth.position.z = northRakState.z;
-      }
-    }
-
-    // Pass D: Car ↔ Car 4-Iteration Exact 2D OBB/SAT Solver (Zero Clipping at ANY Angle or Lane!)
-    const padL = 0.14;
-    const padW = 0.08;
-    for (let iter = 0; iter < 4; iter++) {
-      for (let i = 0; i < carAgents.length; i++) {
-        const a = carAgents[i];
-        const afx = Math.sin(a.yaw);
-        const afz = Math.cos(a.yaw);
-        const arx = afz;
-        const arz = -afx;
-        const aHL = a.halfL + padL;
-        const aHW = a.halfW + padW;
-        for (let j = i + 1; j < carAgents.length; j++) {
-          const b = carAgents[j];
-          const dx = b.x - a.x;
-          const dz = b.z - a.z;
-          // Fast radial reject
-          const maxR = aHL + aHW + b.halfL + b.halfW + 0.3;
-          if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) continue;
-
-          const bfx = Math.sin(b.yaw);
-          const bfz = Math.cos(b.yaw);
-          const brx = bfz;
-          const brz = -bfx;
-          const bHL = b.halfL + padL;
-          const bHW = b.halfW + padW;
-
-          // Test 4 SAT axes: a.fwd, a.right, b.fwd, b.right
-          let minOverlap = 999;
-          let mtvX = 0;
-          let mtvZ = 0;
-          let separated = false;
-          const axesX = [afx, arx, bfx, brx];
-          const axesZ = [afz, arz, bfz, brz];
-          for (let k = 0; k < 4; k++) {
-            const ax = axesX[k];
-            const az = axesZ[k];
-            const projA = aHL * Math.abs(afx * ax + afz * az) + aHW * Math.abs(arx * ax + arz * az);
-            const projB = bHL * Math.abs(bfx * ax + bfz * az) + bHW * Math.abs(brx * ax + brz * az);
-            const dist = dx * ax + dz * az;
-            const overlap = projA + projB - Math.abs(dist);
-            if (overlap <= 0) {
-              separated = true;
-              break;
-            }
-            if (overlap < minOverlap) {
-              minOverlap = overlap;
-              const s = dist >= 0 ? 1 : -1;
-              mtvX = ax * s;
-              mtvZ = az * s;
-            }
-          }
-          if (separated || minOverlap <= 0) continue;
-
-          // Determine if same-direction rear-end follow vs side rub / head-on / crossing
-          const sameLaneDir = a.axis === b.axis && a.dir === b.dir;
-          const isLongitudinal =
-            sameLaneDir &&
-            (a.axis === 'z' ? Math.abs(mtvZ) > Math.abs(mtvX) : Math.abs(mtvX) > Math.abs(mtvZ));
-
-          if (isLongitudinal) {
-            const bIsAhead = a.axis === 'z' ? dz * a.dir > 0 : dx * a.dir > 0;
-            const trailerIdx = bIsAhead ? i : j;
-            const leaderIdx = bIsAhead ? j : i;
-            const trailer = bIsAhead ? a : b;
-            const leader = bIsAhead ? b : a;
-            if (a.axis === 'z') {
-              trailer.z += (trailer === a ? -mtvZ : mtvZ) * minOverlap;
-            } else {
-              trailer.x += (trailer === a ? -mtvX : mtvX) * minOverlap;
-            }
-            if (iter === 0 && trailer.speed > 1.05 && carBumpCd[trailerIdx] <= 0) {
-              trailer.pitch = -0.044;
-              leader.pitch = 0.03;
-              carHesitateTimer[trailerIdx] = 0.4 + qRand() * 0.35;
-              carBumpCd[trailerIdx] = 6.5 + qRand() * 3.0;
-              carBumpCd[leaderIdx] = 3.8;
-              spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, -mtvX * 0.4, -mtvZ * 0.4, 0.68, 0.34, 1.0);
-            }
-            trailer.speed = Math.min(trailer.speed, Math.max(0.15, leader.speed * 0.82));
-          } else {
-            // Split MTV cleanly while transferring blocked curb push to the other car
-            const half = minOverlap * 0.5;
-            const prevAx = a.x;
-            const prevBx = b.x;
-            a.x -= mtvX * half;
-            a.z -= mtvZ * half;
-            b.x += mtvX * half;
-            b.z += mtvZ * half;
-
-            // Keep East street cars inside asphalt bounds and shift remainder only to an East-street neighbor
-            const aOnEast = a.axis === 'z' && a.turnState !== 'turning';
-            const bOnEast = b.axis === 'z' && b.turnState !== 'turning';
-            if (aOnEast) {
-              const clampedA = Math.min(33.16, Math.max(30.38, a.x));
-              const diffA = clampedA - a.x;
-              if (diffA !== 0) {
-                a.x = clampedA;
-                if (bOnEast) {
-                  b.x = Math.min(33.16, Math.max(30.38, b.x + diffA));
-                }
-              }
-            }
-            if (bOnEast) {
-              const clampedB = Math.min(33.16, Math.max(30.38, b.x));
-              const diffB = clampedB - b.x;
-              if (diffB !== 0) {
-                b.x = clampedB;
-                if (aOnEast) {
-                  a.x = Math.min(33.16, Math.max(30.38, a.x + diffB));
-                }
-              }
-            }
-
-            if (iter === 0 && carBumpCd[i] <= 0 && carBumpCd[j] <= 0 && (Math.abs(a.speed) > 0.7 || Math.abs(b.speed) > 0.7)) {
-              const sgnLat = a.axis === 'z' ? (prevBx >= prevAx ? 1 : -1) : dz >= 0 ? 1 : -1;
-              a.roll = a.axis === 'z' ? -sgnLat * 0.032 : sgnLat * 0.032;
-              b.roll = -a.roll;
-              if (sameLaneDir) {
-                const steerKick = a.axis === 'z' ? -sgnLat * a.dir * 0.2 : sgnLat * a.dir * 0.2;
-                a.steerAngle = steerKick;
-                b.steerAngle = -steerKick;
-              } else {
-                a.speed = THREE.MathUtils.damp(a.speed, 0, 8.5, dt);
-                b.speed = THREE.MathUtils.damp(b.speed, 0, 8.5, dt);
-              }
-              carBumpCd[i] = 5.5;
-              carBumpCd[j] = 5.5;
-              spawnDustPuff((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, mtvX * 0.35, mtvZ * 0.35, 0.62, 0.32, 0.92);
-            }
-          }
-
-          a.group.position.x = a.x;
-          a.group.position.z = a.z;
-          b.group.position.x = b.x;
-          b.group.position.z = b.z;
-        }
-      }
-    }
-
-    // Pass E: Close signboard grazing zone + East asphalt bounds
-    for (let i = 0; i < carAgents.length; i++) {
-      const car = carAgents[i];
-      if (car.axis === 'z' && car.turnState !== 'turning') {
-        car.x = Math.min(33.12, Math.max(30.42, car.x));
-        car.group.position.x = car.x;
-      }
-      const sdx = car.x - SIGN_X;
-      const sdz = car.z - SIGN_Z;
-      const sDist = Math.hypot(sdx, sdz);
-      const minSignR = SIGN_KEEP_OUT_R + car.halfW * 0.52;
-      if (sDist < minSignR) {
-        const push = minSignR - sDist;
-        const nx = sDist > 0.001 ? sdx / sDist : 1;
-        const nz = sDist > 0.001 ? sdz / sDist : 1;
-        car.x += nx * push;
-        car.z += nz * push;
-        car.group.position.x = car.x;
-        car.group.position.z = car.z;
-        if (carBumpCd[i] <= 0 && Math.abs(car.speed) > 1.2) {
-          car.roll = 0.036;
-          car.yaw = wrapAngle(car.yaw - 0.035);
-          car.steerAngle = -0.22;
-          carBumpCd[i] = 5.0;
-          spawnDustPuff(SIGN_X + nx * 0.65, SIGN_Z + nz * 0.65, nx * 0.6, nz * 0.6, 0.58, 0.34, 0.95);
-        }
-      }
-    }
-
-    // Smart right-of-way junction yield with anti-deadlock priority (never locks face-to-face!)
-    for (let i = 0; i < carAgents.length; i++) {
-      const a = carAgents[i];
-      if (a.axis !== 'x') continue;
-      for (let j = 0; j < carAgents.length; j++) {
-        const b = carAgents[j];
-        if (b.axis !== 'z') continue;
-        const minX = a.halfL + b.halfW + 1.3;
-        const minZ = a.halfW + b.halfL + 1.3;
-        if (Math.abs(a.x - b.x) < minX && Math.abs(a.z - b.z) < minZ) {
-          const bDist = (a.z - b.z) * b.dir;
-          const aDist = (b.x - a.x) * a.dir;
-          if (carWaitTimer[i] > carWaitTimer[j] + 0.6 || (aDist < 0.25 && bDist > 0.35)) {
-            b.speed = THREE.MathUtils.damp(b.speed, 0, 8.0, dt);
-          } else if (carWaitTimer[j] > carWaitTimer[i] + 0.6 || (bDist < 0.25 && aDist > 0.35)) {
-            a.speed = THREE.MathUtils.damp(a.speed, 0, 8.0, dt);
-          } else if (bDist > 0.3) {
-            b.speed = THREE.MathUtils.damp(b.speed, 0, 6.8, dt);
-          }
-        }
-      }
-    }
-
-    // 5. Highly reactive vehicle tire-wake dust across the sandy SE junction, dirt street & sandy edges
-    dustSpawnCd -= dt;
-    if (dustSpawnCd <= 0) {
-      let spawnedCount = 0;
-      for (let i = 0; i < carAgents.length && spawnedCount < 4; i++) {
-        const c = carAgents[i];
-        if (c.speed < 0.9) continue;
-        const onSouthDirt = c.z > 22.6 && c.z < 28.8;
-        const atEastJunction = c.x > 25.0 && c.x < 36.6 && c.z > 20.8 && c.z < 29.8;
-        const isTurning = c.turnState === 'turning';
-        if (onSouthDirt || atEastJunction || isTurning) {
-          const sinY = Math.sin(c.yaw);
-          const cosY = Math.cos(c.yaw);
-          const backX = c.x - sinY * (c.halfL * 0.88);
-          const backZ = c.z - cosY * (c.halfL * 0.88);
-          const sideX = cosY * (c.halfW * 0.72);
-          const sideZ = -sinY * (c.halfW * 0.72);
-          const spdFactor = Math.min(1.55, Math.max(0.55, c.speed / 4.0));
-          const op = isTurning ? 0.56 : onSouthDirt ? 0.52 : 0.44;
-          const scBase = (isTurning ? 1.24 : 1.05) + qRand() * 0.42;
-          // Twin rear tire dust wakes (left & right wheels kick up visible Khartoum sand!)
-          for (const side of [-1, 1]) {
-            spawnDustPuff(
-              backX + sideX * side + (qRand() - 0.5) * 0.28,
-              backZ + sideZ * side + (qRand() - 0.5) * 0.28,
-              -sinY * (0.65 * spdFactor) + 0.48 + (qRand() - 0.5) * 0.28,
-              -cosY * (0.55 * spdFactor) - 0.22 + (qRand() - 0.5) * 0.24,
-              scBase,
-              op,
-              1.75 + qRand() * 0.85
-            );
-            spawnedCount++;
-            if (spawnedCount >= 4) break;
-          }
-        }
-      }
-      if (spawnedCount < 4) {
-        for (let r = 0; r < rakshaQueue.length && spawnedCount < 4; r++) {
-          const rq = rakshaQueue[r];
-          if (rq.speed < 1.2) continue;
-          const inSEZone = rq.z > 20.4 && rq.z < 29.8;
-          const nearSandyEdge = rq.x < 30.85 || inSEZone;
-          if (nearSandyEdge) {
-            spawnDustPuff(
-              rq.x + (qRand() - 0.5) * 0.46,
-              rq.z - 0.96,
-              0.52 + (qRand() - 0.5) * 0.36,
-              -0.44,
-              (inSEZone ? 0.96 : 0.76) + qRand() * 0.34,
-              inSEZone ? 0.5 : 0.34,
-              1.48 + qRand() * 0.68
-            );
-            spawnedCount++;
-          }
-        }
-      }
-      dustSpawnCd = spawnedCount > 0 ? 0.08 + qRand() * 0.05 : 0.16;
-    }
-    for (let di = 0; di < DUST_POOL_SIZE; di++) {
-      const p = dustPool[di];
-      if (!p.active) continue;
-      p.age += dt;
-      if (p.age >= p.life) {
-        p.active = false;
-        p.sprite.visible = false;
-        continue;
-      }
-      const u = p.age / p.life;
-      p.sprite.position.x += p.vx * dt;
-      p.sprite.position.y += p.vy * dt * (1 - u * 0.55);
-      p.sprite.position.z += p.vz * dt;
-      const sc = p.baseScale * (0.78 + u * 1.55);
-      p.sprite.scale.set(sc, sc * 0.74, 1);
-      const fade = u < 0.2 ? u / 0.2 : (1 - u) / 0.8;
-      p.mat.opacity = fade * p.maxOpacity * (1 - nightBlend * 0.35);
-    }
-    // Gentle lazy intersection dust wisps drifting across the sandy SE junction
-    for (let wi = 0; wi < windWisps.length; wi++) {
-      const ph = (timeSec * (0.08 + wi * 0.025) + wi * 0.27) % 1;
-      windWisps[wi].position.set(
-        26.8 + ph * 8.4,
-        0.16 + Math.sin(ph * Math.PI) * 0.26,
-        23.5 + (wi % 3) * 1.9 + Math.sin(timeSec * 0.55 + wi) * 0.55
-      );
-      const ws = 2.8 + ph * 1.9;
-      windWisps[wi].scale.set(ws, ws * 0.46, 1);
-      wispMats[wi].opacity = Math.sin(ph * Math.PI) * (0.22 - wi * 0.025) * (1 - nightBlend * 0.38);
-    }
-
+    // 4. Gentle beacon blink & dirty-checked night emissive updates
     const pulse = Math.sin(timeSec * 5.2);
     beaconRedMat.emissiveIntensity = (pulse > 0 ? 1.15 : 0.22) * (0.45 + nightBlend * 0.85);
     beaconBlueMat.emissiveIntensity = (pulse <= 0 ? 1.15 : 0.22) * (0.45 + nightBlend * 0.85);
 
-    streetLampGlowMat.emissiveIntensity = 0.14 + nightBlend * 2.1;
-    bollardLampMat.emissiveIntensity = 0.25 + nightBlend * 1.95;
-    cyanAccentMat.emissiveIntensity = 0.5 + nightBlend * 1.35;
-    shopGoodsMat.emissiveIntensity = 0.14 + nightBlend * 0.95;
-    pylonFaceMat.emissiveIntensity = 0.28 + nightBlend * 0.42;
+    if (Math.abs(nightBlend - lastExtNightBlend) > 0.005) {
+      lastExtNightBlend = nightBlend;
+      streetLampGlowMat.emissiveIntensity = 0.14 + nightBlend * 2.1;
+      bollardLampMat.emissiveIntensity = 0.25 + nightBlend * 1.95;
+      cyanAccentMat.emissiveIntensity = 0.5 + nightBlend * 1.35;
+      shopGoodsMat.emissiveIntensity = 0.14 + nightBlend * 0.95;
+      pylonFaceMat.emissiveIntensity = 0.28 + nightBlend * 0.42;
+    }
   };
+
+  const dynamicRoots: THREE.Object3D[] = [
+    gateLeftPivot,
+    gateRightPivot,
+    cruisingRakshaNorth,
+    ptRaksha.group,
+    rakshaOppNorthBuilt.group,
+    rakshaOppSouthBuilt.group,
+    ...rakshaQueue.map((r) => r.mesh),
+    ...carAgents.map((c) => c.group),
+    ...ptCars.map((c) => c.group),
+  ];
 
   return {
     updateExterior,
@@ -11240,6 +9827,7 @@ export function buildSudaneseExterior3D(opts: SudaneseExteriorOptions): Sudanese
     notifyPassengerTransferred,
     gateLeftPivot,
     gateRightPivot,
+    dynamicRoots,
     dispose: () => {
       for (let i = 0; i < createdTextures.length; i++) {
         createdTextures[i].dispose();

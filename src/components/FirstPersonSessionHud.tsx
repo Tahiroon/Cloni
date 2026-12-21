@@ -5,20 +5,25 @@ import {
   Armchair,
   ArrowLeft,
   ArrowRight,
+  Award,
   BedDouble,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
   ClipboardList,
+  Clock,
   Coins,
   Crosshair,
+  FileCheck2,
   Flame,
   Hand,
   Handshake,
   Lock,
   LogOut,
+  MapPin,
   Maximize2,
   Minimize2,
   Minus,
@@ -29,25 +34,29 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Star,
   Stethoscope,
   Undo2,
   X,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import { getPostureRulesForStation } from '../data/catalog';
 import {
   buildCategorizedHistory,
-  evaluateClinicalSubmission,
+  ClinicalEvaluationReport,
+  DeviceExecutionLog,
+  evaluateClinicalSubmissionDetailed,
+  getRecommendedDeviceGuidance,
   getRecommendedPrescription,
   HISTORY_CATEGORIES,
   HistoryCategory,
   HistoryQuestionItem,
   HOME_PRECAUTION_OPTIONS,
   HomePrecautionId,
-  mapSpriteToModalityId,
   ModalityId,
   PRESCRIPTION_MODALITIES,
 } from '../data/clinicalReasoning';
@@ -70,8 +79,15 @@ import {
 import { PhysicalDeviceController } from './PhysicalDeviceController';
 import { useViewportProfile } from '../hooks/useViewportProfile';
 
-type SessionStep = 'subjective' | 'redflags' | 'objective' | 'diagnosis' | 'plan' | 'summary';
+type SessionStep = 'history' | 'exam' | 'plan' | 'treat' | 'report';
 type SessionPhase = 'welcome' | 'assess' | 'therapy' | 'summary';
+
+const REGION_LABEL_MAP: Record<string, { ar: string; en: string }> = {
+  cervical: { ar: 'الرقبة', en: 'Cervical' },
+  shoulder: { ar: 'الكتف', en: 'Shoulder' },
+  lumbar: { ar: 'أسفل الظهر', en: 'Lumbar' },
+  knee: { ar: 'الركبة', en: 'Knee' },
+};
 
 const OBJECTIVE_CATEGORY_EN: Record<'rom' | 'mmt' | 'special' | 'palpation', string> = {
   rom: 'ROM',
@@ -720,9 +736,10 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
   const showPcFppControls = viewport.isDesktopOrTablet && viewport.isKeyboardMouseActive;
 
   const defaultPrescription = useMemo(() => getRecommendedPrescription(c), [c]);
+  const deviceGuidance = useMemo(() => getRecommendedDeviceGuidance(c), [c]);
 
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>('welcome');
-  const [step, setStep] = useState<SessionStep>('subjective');
+  const [step, setStep] = useState<SessionStep>('history');
   const [panelHidden, setPanelHidden] = useState(true);
   const [chartExpanded, setChartExpanded] = useState(false);
   const [postureOpen, setPostureOpen] = useState(false);
@@ -736,7 +753,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
   const [redFlagChoice, setRedFlagChoice] = useState<'safe' | 'refer' | null>(null);
   const [selectedDiag, setSelectedDiag] = useState<string | null>(null);
   const [selectedTx, setSelectedTx] = useState<string | null>(null);
-  const [usedDeviceSprites, setUsedDeviceSprites] = useState<string[]>([]);
+  const [usedDeviceLogs, setUsedDeviceLogs] = useState<DeviceExecutionLog[]>([]);
 
   // Custom Treatment Prescription Builder state (no auto-preselected giveaways!)
   const [plannedSessions, setPlannedSessions] = useState<number>(6);
@@ -745,16 +762,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
   const [homePrecautions, setHomePrecautions] = useState<HomePrecautionId[]>([]);
 
   const [evaluating, setEvaluating] = useState(false);
-  const [evaluationResult, setEvaluationResult] = useState<{
-    score: number;
-    reasoningScore: number;
-    practicalScore: number;
-    coinsEarned: number;
-    starsEarned: number;
-    feedback: string;
-    prescriptionNote: string;
-    caughtRedFlag: boolean;
-  } | null>(null);
+  const [evaluationResult, setEvaluationResult] = useState<
+    (ClinicalEvaluationReport & { feedback: string }) | null
+  >(null);
 
   const [screenExpanded, setScreenExpanded] = useState(false);
   const [therapyStarted, setTherapyStarted] = useState(false);
@@ -779,23 +789,60 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
   // Reset session state cleanly when switching to a different patient
   useEffect(() => {
     setSessionPhase('welcome');
-    setStep('subjective');
+    setStep('history');
     setPanelHidden(true);
     setTherapyStarted(false);
-    setUsedDeviceSprites([]);
+    setUsedDeviceLogs([]);
     setPlannedSessions(6);
     setFrequencyPerWeek(3);
     setSelectedModalities([]);
     setHomePrecautions([]);
     setEvaluationResult(null);
+    setOpenQuestionId(null);
+    setAskedIds([]);
+    setRevealedTests([]);
+    setRedFlagChoice(null);
+    setSelectedDiag(null);
+    setSelectedTx(null);
   }, [patient.id]);
 
-  // Automatically track any 3D device actually started inside the bay
+  // Track every 3D device actually started inside the bay including region and duration
   useEffect(() => {
     if (!activeDevice?.isRunning) return;
     const spr = activeDevice.sprite;
-    setUsedDeviceSprites((prev) => (prev.includes(spr) ? prev : [...prev, spr]));
-  }, [activeDevice?.isRunning, activeDevice?.sprite]);
+    const reg = activeDevice.region;
+    const mins = activeDevice.deviceParams?.timerMin;
+    const placedProbes = activeDevice.probeAnchors?.filter((p) => p.placed).length ?? 0;
+    setUsedDeviceLogs((prev) => {
+      const idx = prev.findIndex((item) => item.sprite === spr);
+      const nextEntry: DeviceExecutionLog = {
+        sprite: spr,
+        region: reg,
+        durationMin: typeof mins === 'number' && mins > 0 ? mins : undefined,
+        placedProbeCount: placedProbes,
+      };
+      if (idx >= 0) {
+        const cur = prev[idx];
+        if (
+          cur.region === nextEntry.region &&
+          cur.durationMin === nextEntry.durationMin &&
+          cur.placedProbeCount === nextEntry.placedProbeCount
+        ) {
+          return prev;
+        }
+        const copy = prev.slice();
+        copy[idx] = nextEntry;
+        return copy;
+      }
+      return [...prev, nextEntry];
+    });
+  }, [
+    activeDevice?.isRunning,
+    activeDevice?.sprite,
+    activeDevice?.region,
+    activeDevice?.deviceParams?.timerMin,
+    activeDevice?.probeAnchors,
+  ]);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => setEntryReady(true));
@@ -932,25 +979,21 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
     const correctDiag = Boolean(diagObj?.isCorrect);
     const correctTx = Boolean(txObj?.isRecommended);
 
-    const didRunDevice = usedDeviceSprites.length > 0;
-    const ranMatchedDevice = usedDeviceSprites.some((spr) => {
-      const mod = mapSpriteToModalityId(spr);
-      return Boolean(mod && (selectedModalities.includes(mod) || defaultPrescription.idealModalities.includes(mod)));
-    });
-
-    const rubric = evaluateClinicalSubmission({
+    const report = evaluateClinicalSubmissionDetailed({
       clinicalCase: c,
-      askedCount: askedIds.length,
+      askedIds,
+      totalHistoryCount: categorizedHistory.length,
       testedCount: revealedTests.length,
+      totalTestCount: c.objectiveTests.length,
       redFlagChoice,
-      diagCorrect: correctDiag,
-      txCorrect: correctTx,
+      selectedDiagId: selectedDiag,
+      selectedTxId: selectedTx,
       plannedSessions,
       frequencyPerWeek,
       selectedModalities,
+      homePrecautions,
+      deviceLogs: usedDeviceLogs,
       language,
-      didRunDevice,
-      ranMatchedDevice,
     });
 
     const modalityNames = selectedModalities.map(
@@ -977,7 +1020,12 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
           frequencyPerWeek,
           selectedModalities: modalityNames,
           homePrecautions: precautionNames,
-          studentNote: didRunDevice ? `Applied devices: ${usedDeviceSprites.join(', ')}` : '',
+          studentNote:
+            usedDeviceLogs.length > 0
+              ? `Applied: ${usedDeviceLogs
+                  .map((l) => `${l.sprite}(${l.region ?? 'auto'},${l.durationMin ?? 'def'}m)`)
+                  .join(', ')}`
+              : '',
           language,
         }),
       });
@@ -986,22 +1034,16 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
         if (data.feedback) feedbackText = data.feedback;
       }
     } catch {
-      // Offline rubric feedback already populated
+      // Offline rubric report already populated
     } finally {
       setEvaluating(false);
       setSpeechCaption(null);
       setEvaluationResult({
-        score: rubric.score,
-        reasoningScore: rubric.reasoningScore,
-        practicalScore: rubric.practicalScore,
-        coinsEarned: rubric.coinsEarned,
-        starsEarned: rubric.starsEarned,
+        ...report,
         feedback: feedbackText,
-        prescriptionNote: rubric.prescriptionNote,
-        caughtRedFlag: rubric.caughtRedFlag,
       });
       setSessionPhase('summary');
-      setStep('summary');
+      setStep('report');
       setPanelHidden(false);
       onPatientSpeak(patient.id, 1800);
     }
@@ -1013,10 +1055,11 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
       await runFinalEvaluation();
       return;
     }
-    // Smooth flow: move directly into real 3D therapy execution BEFORE showing final summary!
+    // Move clearly into the hands-on 3D Treatment stage with guide open so the student knows what to do
     setTherapyStarted(true);
     setSessionPhase('therapy');
-    setPanelHidden(true);
+    setStep('treat');
+    setPanelHidden(false);
     setSpeechCaption(null);
     onPatientSpeak(patient.id, 1500);
   };
@@ -1031,88 +1074,81 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
       tabEn: string;
       labelAr: string;
       labelEn: string;
+      Icon: React.FC<{ className?: string }>;
       done: boolean;
-      badge?: string;
       disabled?: boolean;
     }>
   >(
     () => [
       {
-        id: 'subjective',
+        id: 'history',
         num: 1,
         tabAr: 'التاريخ',
         tabEn: 'History',
         labelAr: 'التاريخ المرضي',
         labelEn: 'Patient History',
-        done: askedIds.length >= 2,
-        badge: `${askedIds.length}/${categorizedHistory.length}`,
+        Icon: ClipboardList,
+        done: askedIds.length >= 2 && hasAskedRedFlagQs,
       },
       {
-        id: 'redflags',
+        id: 'exam',
         num: 2,
-        tabAr: 'التحذيرات',
-        tabEn: 'Red Flags',
-        labelAr: 'فرز علامات الخطر',
-        labelEn: 'Red Flags Screen',
-        done: redFlagChoice !== null,
-      },
-      {
-        id: 'objective',
-        num: 3,
-        tabAr: 'الفحص',
+        tabAr: 'التقييم',
         tabEn: 'Exam',
-        labelAr: 'الفحص السريري',
-        labelEn: 'Clinical Exam',
-        done: revealedTests.length > 0,
-        badge: `${revealedTests.length}/${c.objectiveTests.length}`,
-        disabled: redFlagChoice === null,
-      },
-      {
-        id: 'diagnosis',
-        num: 4,
-        tabAr: 'التشخيص',
-        tabEn: 'Diagnosis',
-        labelAr: 'التشخيص السريري',
-        labelEn: 'Clinical Diagnosis',
-        done: Boolean(selectedDiag),
-        disabled: redFlagChoice === null,
+        labelAr: 'التقييم والفحص',
+        labelEn: 'Assessment & Safety',
+        Icon: Stethoscope,
+        done: redFlagChoice !== null && revealedTests.length > 0,
       },
       {
         id: 'plan',
-        num: 5,
+        num: 3,
         tabAr: 'الخطة',
         tabEn: 'Plan',
-        labelAr: 'الخطة العلاجية',
-        labelEn: 'Treatment Plan',
-        done: therapyStarted || Boolean(evaluationResult),
-        disabled: !selectedDiag,
+        labelAr: 'التشخيص والخطة',
+        labelEn: 'Diagnosis & Plan',
+        Icon: FileCheck2,
+        done: Boolean(selectedDiag && selectedTx),
+        disabled: redFlagChoice === null,
       },
       {
-        id: 'summary',
-        num: 6,
-        tabAr: 'الخلاصة',
-        tabEn: 'Summary',
-        labelAr: 'الخلاصة والتقييم',
-        labelEn: 'Session Summary',
+        id: 'treat',
+        num: 4,
+        tabAr: 'العلاج',
+        tabEn: 'Treat',
+        labelAr: 'تنفيذ العلاج والأجهزة',
+        labelEn: 'Treatment Execution',
+        Icon: Activity,
+        done: usedDeviceLogs.length > 0 || Boolean(evaluationResult),
+        disabled: !selectedDiag || !selectedTx,
+      },
+      {
+        id: 'report',
+        num: 5,
+        tabAr: 'التقرير',
+        tabEn: 'Report',
+        labelAr: 'تقرير الجلسة والمبلغ',
+        labelEn: 'Report & Payout',
+        Icon: Award,
         done: Boolean(evaluationResult),
         disabled: !evaluationResult,
       },
     ],
     [
       askedIds.length,
-      categorizedHistory.length,
+      hasAskedRedFlagQs,
       redFlagChoice,
       revealedTests.length,
-      c.objectiveTests.length,
       selectedDiag,
-      therapyStarted,
+      selectedTx,
+      usedDeviceLogs.length,
       evaluationResult,
     ]
   );
 
   const surfaceCls = isNight
-    ? 'bg-slate-950/95 border-slate-700/85 text-slate-100'
-    : 'bg-white/97 border-slate-200/95 text-slate-900';
+    ? 'bg-slate-950/96 border-slate-700/90 text-slate-100'
+    : 'bg-white/98 border-slate-200 text-slate-900';
 
   const currentStepMeta = stepDefs.find((s) => s.id === step) ?? stepDefs[0];
   const activePostureLabel = isAr
@@ -1121,14 +1157,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
 
   // PC Keyboard Shortcuts inside First-Person Examination & Therapy Bay
   useEffect(() => {
-    const stepOrder: SessionStep[] = [
-      'subjective',
-      'redflags',
-      'objective',
-      'diagnosis',
-      'plan',
-      'summary',
-    ];
+    const stepOrder: SessionStep[] = ['history', 'exam', 'plan', 'treat', 'report'];
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -1168,11 +1197,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
       } else if (k === 'p' && !screenExpanded && !activeDevice?.selectedProbeId) {
         e.preventDefault();
         setPostureOpen((v) => !v);
-      } else if (
-        !activeDevice &&
-        e.key >= '1' &&
-        e.key <= '6'
-      ) {
+      } else if (!activeDevice && e.key >= '1' && e.key <= '5') {
         const idx = Number(e.key) - 1;
         const targetId = stepOrder[idx];
         const targetDef = stepDefs.find((s) => s.id === targetId);
@@ -1354,8 +1379,8 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                 <span>
                   {panelHidden
                     ? isAr
-                      ? `الملف · ${currentStepMeta.num}/6`
-                      : `Chart · ${currentStepMeta.num}/6`
+                      ? `الملف · ${currentStepMeta.num}/5`
+                      : `Chart · ${currentStepMeta.num}/5`
                     : isAr
                       ? 'مشاهدة الغرفة'
                       : 'Room View'}
@@ -2149,27 +2174,61 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
         </div>
       )}
 
-      {/* Clean Welcome Entry Pill (3D First!) */}
+      {/* Clean Welcome Entry Card with Clear 5-Step Clinical Loop */}
       {sessionPhase === 'welcome' && panelHidden && !activeDevice && !heldDevice && (
         <div
           dir={isAr ? 'rtl' : 'ltr'}
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full max-w-[30rem] rounded-2xl bg-slate-950/94 border border-sky-400/35 px-4 py-3 text-white shadow-2xl flex flex-col gap-2.5"
+          className="pointer-events-auto w-full max-w-[31rem] rounded-2xl bg-slate-950/96 border border-sky-400/40 px-4 py-3.5 text-white shadow-2xl flex flex-col gap-3"
         >
-          <div className="text-xs sm:text-[13px] leading-snug text-slate-100">
-            <span className="font-black text-sky-300 me-1.5">
-              {isAr ? c.patientNameAr : c.patientNameEn}:
-            </span>
-            <span className="font-semibold opacity-95">
-              {isAr ? c.chiefComplaintAr : c.chiefComplaintEn}
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 text-xs sm:text-[13px] font-black text-sky-300">
+                <Stethoscope className="w-4 h-4 shrink-0" />
+                <span className="truncate">{isAr ? c.patientNameAr : c.patientNameEn}</span>
+                <span className="text-slate-500">·</span>
+                <span className="tabular-nums text-slate-200 font-bold shrink-0">
+                  {c.age} {isAr ? 'سنة' : 'y'}
+                </span>
+              </div>
+              <p className="text-xs sm:text-[13px] leading-snug text-slate-100 font-semibold">
+                {isAr ? c.chiefComplaintAr : c.chiefComplaintEn}
+              </p>
+            </div>
+            <span
+              dir="ltr"
+              className="text-[11px] font-mono font-black text-rose-300 tabular-nums shrink-0 pt-0.5"
+            >
+              VAS {c.vasPain}/10
             </span>
           </div>
+
+          {/* Crystal-Clear 5-Step Roadmap */}
+          <div className="grid grid-cols-5 gap-1 pt-2 border-t border-white/10">
+            {stepDefs.map((s) => {
+              const StepIcon = s.Icon;
+              return (
+                <div
+                  key={s.id}
+                  className="flex flex-col items-center gap-1 text-center text-slate-300"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-slate-900 border border-white/12 flex items-center justify-center text-sky-300">
+                    <StepIcon className="w-4 h-4" />
+                  </div>
+                  <span className="text-[10px] font-bold leading-tight truncate max-w-full">
+                    {isAr ? s.tabAr : s.tabEn}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
           <div className="flex items-center gap-2">
             {handshakeReady && onHandshake && (
               <button
                 type="button"
                 onClick={onHandshake}
-                className="h-10 px-3.5 rounded-xl bg-slate-800 hover:bg-emerald-600 border border-white/15 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                className="h-11 px-3.5 rounded-xl bg-slate-800 hover:bg-emerald-600 border border-white/15 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <Handshake className="w-4 h-4 shrink-0" />
                 <span>{isAr ? 'مصافحة' : 'Greet'}</span>
@@ -2179,74 +2238,72 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
               type="button"
               onClick={() => {
                 setSessionPhase('assess');
-                setStep('subjective');
+                setStep('history');
                 setPanelHidden(false);
                 setSpeechCaption(null);
               }}
-              className="flex-1 h-10 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-[13px] font-black flex items-center justify-center gap-1.5 shadow-lg cursor-pointer transition-colors"
+              className="flex-1 h-11 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-[13px] font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer transition-colors"
             >
               <ClipboardList className="w-4 h-4 shrink-0" />
-              <span>{isAr ? 'ابدأ الفحص السريري' : 'Start Assessment'}</span>
+              <span>{isAr ? 'ابدأ الجلسة وأخذ التاريخ' : 'Start Session & History'}</span>
+              {isAr ? (
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+              ) : (
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              )}
             </button>
           </div>
         </div>
       )}
 
-      {/* Clean Active 3D Therapy Guide Pill */}
+      {/* Clean Active 3D Therapy Guide Bar (when walking freely inside the room) */}
       {sessionPhase === 'therapy' && panelHidden && !activeDevice && !heldDevice && (
         <div
           dir={isAr ? 'rtl' : 'ltr'}
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-full max-w-[30rem] rounded-2xl bg-slate-950/94 border border-emerald-400/45 px-3.5 py-2.5 text-white shadow-2xl flex flex-col gap-2"
+          className="pointer-events-auto w-full max-w-[31rem] rounded-2xl bg-slate-950/96 border border-emerald-400/50 px-3.5 py-2.5 text-white shadow-2xl flex flex-col gap-2"
         >
           <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
             <span className="flex items-center gap-1.5 text-emerald-300 font-black min-w-0 truncate">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <Activity className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
-                {usedDeviceSprites.length > 0
+                {usedDeviceLogs.length > 0
                   ? isAr
-                    ? `تم تشغيل ${usedDeviceSprites.length} جهاز خلال الجلسة ✓`
-                    : `${usedDeviceSprites.length} device(s) applied ✓`
+                    ? `تم تطبيق ${usedDeviceLogs.length} جهاز — جاهز لإنهاء الجلسة`
+                    : `${usedDeviceLogs.length} device(s) applied — ready to finish`
                   : isAr
-                    ? 'اقترب من الجهاز ثم اضغط «استخدام»'
-                    : 'Approach a device and tap Use'}
+                    ? `الهدف: ${deviceGuidance.regionLabelAr} · ${deviceGuidance.idealDurationMin}–${deviceGuidance.idealDurationMax} د`
+                    : `Target: ${deviceGuidance.regionLabelEn} · ${deviceGuidance.idealDurationMin}–${deviceGuidance.idealDurationMax} min`}
               </span>
             </span>
-            {selectedModalities.length > 0 && (
-              <span dir="ltr" className="hidden sm:inline text-[10px] font-mono text-sky-300 truncate max-w-[40%] shrink-0">
-                {selectedModalities
-                  .map((id) => PRESCRIPTION_MODALITIES.find((m) => m.id === id)?.nameEn)
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            )}
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 setPanelHidden(false);
-                setStep('plan');
+                setStep('treat');
               }}
-              className="h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-slate-200 text-[11px] font-extrabold cursor-pointer shrink-0"
+              className="h-10 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-slate-100 text-[11px] font-extrabold cursor-pointer shrink-0 flex items-center gap-1.5"
             >
-              {isAr ? 'مراجعة الخطة' : 'Review Plan'}
+              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+              <span>{isAr ? 'دليل العلاج' : 'Guide'}</span>
             </button>
             <button
               type="button"
               disabled={evaluating}
               onClick={runFinalEvaluation}
-              className="flex-1 h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow cursor-pointer"
+              className="flex-1 h-10 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow cursor-pointer"
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <Award className="w-4 h-4 shrink-0" />
               <span className="truncate">
                 {evaluating
                   ? isAr
-                    ? 'جارٍ احتساب النتيجة...'
-                    : 'Scoring...'
+                    ? 'جارٍ إعداد التقرير...'
+                    : 'Building Report...'
                   : isAr
-                    ? 'إنهاء الجلسة وعرض النتيجة'
-                    : 'Finish & Score'}
+                    ? 'إكمال الجلسة وعرض التقرير'
+                    : 'Finish & View Report'}
               </span>
             </button>
           </div>
@@ -2254,10 +2311,9 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
       )}
       </div>
 
-      {/* Dedicated Corner Virtual Joystick (touch only) OR Wide-Desktop PC Controls Chip + Spacious Clinical Chart */}
+      {/* Corner Virtual Joystick (touch only) OR PC Controls Hint + Spacious 5-Step Clinical Chart */}
       {!activeDevice && (
         <div dir="ltr" className="relative w-full h-0">
-          {/* Virtual Joystick locked strictly to bottom-right corner — bottom Action Dock reserves matching right margin */}
           {!showPcFppControls ? (
             <div
               className={`fixed right-3 bottom-3 sm:right-5 sm:bottom-5 z-30 transition-all ${
@@ -2270,7 +2326,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
             <div
               dir={isAr ? 'rtl' : 'ltr'}
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto fixed left-4 bottom-4 z-30 hidden xl:flex flex-col gap-1.5 max-w-[24rem] rounded-2xl bg-slate-950/92 border border-white/15 px-3.5 py-2.5 text-white shadow-2xl"
+              className="pointer-events-auto fixed left-4 bottom-4 z-30 hidden xl:flex flex-col gap-1.5 max-w-[24rem] rounded-2xl bg-slate-950/94 border border-white/15 px-3.5 py-2.5 text-white shadow-2xl"
             >
               <div className="flex items-center justify-between gap-3 text-[11px] font-black text-sky-300">
                 <span className="flex items-center gap-1.5">
@@ -2284,56 +2340,57 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-bold text-slate-200">
                 <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">WASD</kbd> {isAr ? 'مشي' : 'Walk'}</span>
                 <span className="text-slate-600" aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">Shift</kbd> {isAr ? 'سرعة' : 'Sprint'}</span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">E</kbd> {isAr ? 'تفاعل' : 'Interact'}</span>
                 <span className="text-slate-600" aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">1-6</kbd> {isAr ? 'الخطوات' : 'Steps'}</span>
+                <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">1-5</kbd> {isAr ? 'الخطوات' : 'Steps'}</span>
                 <span className="text-slate-600" aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">H</kbd> {isAr ? 'الملف' : 'Chart'}</span>
                 <span className="text-slate-600" aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">P</kbd> {isAr ? 'الوضعية' : 'Posture'}</span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1"><kbd dir="ltr" className="font-mono text-cyan-300">C</kbd> {isAr ? 'توسيط' : 'Center'}</span>
               </div>
             </div>
           ) : null}
 
-          {/* Spacious, Unified Clinical Chart Tablet (replaces tiny multi-window cards) */}
+          {/* Unified Clinical Chart Drawer */}
           {!panelHidden && (
             <div
               dir={isAr ? 'rtl' : 'ltr'}
               onPointerDown={(e) => e.stopPropagation()}
               className={`pointer-events-auto fixed bottom-2 inset-x-2 sm:inset-x-auto sm:right-4 sm:bottom-4 z-35 rounded-2xl border shadow-2xl overflow-hidden flex flex-col transition-[max-height,width] duration-200 ${
                 chartExpanded
-                  ? 'sm:w-[min(calc(100vw-9.5rem),41rem)] lg:w-[min(45vw,42rem)] max-h-[80vh] sm:max-h-[86vh] lg:max-h-[calc(100vh-5.5rem)]'
-                  : 'sm:w-[min(calc(100vw-9.5rem),36rem)] lg:w-[min(41vw,37rem)] max-h-[62vh] sm:max-h-[70vh] lg:max-h-[74vh]'
+                  ? 'sm:w-[min(calc(100vw-8.5rem),42rem)] lg:w-[min(46vw,43rem)] max-h-[82vh] sm:max-h-[88vh] lg:max-h-[calc(100vh-5.5rem)]'
+                  : 'sm:w-[min(calc(100vw-8.5rem),37rem)] lg:w-[min(42vw,38rem)] max-h-[66vh] sm:max-h-[72vh] lg:max-h-[78vh]'
               } ${surfaceCls}`}
             >
               {/* Crisp Chart Header */}
               <div
-                className={`px-3.5 py-2 border-b flex items-center justify-between gap-2 shrink-0 ${
-                  isNight ? 'border-slate-800 bg-slate-900/95' : 'border-slate-200 bg-slate-50/95'
+                className={`px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0 ${
+                  isNight ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-slate-50'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <ClipboardList className="w-4 h-4 text-sky-500 shrink-0" />
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-500 flex items-center justify-center shrink-0">
+                    <currentStepMeta.Icon className="w-4 h-4" />
+                  </div>
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-[13px] font-black leading-tight truncate">
-                      {currentStepMeta.num}/6 · {isAr ? currentStepMeta.labelAr : currentStepMeta.labelEn}
+                    <div className="text-[13px] font-black leading-tight truncate">
+                      {isAr ? currentStepMeta.labelAr : currentStepMeta.labelEn}
+                    </div>
+                    <div className="text-[10.5px] font-semibold opacity-65 tabular-nums truncate">
+                      {isAr
+                        ? `الخطوة ${currentStepMeta.num} من 5`
+                        : `Step ${currentStepMeta.num} of 5`}
+                      {' · '}
+                      <span dir="ltr">VAS {c.vasPain}/10</span>
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0 text-[10.5px] font-bold">
-                  <span dir="ltr" className="font-mono tabular-nums opacity-75 px-1">
-                    VAS {c.vasPain}/10
-                  </span>
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setChartExpanded((v) => !v)}
                     aria-label={chartExpanded ? (isAr ? 'حجم عادي' : 'Compact') : isAr ? 'توسيع النافذة' : 'Expand'}
-                    title={chartExpanded ? (isAr ? 'حجم عادي' : 'Compact size') : isAr ? 'توسيع النافذة' : 'Expand height'}
-                    className={`h-7 px-2 rounded-lg border text-[10.5px] font-extrabold flex items-center gap-1 cursor-pointer ${
+                    className={`h-9 px-2.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
                       isNight
                         ? 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200'
                         : 'border-slate-200 bg-white hover:bg-slate-100 text-slate-700'
@@ -2341,34 +2398,34 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                   >
                     {chartExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                     <span className="hidden sm:inline">
-                      {chartExpanded ? (isAr ? 'عادي' : 'Compact') : isAr ? 'توسيع' : 'Expand'}
+                      {chartExpanded ? (isAr ? 'تصغير' : 'Compact') : isAr ? 'توسيع' : 'Expand'}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPanelHidden(true)}
-                    aria-label={isAr ? 'إخفاء للتحرك' : 'Hide to Walk'}
-                    title={isAr ? 'إخفاء النافذة والتحرك بحرية' : 'Hide panel to walk freely'}
-                    className={`h-7 px-2 rounded-lg border text-[10.5px] font-extrabold flex items-center gap-1 cursor-pointer ${
+                    aria-label={isAr ? 'مشاهدة الغرفة' : 'Room View'}
+                    className={`h-9 px-2.5 rounded-xl border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer ${
                       isNight
                         ? 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-sky-300'
                         : 'border-slate-200 bg-white hover:bg-slate-100 text-sky-700'
                     }`}
                   >
-                    <ChevronDown className="w-3.5 h-3.5" />
-                    <span className="sm:hidden">{isAr ? 'تحرك' : 'Walk'}</span>
+                    <Move className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isAr ? 'الغرفة' : 'Walk'}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Integrated 6-Step Single-Row Wizard Tabs */}
+              {/* Crisp 5-Step Icon + Label Navigation Bar */}
               <div
-                className={`px-2.5 py-1.5 border-b shrink-0 flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-6 gap-1 ${
-                  isNight ? 'border-slate-800 bg-slate-900/60' : 'border-slate-200 bg-slate-100/75'
+                className={`px-2.5 py-2 border-b shrink-0 grid grid-cols-5 gap-1.5 ${
+                  isNight ? 'border-slate-800 bg-slate-900/70' : 'border-slate-200 bg-slate-100'
                 }`}
               >
                 {stepDefs.map((s) => {
                   const active = step === s.id;
+                  const StepIcon = s.Icon;
                   return (
                     <button
                       key={s.id}
@@ -2378,46 +2435,61 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                         setStep(s.id);
                         setSpeechCaption(null);
                       }}
-                      className={`shrink-0 sm:shrink px-2.5 sm:px-1.5 py-1.5 rounded-lg text-[10.5px] font-extrabold border transition-all flex items-center justify-center gap-1 ${
+                      className={`py-1.5 px-1 rounded-xl border transition-colors flex flex-col items-center justify-center gap-1 min-h-[3.1rem] ${
                         active
-                          ? 'bg-sky-500 border-sky-400 text-slate-950 shadow-sm'
+                          ? 'bg-sky-500 border-sky-400 text-slate-950 shadow-sm cursor-pointer'
                           : s.disabled
                             ? isNight
-                              ? 'bg-slate-950/40 border-slate-800/60 text-slate-600 cursor-not-allowed'
-                              : 'bg-slate-100 border-slate-200/60 text-slate-400 cursor-not-allowed'
+                              ? 'bg-slate-950/40 border-slate-800/70 text-slate-600 cursor-not-allowed'
+                              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
                             : s.done
                               ? isNight
-                                ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-300 hover:bg-emerald-900/50 cursor-pointer'
+                                ? 'bg-emerald-950/45 border-emerald-700/70 text-emerald-300 hover:bg-emerald-900/50 cursor-pointer'
                                 : 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 cursor-pointer'
                               : isNight
-                                ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer'
+                                ? 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800 cursor-pointer'
                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer'
                       }`}
                     >
-                      <span
-                        className={`w-3.5 h-3.5 rounded text-[9px] font-mono font-black flex items-center justify-center shrink-0 ${
-                          active
-                            ? 'bg-slate-950/20 text-slate-950'
-                            : s.done
-                              ? 'bg-emerald-500/20 text-emerald-500'
-                              : 'bg-slate-500/15'
-                        }`}
-                      >
-                        {s.done && !active ? <Check className="w-2.5 h-2.5" /> : s.num}
+                      <span className="relative flex items-center justify-center">
+                        {s.done && !active ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                        ) : s.disabled ? (
+                          <Lock className="w-3.5 h-3.5 opacity-70" />
+                        ) : (
+                          <StepIcon className="w-4 h-4" />
+                        )}
                       </span>
-                      <span className="whitespace-nowrap leading-tight truncate">{isAr ? s.tabAr : s.tabEn}</span>
+                      <span className="text-[10.5px] font-black leading-none whitespace-nowrap">
+                        {isAr ? s.tabAr : s.tabEn}
+                      </span>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Scrollable Clinical Stage Body */}
-              <div className="p-3 sm:p-3.5 overflow-y-auto custom-scroll space-y-3 flex-1">
-                {step === 'subjective' && (
-                  <div className="space-y-2.5">
-                    {/* History Type Category Segmented Selector (Light Clinical English + Arabic Cue) */}
+              {/* Scrollable Step Body */}
+              <div className="p-3 sm:p-4 overflow-y-auto custom-scroll space-y-3 flex-1">
+                {/* STEP 1: HISTORY TAKING */}
+                {step === 'history' && (
+                  <div className="space-y-3">
                     <div
-                      dir="ltr"
+                      className={`rounded-xl border px-3 py-2.5 flex items-start justify-between gap-2 text-xs ${
+                        isNight ? 'bg-sky-950/35 border-sky-800/60 text-sky-100' : 'bg-sky-50 border-sky-200 text-sky-950'
+                      }`}
+                    >
+                      <div className="leading-relaxed font-semibold">
+                        {isAr
+                          ? 'اختر القسم أدناه واضغط على أي سؤال لتتحدث مع المريض وتسمع رده مباشرة.'
+                          : 'Pick a section below and tap any question to interview the patient.'}
+                      </div>
+                      <span dir="ltr" className="font-mono font-black text-sky-500 tabular-nums shrink-0">
+                        {askedIds.length}/{categorizedHistory.length}
+                      </span>
+                    </div>
+
+                    {/* 4 Clear History Category Tabs */}
+                    <div
                       className={`grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl border ${
                         isNight ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
                       }`}
@@ -2427,12 +2499,13 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                         const catAsked = catQs.filter((q) => askedIds.includes(q.id)).length;
                         const activeCat = historyCategory === cat.id;
                         const allAsked = catAsked === catQs.length && catQs.length > 0;
+                        const isRfCat = cat.id === 'redflags';
                         return (
                           <button
                             key={cat.id}
                             type="button"
                             onClick={() => setHistoryCategory(cat.id)}
-                            className={`px-2 py-1.5 rounded-lg transition-colors flex items-center justify-between gap-1.5 cursor-pointer ${
+                            className={`px-2.5 py-2 rounded-lg transition-colors flex items-center justify-between gap-1.5 cursor-pointer min-h-[2.6rem] ${
                               activeCat
                                 ? 'bg-sky-500 text-slate-950 shadow-sm'
                                 : isNight
@@ -2440,20 +2513,17 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                                   : 'text-slate-800 hover:bg-white'
                             }`}
                           >
-                            <div className="min-w-0 text-left">
-                              <div className="text-[11px] font-black leading-tight">{cat.shortEn}</div>
-                              {isAr && (
-                                <div
-                                  className={`text-[9.5px] font-semibold leading-tight ${
-                                    activeCat ? 'text-slate-950/75' : 'opacity-65'
-                                  }`}
-                                >
-                                  {cat.labelAr}
-                                </div>
-                              )}
+                            <div className="min-w-0 text-start">
+                              <div className="text-[11px] font-black leading-tight flex items-center gap-1">
+                                {isRfCat && !activeCat && (
+                                  <ShieldAlert className="w-3 h-3 text-amber-500 shrink-0" />
+                                )}
+                                <span className="truncate">{isAr ? cat.labelAr : cat.shortEn}</span>
+                              </div>
                             </div>
                             <span
-                              className={`text-[10px] font-mono font-bold tabular-nums shrink-0 ${
+                              dir="ltr"
+                              className={`text-[10.5px] font-mono font-black tabular-nums shrink-0 ${
                                 activeCat
                                   ? 'text-slate-950/80'
                                   : allAsked
@@ -2468,17 +2538,6 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                       })}
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] font-semibold opacity-75 px-0.5">
-                      <span>
-                        {isAr
-                          ? 'اضغط على السؤال لعرض إجابة المريض هنا:'
-                          : 'Tap a question to view the patient response:'}
-                      </span>
-                      <span dir="ltr" className="font-mono tabular-nums">
-                        {askedIds.length}/{categorizedHistory.length}
-                      </span>
-                    </div>
-
                     {activeHistoryQuestions.map((item) => {
                       const isOpen = openQuestionId === item.id;
                       const wasAsked = askedIds.includes(item.id);
@@ -2488,49 +2547,49 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                           className={`rounded-xl border transition-colors overflow-hidden ${
                             isOpen
                               ? isNight
-                                ? 'border-sky-500/70 bg-sky-950/40'
-                                : 'border-sky-400 bg-sky-50/90'
+                                ? 'border-sky-500/80 bg-sky-950/40'
+                                : 'border-sky-400 bg-sky-50'
                               : isNight
-                                ? 'border-slate-800 bg-slate-900/80'
-                                : 'border-slate-200 bg-slate-50/85'
+                                ? 'border-slate-800 bg-slate-900/85'
+                                : 'border-slate-200 bg-white'
                           }`}
                         >
                           <button
                             type="button"
                             onClick={() => handleToggleQuestion(item)}
-                            className="w-full px-3 py-2.5 flex items-start justify-between gap-2.5 text-start cursor-pointer"
+                            className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-start cursor-pointer"
                           >
                             <div className="min-w-0 space-y-0.5">
+                              <div className="text-[12.5px] sm:text-[13px] font-extrabold leading-snug">
+                                {isAr ? item.qAr : item.qEn}
+                              </div>
                               <div
                                 dir="ltr"
-                                className="text-[10px] font-mono font-bold uppercase tracking-wider text-sky-500"
+                                className="text-[10px] font-mono font-bold uppercase tracking-wide opacity-55 text-start"
                               >
                                 {item.tagEn}
                               </div>
-                              <div className="text-xs sm:text-[13px] font-extrabold leading-snug">
-                                {isAr ? item.qAr : item.qEn}
-                              </div>
                             </div>
-                            <span className="shrink-0 text-sky-500 flex items-center gap-1 pt-0.5">
-                              {wasAsked && !isOpen && (
+                            <span className="shrink-0 flex items-center gap-1.5">
+                              {wasAsked && (
                                 <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                               )}
                               {isOpen ? (
-                                <ChevronUp className="w-4 h-4" />
+                                <ChevronUp className="w-4 h-4 text-sky-500" />
                               ) : (
-                                <ChevronDown className="w-4 h-4" />
+                                <ChevronDown className="w-4 h-4 opacity-60" />
                               )}
                             </span>
                           </button>
                           {isOpen && (
                             <div
-                              className={`px-3 pb-3 pt-2 text-xs font-semibold leading-relaxed border-t ${
+                              className={`px-3.5 pb-3 pt-2.5 text-xs sm:text-[12.5px] font-semibold leading-relaxed border-t ${
                                 isNight
-                                  ? 'border-sky-800/50 text-slate-100 bg-slate-950/45'
-                                  : 'border-sky-200/80 text-slate-800 bg-white/80'
+                                  ? 'border-sky-800/60 text-slate-100 bg-slate-950/60'
+                                  : 'border-sky-200 text-slate-800 bg-white'
                               }`}
                             >
-                              <div className="text-[10px] font-black text-sky-500 mb-0.5">
+                              <div className="text-[10.5px] font-black text-sky-500 mb-0.5">
                                 {isAr ? `رد ${c.patientNameAr}:` : `${c.patientNameEn}'s reply:`}
                               </div>
                               {isAr ? item.aAr : item.aEn}
@@ -2539,322 +2598,284 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                         </div>
                       );
                     })}
+
+                    {!hasAskedRedFlagQs && askedIds.length >= 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setHistoryCategory('redflags')}
+                        className={`w-full rounded-xl border px-3 py-2.5 text-xs font-extrabold flex items-center justify-between gap-2 cursor-pointer ${
+                          isNight
+                            ? 'bg-amber-950/40 border-amber-700/70 text-amber-200 hover:bg-amber-950/60'
+                            : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0" />
+                          <span>
+                            {isAr
+                              ? 'مهم: لا تنسَ سؤال المريض عن علامات الخطر'
+                              : 'Tip: Don’t skip Red Flag screening questions'}
+                          </span>
+                        </span>
+                        <span className="underline shrink-0">{isAr ? 'انتقل للقسم' : 'Ask'}</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
-                {step === 'redflags' && (
-                  <div className="space-y-2.5">
+                {/* STEP 2: PHYSICAL EXAM & SAFETY SCREENING */}
+                {step === 'exam' && (
+                  <div className="space-y-3">
+                    {/* Vitals Strip (unboxed tabular numerals) */}
                     <div
-                      className={`border rounded-xl p-3 space-y-2 text-xs ${
-                        isNight
-                          ? 'bg-amber-950/40 border-amber-800/60'
-                          : 'bg-amber-50 border-amber-200'
+                      dir="ltr"
+                      className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono font-bold tabular-nums ${
+                        isNight ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 font-black text-amber-500">
-                          <ShieldAlert className="w-4 h-4 shrink-0" />
-                          <span>{isAr ? 'مراجعة العلامات الحيوية وأسئلة الخطر' : 'Vitals & Safety Check'}</span>
-                        </div>
-                        <span dir="ltr" className="text-[10.5px] font-mono tabular-nums opacity-85">
-                          BP {c.vitals?.bp ?? '120/78'} · HR {c.vitals?.hr ?? 74} · Temp {c.vitals?.temp ?? '36.7°C'}
+                      <span>BP {c.vitals?.bp ?? '120/78'}</span>
+                      <span className="opacity-35">·</span>
+                      <span>HR {c.vitals?.hr ?? 74}</span>
+                      <span className="opacity-35">·</span>
+                      <span>SpO2 {c.vitals?.spo2 ?? 98}%</span>
+                      <span className="opacity-35">·</span>
+                      <span>{c.vitals?.temp ?? '36.7°C'}</span>
+                      <span className="opacity-35">·</span>
+                      <span className="text-rose-500 font-black">VAS {c.vasPain}/10</span>
+                    </div>
+
+                    {/* Objective Tests Section */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs font-extrabold px-0.5">
+                        <span className="flex items-center gap-1.5 text-sky-500">
+                          <Stethoscope className="w-4 h-4" />
+                          <span>
+                            {isAr ? 'أ. الاختبارات السريرية والفحص الحركي' : 'A. Physical & Special Tests'}
+                          </span>
+                        </span>
+                        <span dir="ltr" className="font-mono tabular-nums opacity-70">
+                          {revealedTests.length}/{c.objectiveTests.length}
                         </span>
                       </div>
 
-                      {!hasAskedRedFlagQs ? (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <p className="text-[11.5px] font-semibold opacity-90 leading-relaxed">
-                            {isAr
-                              ? 'لم تسأل المريض عن علامات الخطر بعد. راجع قسم «علامات الخطر» في التاريخ أولاً.'
-                              : 'You have not asked the Red Flag history questions yet.'}
-                          </p>
+                      {c.objectiveTests.map((test) => {
+                        const revealed = revealedTests.includes(test.id);
+                        const catLabel = OBJECTIVE_CATEGORY_EN[test.category] ?? 'TEST';
+                        return (
+                          <div
+                            key={test.id}
+                            className={`rounded-xl border overflow-hidden ${
+                              isNight ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleObjectiveTest(test.id)}
+                              className="w-full p-3 flex items-center justify-between gap-2.5 text-start cursor-pointer"
+                            >
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                <Activity className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="text-xs sm:text-[13px] font-black leading-snug">
+                                    {isAr ? test.nameAr : test.nameEn}
+                                  </div>
+                                  <div
+                                    dir="ltr"
+                                    className="text-[10px] font-mono font-bold uppercase opacity-55 text-start"
+                                  >
+                                    {test.nameEn} · {catLabel}
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                className={`text-[10.5px] font-black px-2.5 py-1 rounded-lg border shrink-0 flex items-center gap-1 ${
+                                  revealed
+                                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
+                                    : 'border-sky-500/40 bg-sky-500/10 text-sky-500'
+                                }`}
+                              >
+                                {revealed ? (
+                                  <>
+                                    <Check className="w-3 h-3" />
+                                    {isAr ? 'تم' : 'Done'}
+                                  </>
+                                ) : (
+                                  isAr ? 'تنفيذ' : 'Run'
+                                )}
+                              </span>
+                            </button>
+                            {revealed && (
+                              <div
+                                className={`px-3.5 py-2.5 text-xs font-semibold leading-relaxed border-t space-y-1 ${
+                                  test.isPositive
+                                    ? isNight
+                                      ? 'bg-amber-950/45 text-amber-100 border-amber-800/70'
+                                      : 'bg-amber-50 text-amber-950 border-amber-200'
+                                    : isNight
+                                      ? 'bg-emerald-950/45 text-emerald-100 border-emerald-800/70'
+                                      : 'bg-emerald-50 text-emerald-950 border-emerald-200'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1.5 text-[11px] font-black">
+                                  {test.isPositive ? (
+                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                                  ) : (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                  )}
+                                  <span>
+                                    {test.isPositive
+                                      ? isAr
+                                        ? 'نتيجة إيجابية (علامة مهمة)'
+                                        : 'Positive Finding'
+                                      : isAr
+                                        ? 'نتيجة سلبية (طبيعي)'
+                                        : 'Negative / Intact'}
+                                  </span>
+                                </div>
+                                <div>{isAr ? test.findingAr : test.findingEn}</div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Safety / Red Flag Decision */}
+                    <div
+                      className={`rounded-xl border p-3 space-y-2.5 ${
+                        isNight ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-black text-amber-500">
+                          <ShieldAlert className="w-4 h-4 shrink-0" />
+                          <span>
+                            {isAr ? 'ب. قرار السلامة وفرز علامات الخطر' : 'B. Safety & Red Flag Decision'}
+                          </span>
+                        </div>
+                        {!hasAskedRedFlagQs && (
                           <button
                             type="button"
                             onClick={() => {
                               setHistoryCategory('redflags');
-                              setStep('subjective');
+                              setStep('history');
                             }}
-                            className="h-7 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer shrink-0"
+                            className="text-[11px] font-black text-amber-500 underline cursor-pointer shrink-0"
                           >
-                            {isAr ? 'اسأل المريض الآن' : 'Ask Patient'}
+                            {isAr ? 'اسأل عن الخطر' : 'Ask History'}
                           </button>
-                        </div>
-                      ) : (
-                        <div className="space-y-1 text-[11.5px] font-semibold leading-relaxed pt-1 border-t border-amber-500/20">
-                          {categorizedHistory
-                            .filter((q) => q.category === 'redflags' && askedIds.includes(q.id))
-                            .map((q) => (
-                              <div key={q.id}>
-                                <span className="font-black text-amber-600 dark:text-amber-400 me-1">•</span>
-                                {isAr ? q.aAr : q.aEn}
-                              </div>
-                            ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSelectRedFlag('safe')}
-                      className={`w-full p-3 rounded-xl border-2 text-start flex items-center gap-2.5 text-xs font-extrabold transition-colors cursor-pointer ${
-                        redFlagChoice === 'safe'
-                          ? 'border-emerald-500 bg-emerald-500/15'
-                          : isNight
-                            ? 'border-slate-800 hover:border-slate-700'
-                            : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-[13px]">
-                          {isAr ? 'Cleared for PT · آمن للعلاج الطبيعي' : 'Cleared for Physiotherapy'}
-                        </div>
-                        <div className="text-[11px] font-medium opacity-75 leading-snug">
-                          {isAr
-                            ? 'لا توجد موانع خطرة — متابعة الفحص ووضع الخطة'
-                            : 'No systemic/vascular red flags — proceed to exam'}
-                        </div>
+                        )}
                       </div>
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleSelectRedFlag('refer')}
-                      className={`w-full p-3 rounded-xl border-2 text-start flex items-center gap-2.5 text-xs font-extrabold transition-colors cursor-pointer ${
-                        redFlagChoice === 'refer'
-                          ? 'border-rose-500 bg-rose-500/15'
-                          : isNight
-                            ? 'border-slate-800 hover:border-slate-700'
-                            : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-[13px]">
-                          {isAr ? 'Urgent Referral (Red Flag) · تحويل طبي عاجل' : 'Red Flag — Urgent Referral'}
-                        </div>
-                        <div className="text-[11px] font-medium opacity-75 leading-snug">
-                          {isAr
-                            ? 'منع الأجهزة والتمارين وإحالة الحالة للطوارئ'
-                            : 'Contraindicate PT modalities and refer urgently'}
-                        </div>
-                      </div>
-                    </button>
-                  </div>
-                )}
-
-                {step === 'objective' && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-bold opacity-75 px-0.5">
-                      <span>
-                        {isAr
-                          ? 'اضغط على الاختبار السريري لعرض النتيجة:'
-                          : 'Tap each physical test to reveal findings:'}
-                      </span>
-                      <span dir="ltr" className="font-mono tabular-nums">
-                        {revealedTests.length}/{c.objectiveTests.length}
-                      </span>
-                    </div>
-
-                    {c.objectiveTests.map((test) => {
-                      const revealed = revealedTests.includes(test.id);
-                      const catLabel = OBJECTIVE_CATEGORY_EN[test.category] ?? 'TEST';
-                      return (
-                        <div
-                          key={test.id}
-                          className={`rounded-xl border overflow-hidden ${
-                            isNight ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-slate-50'
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectRedFlag('safe')}
+                          className={`p-3 rounded-xl border-2 text-start flex items-start gap-2.5 transition-colors cursor-pointer ${
+                            redFlagChoice === 'safe'
+                              ? 'border-emerald-500 bg-emerald-500/15'
+                              : isNight
+                                ? 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                                : 'border-slate-200 bg-white hover:border-slate-300'
                           }`}
                         >
-                          <button
-                            type="button"
-                            onClick={() => toggleObjectiveTest(test.id)}
-                            className="w-full p-2.5 sm:p-3 flex items-start justify-between gap-2.5 text-start cursor-pointer"
-                          >
-                            <div className="flex items-start gap-2 min-w-0">
-                              <Activity className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
-                              <div className="min-w-0 space-y-0.5">
-                                <div
-                                  dir="ltr"
-                                  className="text-xs sm:text-[13px] font-black leading-snug text-start break-words"
-                                >
-                                  {test.nameEn}
-                                </div>
-                                <div
-                                  dir="ltr"
-                                  className="text-[10px] font-mono font-bold tracking-wider uppercase opacity-65 text-start"
-                                >
-                                  {catLabel}
-                                </div>
-                              </div>
+                          <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-xs sm:text-[13px] font-black">
+                              {isAr ? 'آمن للعلاج الطبيعي' : 'Cleared for PT'}
                             </div>
-                            <span
-                              dir="ltr"
-                              className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md border shrink-0 ${
-                                revealed
-                                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
-                                  : 'border-sky-500/35 bg-sky-500/10 text-sky-500'
-                              }`}
-                            >
-                              {revealed ? '✓ DONE' : 'RUN TEST'}
-                            </span>
-                          </button>
-                          {revealed && (
-                            <div
-                              className={`px-3 py-2.5 text-xs font-semibold leading-relaxed border-t space-y-1 ${
-                                test.isPositive
-                                  ? isNight
-                                    ? 'bg-amber-950/50 text-amber-100 border-amber-800/70'
-                                    : 'bg-amber-50 text-amber-950 border-amber-200'
-                                  : isNight
-                                    ? 'bg-emerald-950/50 text-emerald-100 border-emerald-800/70'
-                                    : 'bg-emerald-50 text-emerald-950 border-emerald-200'
-                              }`}
-                            >
-                              <div dir="ltr" className="text-[10px] font-mono font-black uppercase">
-                                {test.isPositive ? '▲ POSITIVE FINDING' : '● NEGATIVE / INTACT'}
-                              </div>
-                              <div dir="ltr" className="font-bold text-start">
-                                {test.findingEn}
-                              </div>
-                              {isAr && (
-                                <div className="text-[11px] opacity-80 leading-snug">
-                                  {test.findingAr}
-                                </div>
-                              )}
+                            <div className="text-[11px] opacity-75 leading-snug">
+                              {isAr ? 'لا توجد مؤشرات خطرة' : 'No red flags found'}
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSelectRedFlag('refer')}
+                          className={`p-3 rounded-xl border-2 text-start flex items-start gap-2.5 transition-colors cursor-pointer ${
+                            redFlagChoice === 'refer'
+                              ? 'border-rose-500 bg-rose-500/15'
+                              : isNight
+                                ? 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                                : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-xs sm:text-[13px] font-black">
+                              {isAr ? 'إحالة طبية عاجلة' : 'Urgent Referral'}
+                            </div>
+                            <div className="text-[11px] opacity-75 leading-snug">
+                              {isAr ? 'اشتباه علامات خطر' : 'Hold PT & refer'}
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
 
-                {step === 'diagnosis' && (
-                  <div className="space-y-2.5">
-                    {/* Quick Clinical Synthesis Recap */}
-                    <div
-                      className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold ${
-                        isNight ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sky-500 font-black">
-                          {isAr ? 'ملخص المعطيات:' : 'Clinical Clues:'}
-                        </span>
-                        <span dir="ltr" className="font-mono text-[10.5px]">
-                          VAS {c.vasPain}/10
-                        </span>
-                        <span className="opacity-40">·</span>
-                        <span>
-                          {isAr
-                            ? `اختبارات: ${revealedTests.length}/${c.objectiveTests.length}`
-                            : `Tests: ${revealedTests.length}/${c.objectiveTests.length}`}
+                {/* STEP 3: DIAGNOSIS & TREATMENT PLAN */}
+                {step === 'plan' && (
+                  <div className="space-y-3.5">
+                    {/* A. Primary Diagnosis */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs font-black text-sky-500 px-0.5">
+                        <span className="flex items-center gap-1.5">
+                          <FileCheck2 className="w-4 h-4" />
+                          <span>
+                            {isAr ? 'أ. اختر التشخيص السريري الأنسب:' : 'A. Select Primary Diagnosis:'}
+                          </span>
                         </span>
                       </div>
-                      <span
-                        className={`text-[10.5px] font-extrabold ${
-                          redFlagChoice === 'refer'
-                            ? 'text-rose-500'
-                            : redFlagChoice === 'safe'
-                              ? 'text-emerald-500'
-                              : 'text-amber-500'
-                        }`}
-                      >
-                        {redFlagChoice === 'refer'
-                          ? isAr
-                            ? 'تحذير: تحويل طبي'
-                            : 'Red Flag: Refer'
-                          : redFlagChoice === 'safe'
-                            ? isAr
-                              ? 'آمن للعلاج'
-                              : 'Cleared'
-                            : isAr
-                              ? 'لم يُحسم التحذير'
-                              : 'Red Flag pending'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs font-extrabold px-0.5">
-                      <span className="text-sky-500">
-                        {isAr ? 'اختر التشخيص السريري (Clinical Diagnosis):' : 'Select Primary Clinical Diagnosis:'}
-                      </span>
-                      <span dir="ltr" className="text-[10px] font-mono uppercase opacity-65">
-                        Clinical Dx
-                      </span>
-                    </div>
-
-                    <div className="space-y-2">
-                      {c.diagnosisOptions.map((d) => {
-                        const isPicked = selectedDiag === d.id;
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            onClick={() => setSelectedDiag(d.id)}
-                            className={`w-full text-start p-3 rounded-xl border-2 transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
-                              isPicked
-                                ? 'border-sky-500 bg-sky-500/15'
-                                : isNight
-                                  ? 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
-                                  : 'border-slate-200 bg-white hover:border-slate-300'
-                            }`}
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="text-xs sm:text-[13px] font-black leading-snug">
-                                {isAr ? d.labelAr : d.labelEn}
-                              </div>
-                              {isAr && (
-                                <div dir="ltr" className="text-[10.5px] font-mono opacity-65 text-start">
-                                  {d.labelEn}
-                                </div>
-                              )}
-                            </div>
-                            <span
-                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                      <div className="space-y-1.5">
+                        {c.diagnosisOptions.map((d) => {
+                          const isPicked = selectedDiag === d.id;
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              onClick={() => setSelectedDiag(d.id)}
+                              className={`w-full text-start p-3 rounded-xl border-2 transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                                 isPicked
-                                  ? 'border-sky-500 bg-sky-500 text-slate-950'
+                                  ? 'border-sky-500 bg-sky-500/15'
                                   : isNight
-                                    ? 'border-slate-700'
-                                    : 'border-slate-300'
+                                    ? 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+                                    : 'border-slate-200 bg-white hover:border-slate-300'
                               }`}
                             >
-                              {isPicked && <Check className="w-3 h-3 stroke-[3]" />}
-                            </span>
-                          </button>
-                        );
-                      })}
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="text-xs sm:text-[13px] font-black leading-snug">
+                                  {isAr ? d.labelAr : d.labelEn}
+                                </div>
+                                {isAr && (
+                                  <div dir="ltr" className="text-[10.5px] font-mono opacity-60 text-start">
+                                    {d.labelEn}
+                                  </div>
+                                )}
+                              </div>
+                              <span
+                                className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                  isPicked
+                                    ? 'border-sky-500 bg-sky-500 text-slate-950'
+                                    : isNight
+                                      ? 'border-slate-700'
+                                      : 'border-slate-300'
+                                }`}
+                              >
+                                {isPicked && <Check className="w-3 h-3 stroke-[3]" />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                )}
 
-                {step === 'plan' && (
-                  <div className="space-y-3">
-                    {!selectedDiag && (
-                      <button
-                        type="button"
-                        onClick={() => setStep('diagnosis')}
-                        className={`w-full p-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 cursor-pointer ${
-                          isNight
-                            ? 'bg-amber-950/45 border-amber-700/70 text-amber-200'
-                            : 'bg-amber-50 border-amber-300 text-amber-900'
-                        }`}
-                      >
-                        <span>
-                          {isAr
-                            ? 'تنبيه: يرجى تحديد التشخيص (Diagnosis) أولاً'
-                            : 'Reminder: Select a Diagnosis first before submitting'}
-                        </span>
-                        <span className="underline shrink-0">
-                          {isAr ? 'اختر التشخيص' : 'Pick Dx'}
-                        </span>
-                      </button>
-                    )}
-
-                    {/* Primary Treatment Strategy */}
+                    {/* B. Primary Treatment Strategy */}
                     <div className="space-y-2">
-                      <div className="text-xs font-extrabold text-emerald-500">
-                        {isAr ? 'أ. الاستراتيجية العلاجية (Primary Strategy):' : 'A. Primary Treatment Strategy:'}
+                      <div className="text-xs font-black text-emerald-500 px-0.5">
+                        {isAr ? 'ب. الاستراتيجية العلاجية:' : 'B. Primary Treatment Strategy:'}
                       </div>
                       <div className="space-y-1.5">
                         {c.treatmentOptions.map((t) => {
@@ -2864,21 +2885,21 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                               key={t.id}
                               type="button"
                               onClick={() => setSelectedTx(t.id)}
-                              className={`w-full text-start p-2.5 sm:p-3 rounded-xl border-2 flex items-start justify-between gap-2.5 transition-colors cursor-pointer ${
+                              className={`w-full text-start p-3 rounded-xl border-2 flex items-start justify-between gap-2.5 transition-colors cursor-pointer ${
                                 picked
                                   ? 'border-emerald-500 bg-emerald-500/15'
                                   : isNight
-                                    ? 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+                                    ? 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
                                     : 'border-slate-200 bg-white hover:border-slate-300'
                               }`}
                             >
-                              <div className="min-w-0 space-y-1">
-                                <div dir="ltr" className="text-xs sm:text-[13px] font-black leading-snug text-start">
-                                  {t.labelEn}
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="text-xs sm:text-[13px] font-black leading-snug">
+                                  {isAr ? t.labelAr : t.labelEn}
                                 </div>
                                 {isAr && (
-                                  <div className="text-[11px] font-medium opacity-75 leading-snug">
-                                    {t.labelAr}
+                                  <div dir="ltr" className="text-[10.5px] font-mono opacity-60 text-start">
+                                    {t.labelEn}
                                   </div>
                                 )}
                               </div>
@@ -2899,19 +2920,17 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                       </div>
                     </div>
 
-                    {/* Custom Treatment Prescription Builder (Sessions, Frequency, Modalities, Precautions) */}
+                    {/* C. Sessions, Modalities & Home Program */}
                     <div
                       className={`rounded-xl border p-3 space-y-3 ${
                         isNight ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-50 border-slate-200'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs font-extrabold text-sky-500">
-                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <div className="flex items-center gap-1.5 text-xs font-black text-sky-500">
+                          <SlidersHorizontal className="w-4 h-4" />
                           <span>
-                            {isAr
-                              ? 'ب. تفاصيل الجلسات والأجهزة والبرنامج المنزلي'
-                              : 'B. Sessions, Modalities & Home Program'}
+                            {isAr ? 'ج. الجلسات والأجهزة والبرنامج المنزلي' : 'C. Sessions, Modalities & Home Plan'}
                           </span>
                         </div>
                         <span dir="ltr" className="text-[11px] font-mono font-bold opacity-75 tabular-nums">
@@ -2919,14 +2938,13 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                         </span>
                       </div>
 
-                      {/* Sessions Count & Weekly Frequency */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div
                           className={`rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2 ${
                             isNight ? 'bg-slate-950/70 border-slate-800' : 'bg-white border-slate-200'
                           }`}
                         >
-                          <span className="text-[11px] font-extrabold">
+                          <span className="text-[11.5px] font-extrabold">
                             {isAr ? 'عدد الجلسات' : 'Sessions'}
                           </span>
                           <div dir="ltr" className="flex items-center gap-1.5">
@@ -2934,28 +2952,24 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                               type="button"
                               onClick={() => setPlannedSessions((v) => Math.max(0, v - 1))}
                               aria-label="Decrease sessions"
-                              className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${
-                                isNight
-                                  ? 'border-slate-700 bg-slate-800 hover:bg-slate-700'
-                                  : 'border-slate-200 bg-slate-100 hover:bg-slate-200'
+                              className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+                                isNight ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-100'
                               }`}
                             >
-                              <Minus className="w-3 h-3" />
+                              <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="w-6 text-center text-xs font-mono font-black tabular-nums">
+                            <span className="w-7 text-center text-xs font-mono font-black tabular-nums">
                               {plannedSessions}
                             </span>
                             <button
                               type="button"
                               onClick={() => setPlannedSessions((v) => Math.min(20, v + 1))}
                               aria-label="Increase sessions"
-                              className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${
-                                isNight
-                                  ? 'border-slate-700 bg-slate-800 hover:bg-slate-700'
-                                  : 'border-slate-200 bg-slate-100 hover:bg-slate-200'
+                              className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+                                isNight ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-100'
                               }`}
                             >
-                              <Plus className="w-3 h-3" />
+                              <Plus className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -2965,7 +2979,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                             isNight ? 'bg-slate-950/70 border-slate-800' : 'bg-white border-slate-200'
                           }`}
                         >
-                          <span className="text-[11px] font-extrabold">
+                          <span className="text-[11.5px] font-extrabold">
                             {isAr ? 'أسبوعياً' : 'Freq/wk'}
                           </span>
                           <div dir="ltr" className="flex items-center gap-1">
@@ -2974,7 +2988,7 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                                 key={fq}
                                 type="button"
                                 onClick={() => setFrequencyPerWeek(fq)}
-                                className={`h-7 px-2.5 rounded-md text-[10.5px] font-mono font-black border cursor-pointer tabular-nums ${
+                                className={`h-8 px-2.5 rounded-lg text-[11px] font-mono font-black border cursor-pointer tabular-nums ${
                                   frequencyPerWeek === fq
                                     ? 'bg-sky-500 border-sky-400 text-slate-950'
                                     : isNight
@@ -2989,208 +3003,364 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                         </div>
                       </div>
 
-                      {/* Quick Session Presets */}
-                      <div dir="ltr" className="flex items-center gap-1.5 flex-wrap">
-                        {[0, 4, 6, 8, 10, 12].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => setPlannedSessions(preset)}
-                            className={`h-7 px-2.5 rounded-md text-[10.5px] font-mono font-bold border tabular-nums cursor-pointer ${
-                              plannedSessions === preset
-                                ? 'bg-sky-500/20 border-sky-500 text-sky-400'
-                                : isNight
-                                  ? 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            {preset === 0 ? '0 (Refer)' : `${preset} sess`}
-                          </button>
-                        ))}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {PRESCRIPTION_MODALITIES.map((mod) => {
+                          const active = selectedModalities.includes(mod.id);
+                          return (
+                            <button
+                              key={mod.id}
+                              type="button"
+                              onClick={() => toggleModality(mod.id)}
+                              className={`rounded-xl border px-3 py-2.5 text-start transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-emerald-500 bg-emerald-500/15'
+                                  : isNight
+                                    ? 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                                    : 'border-slate-200 bg-white hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-xs font-black leading-tight">
+                                  {isAr ? mod.subAr : mod.nameEn}
+                                </span>
+                                {active && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />}
+                              </div>
+                              <div dir="ltr" className="text-[10px] font-mono opacity-60 leading-snug mt-0.5 text-start">
+                                {isAr ? mod.nameEn : mod.subEn}
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
 
-                      {/* Equipment & Therapeutic Modalities Multi-Select */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-extrabold opacity-85">
-                          {isAr
-                            ? 'الأجهزة والوسائل العلاجية المختارة:'
-                            : 'Select Equipment & Modalities:'}
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {PRESCRIPTION_MODALITIES.map((mod) => {
-                            const active = selectedModalities.includes(mod.id);
-                            return (
-                              <button
-                                key={mod.id}
-                                type="button"
-                                onClick={() => toggleModality(mod.id)}
-                                className={`rounded-lg border px-2.5 py-2 text-start transition-colors cursor-pointer ${
-                                  active
-                                    ? 'border-emerald-500 bg-emerald-500/15'
-                                    : isNight
-                                      ? 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
-                                      : 'border-slate-200 bg-white hover:border-slate-300'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <span dir="ltr" className="text-[11.5px] font-black leading-tight">
-                                    {mod.nameEn}
-                                  </span>
-                                  {active && <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
-                                </div>
-                                <div className="text-[10px] opacity-70 leading-snug mt-0.5">
-                                  {isAr ? mod.subAr : mod.subEn}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Home Program / Precautions */}
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-extrabold opacity-85">
-                          {isAr ? 'البرنامج المنزلي والاحتياطات (HEP & Precautions):' : 'Home Program & Precautions:'}
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {HOME_PRECAUTION_OPTIONS.map((prec) => {
-                            const active = homePrecautions.includes(prec.id);
-                            return (
-                              <button
-                                key={prec.id}
-                                type="button"
-                                onClick={() => togglePrecaution(prec.id)}
-                                className={`rounded-lg border px-2.5 py-2 flex items-center justify-between gap-1.5 text-start cursor-pointer ${
-                                  active
-                                    ? 'border-sky-500 bg-sky-500/15 text-sky-400'
-                                    : isNight
-                                      ? 'border-slate-800 bg-slate-950/50 text-slate-300'
-                                      : 'border-slate-200 bg-white text-slate-700'
-                                }`}
-                              >
-                                <div className="min-w-0 space-y-0.5">
-                                  <div dir="ltr" className="text-[11px] font-black leading-tight text-start">
-                                    {prec.nameEn}
-                                  </div>
-                                  {isAr && (
-                                    <div className="text-[10px] font-medium opacity-70 leading-tight">
-                                      {prec.labelAr}
-                                    </div>
-                                  )}
-                                </div>
-                                {active && <Check className="w-3.5 h-3.5 shrink-0" />}
-                              </button>
-                            );
-                          })}
-                        </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                        {HOME_PRECAUTION_OPTIONS.map((prec) => {
+                          const active = homePrecautions.includes(prec.id);
+                          return (
+                            <button
+                              key={prec.id}
+                              type="button"
+                              onClick={() => togglePrecaution(prec.id)}
+                              className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-1.5 text-start cursor-pointer ${
+                                active
+                                  ? 'border-sky-500 bg-sky-500/15 text-sky-500'
+                                  : isNight
+                                    ? 'border-slate-800 bg-slate-950/50 text-slate-200'
+                                    : 'border-slate-200 bg-white text-slate-800'
+                              }`}
+                            >
+                              <span className="text-xs font-bold leading-tight">
+                                {isAr ? prec.labelAr : prec.nameEn}
+                              </span>
+                              {active && <Check className="w-4 h-4 shrink-0" />}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
                 )}
 
-                {step === 'summary' && evaluationResult && (
-                  <div className="space-y-2.5 text-center">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center mx-auto">
-                      <ClipboardCheck className="w-5 h-5" />
-                    </div>
-                    <div className="text-base font-black tabular-nums">
-                      {isAr
-                        ? `التقييم النهائي: ${evaluationResult.score}%`
-                        : `Final Score: ${evaluationResult.score}%`}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-[11px] font-bold">
-                      <div className={`rounded-xl border py-2 px-2 ${isNight ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                        <div className="opacity-70">{isAr ? 'التفكير السريري' : 'Clinical Reasoning'}</div>
-                        <div className="text-sm font-black text-sky-500 tabular-nums">{evaluationResult.reasoningScore}%</div>
-                      </div>
-                      <div className={`rounded-xl border py-2 px-2 ${isNight ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                        <div className="opacity-70">{isAr ? 'التنفيذ العملي' : 'Hands-On Therapy'}</div>
-                        <div className="text-sm font-black text-emerald-500 tabular-nums">{evaluationResult.practicalScore}%</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-center gap-3 text-xs font-black tabular-nums">
-                      <span className="flex items-center gap-1 text-amber-500">
-                        <Coins className="w-3.5 h-3.5" />+{evaluationResult.coinsEarned}
-                      </span>
-                      <span className="text-slate-400" aria-hidden="true">·</span>
-                      <span className="flex items-center gap-1 text-sky-500">
-                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />+
-                        {evaluationResult.starsEarned}
-                      </span>
-                    </div>
-
-                    {/* Prescribed Plan Overview */}
+                {/* STEP 4: HANDS-ON TREATMENT EXECUTION GUIDE */}
+                {step === 'treat' && (
+                  <div className="space-y-3">
                     <div
-                      className={`rounded-xl border p-3 text-start text-xs space-y-1.5 ${
-                        isNight ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
+                      className={`rounded-xl border p-3 space-y-2 ${
+                        isNight ? 'bg-emerald-950/35 border-emerald-700/60' : 'bg-emerald-50 border-emerald-200'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 font-extrabold text-emerald-500">
-                        <span>{isAr ? 'ملخص الخطة المخصصة' : 'Prescribed Plan'}</span>
-                        <span dir="ltr" className="font-mono tabular-nums text-[11px]">
-                          {plannedSessions} sessions · {frequencyPerWeek}x/wk
+                      <div className="flex items-center gap-2 text-xs sm:text-[13px] font-black text-emerald-500">
+                        <Activity className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isAr ? 'دليل تنفيذ الجلسة العملية' : 'Hands-On Treatment Checklist'}
                         </span>
                       </div>
-                      {selectedDiag && (
-                        <div dir="ltr" className="text-xs font-black text-start">
-                          Dx: {c.diagnosisOptions.find((d) => d.id === selectedDiag)?.labelEn}
-                        </div>
-                      )}
-                      {selectedModalities.length > 0 && (
-                        <div dir="ltr" className="text-[11px] font-semibold opacity-85 text-start">
-                          Modalities:{' '}
-                          {selectedModalities
-                            .map((id) => PRESCRIPTION_MODALITIES.find((m) => m.id === id)?.nameEn)
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </div>
-                      )}
-                      <p className="text-[11px] font-semibold opacity-90 pt-0.5 leading-relaxed">
-                        {evaluationResult.prescriptionNote}
+                      <p className="text-xs font-semibold leading-relaxed opacity-90">
+                        {isAr ? deviceGuidance.setupTipAr : deviceGuidance.setupTipEn}
                       </p>
                     </div>
 
+                    {/* Clear Target Guidance Row */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div
+                        className={`rounded-xl border p-3 space-y-1 ${
+                          isNight ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-70">
+                          <MapPin className="w-3.5 h-3.5 text-sky-500" />
+                          <span>{isAr ? 'موضع التطبيق' : 'Target Region'}</span>
+                        </div>
+                        <div className="text-xs sm:text-[13px] font-black">
+                          {isAr ? deviceGuidance.regionLabelAr : deviceGuidance.regionLabelEn}
+                        </div>
+                      </div>
+
+                      <div
+                        className={`rounded-xl border p-3 space-y-1 ${
+                          isNight ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-70">
+                          <Clock className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{isAr ? 'الزمن الموصى به' : 'Recommended Time'}</span>
+                        </div>
+                        <div className="text-xs sm:text-[13px] font-black tabular-nums">
+                          {deviceGuidance.contraindicated
+                            ? isAr
+                              ? '0 د (إيقاف)'
+                              : '0 min (Hold)'
+                            : `${deviceGuidance.idealDurationMin}–${deviceGuidance.idealDurationMax} ${isAr ? 'دقيقة' : 'min'}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Recorded Execution Log */}
+                    <div
+                      className={`rounded-xl border p-3 space-y-2 ${
+                        isNight ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs font-black">
+                        <span>{isAr ? 'الأجهزة المطبّقة في الغرفة:' : 'Recorded Device Runs:'}</span>
+                        <span className="font-mono tabular-nums text-sky-500">{usedDeviceLogs.length}</span>
+                      </div>
+                      {usedDeviceLogs.length === 0 ? (
+                        <div className="text-xs opacity-75 leading-relaxed">
+                          {isAr
+                            ? 'لم يتم تشغيل جهاز بعد. اضغط «الانتقال للغرفة وتطبيق الجهاز» ثم اقترب من الجهاز واضغط «استخدام».'
+                            : 'No device started yet. Tap "Go to Room & Apply Device", walk to a unit, and tap Use.'}
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {usedDeviceLogs.map((lg) => {
+                            const regMeta = lg.region ? REGION_LABEL_MAP[lg.region] : null;
+                            return (
+                              <div
+                                key={lg.sprite}
+                                className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold ${
+                                  isNight ? 'bg-slate-950/70 border-emerald-700/50' : 'bg-white border-emerald-300'
+                                }`}
+                              >
+                                <span className="flex items-center gap-1.5 text-emerald-500">
+                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                  <span dir="ltr" className="font-mono font-black">{lg.sprite}</span>
+                                </span>
+                                <span className="text-[11px] opacity-80 tabular-nums">
+                                  {regMeta ? (isAr ? regMeta.ar : regMeta.en) : '—'}
+                                  {' · '}
+                                  {lg.durationMin ? `${lg.durationMin} ${isAr ? 'د' : 'm'}` : isAr ? 'افتراضي' : 'def'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSessionPhase('therapy');
+                        setPanelHidden(true);
+                      }}
+                      className="w-full h-11 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-[13px] font-black flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Move className="w-4 h-4 shrink-0" />
+                      <span>
+                        {isAr ? 'الانتقال للغرفة وتطبيق الجهاز على المريض' : 'Go to Room & Apply Device'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {/* STEP 5: DETAILED CLINICAL FEEDBACK REPORT & PAYOUT */}
+                {step === 'report' && evaluationResult && (
+                  <div className="space-y-3">
+                    {/* Top Verdict & Payout Summary */}
+                    <div
+                      className={`rounded-2xl border p-3.5 space-y-3 ${
+                        evaluationResult.verdictLevel === 'excellent'
+                          ? isNight
+                            ? 'bg-emerald-950/45 border-emerald-600/60'
+                            : 'bg-emerald-50 border-emerald-300'
+                          : evaluationResult.verdictLevel === 'good'
+                            ? isNight
+                              ? 'bg-sky-950/45 border-sky-600/60'
+                              : 'bg-sky-50 border-sky-300'
+                            : isNight
+                              ? 'bg-amber-950/45 border-amber-600/60'
+                              : 'bg-amber-50 border-amber-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-slate-950/15 flex items-center justify-center shrink-0">
+                            <Award
+                              className={`w-6 h-6 ${
+                                evaluationResult.verdictLevel === 'excellent'
+                                  ? 'text-emerald-500'
+                                  : evaluationResult.verdictLevel === 'good'
+                                    ? 'text-sky-500'
+                                    : 'text-amber-500'
+                              }`}
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-black leading-tight">
+                              {isAr ? evaluationResult.verdictAr : evaluationResult.verdictEn}
+                            </div>
+                            <div className="text-[11px] font-bold opacity-75 tabular-nums">
+                              {isAr ? `الدرجة النهائية: ${evaluationResult.score}%` : `Final Score: ${evaluationResult.score}%`}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-end shrink-0">
+                          <div className="flex items-center justify-end gap-1 text-sm font-black text-amber-500 tabular-nums">
+                            <Coins className="w-4 h-4" />
+                            <span>+{evaluationResult.coinsEarned}</span>
+                          </div>
+                          <div className="flex items-center justify-end gap-1 text-[11px] font-bold opacity-80 tabular-nums">
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                            <span>+{evaluationResult.starsEarned}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px] font-bold pt-2 border-t border-current/10">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="opacity-75">{isAr ? 'التشخيص والخطة' : 'Clinical Reasoning'}</span>
+                          <span className="font-mono font-black tabular-nums">{evaluationResult.reasoningScore}%</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="opacity-75">{isAr ? 'التنفيذ العملي' : 'Hands-On Therapy'}</span>
+                          <span className="font-mono font-black tabular-nums">{evaluationResult.practicalScore}%</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Item-by-Item Feedback Breakdown (Dual-Coded Icon + Label) */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-black px-0.5 flex items-center gap-1.5">
+                        <ClipboardCheck className="w-4 h-4 text-sky-500" />
+                        <span>{isAr ? 'مراجعة كل خطوة بالتفصيل' : 'Step-by-Step Review'}</span>
+                      </div>
+
+                      {evaluationResult.items.map((item) => {
+                        const StatusIcon =
+                          item.status === 'correct'
+                            ? CheckCircle2
+                            : item.status === 'partial'
+                              ? AlertTriangle
+                              : XCircle;
+                        const statusLabel =
+                          item.status === 'correct'
+                            ? isAr
+                              ? 'صحيح'
+                              : 'Correct'
+                            : item.status === 'partial'
+                              ? isAr
+                                ? 'جزئي'
+                                : 'Partial'
+                              : isAr
+                                ? 'خطأ'
+                                : 'Wrong';
+                        const statusTone =
+                          item.status === 'correct'
+                            ? 'text-emerald-500'
+                            : item.status === 'partial'
+                              ? 'text-amber-500'
+                              : 'text-rose-500';
+                        const cardBorder =
+                          item.status === 'correct'
+                            ? isNight
+                              ? 'border-emerald-800/70 bg-slate-900'
+                              : 'border-emerald-200 bg-white'
+                            : item.status === 'partial'
+                              ? isNight
+                                ? 'border-amber-800/70 bg-slate-900'
+                                : 'border-amber-200 bg-white'
+                              : isNight
+                                ? 'border-rose-800/70 bg-slate-900'
+                                : 'border-rose-200 bg-white';
+                        return (
+                          <div key={item.id} className={`rounded-xl border p-3 space-y-1.5 ${cardBorder}`}>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-black flex items-center gap-1.5 min-w-0">
+                                <StatusIcon className={`w-4 h-4 shrink-0 ${statusTone}`} />
+                                <span className="truncate">{isAr ? item.titleAr : item.titleEn}</span>
+                              </span>
+                              <span className={`text-[11px] font-black tabular-nums shrink-0 ${statusTone}`}>
+                                {statusLabel} · {item.points}/{item.maxPoints}
+                              </span>
+                            </div>
+                            <div className="text-[11.5px] font-semibold leading-snug opacity-90">
+                              <span className="opacity-65">{isAr ? 'اختيارك: ' : 'Your step: '}</span>
+                              {isAr ? item.userSummaryAr : item.userSummaryEn}
+                            </div>
+                            {item.status !== 'correct' && (
+                              <div className="text-[11.5px] font-bold leading-snug text-emerald-600 dark:text-emerald-400">
+                                <span>{isAr ? 'الصواب المرجعي: ' : 'Reference: '}</span>
+                                {isAr ? item.expectedAr : item.expectedEn}
+                              </div>
+                            )}
+                            <p className="text-[11px] leading-relaxed opacity-75">
+                              {isAr ? item.rationaleAr : item.rationaleEn}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Key Clinical Pearl */}
                     <div
                       className={`rounded-xl border p-3 text-start text-xs space-y-1 ${
                         isNight ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
                       }`}
                     >
-                      <div className="flex items-center gap-1 font-extrabold text-sky-500">
+                      <div className="flex items-center gap-1.5 font-black text-sky-500">
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>{isAr ? 'ملاحظة المشرف السريري:' : 'Clinical Mentor Note:'}</span>
+                        <span>{isAr ? 'الخلاصة السريرية:' : 'Clinical Takeaway:'}</span>
                       </div>
                       <p className="leading-relaxed opacity-90">{evaluationResult.feedback}</p>
+                    </div>
+
+                    {/* Reference Protocol Source Note */}
+                    <div className="flex items-center gap-1.5 text-[10.5px] font-semibold opacity-60 px-1">
+                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isAr ? evaluationResult.referenceSourceAr : evaluationResult.referenceSourceEn}
+                      </span>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Footer Stage Navigation */}
+              {/* Clean Footer Stage Navigation (>= 42px touch targets) */}
               <div
-                className={`p-2.5 border-t flex items-center gap-2 shrink-0 ${
-                  isNight ? 'border-slate-800 bg-slate-900/95' : 'border-slate-200 bg-slate-50'
+                className={`p-3 border-t flex items-center gap-2 shrink-0 ${
+                  isNight ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-slate-50'
                 }`}
               >
-                {step === 'subjective' && (
+                {step === 'history' && (
                   <button
                     type="button"
-                    onClick={() => setStep('redflags')}
-                    className="w-full py-2.5 rounded-xl game-btn-blue text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                    onClick={() => setStep('exam')}
+                    className="w-full h-11 rounded-xl game-btn-blue text-white text-xs sm:text-[13px] font-black flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <span>{isAr ? 'التالي: فحص التحذيرات' : 'Next: Red Flags'}</span>
-                    {isAr ? <ArrowLeft className="w-3.5 h-3.5" /> : <ArrowRight className="w-3.5 h-3.5" />}
+                    <span>{isAr ? 'التالي: التقييم والفحص' : 'Next: Assessment & Exam'}</span>
+                    {isAr ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
                   </button>
                 )}
 
-                {step === 'redflags' && (
+                {step === 'exam' && (
                   <>
                     <button
                       type="button"
-                      onClick={() => setStep('subjective')}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs font-extrabold cursor-pointer ${
-                        isNight
-                          ? 'border-slate-700 bg-slate-800 text-slate-200'
-                          : 'border-slate-200 bg-white text-slate-700'
+                      onClick={() => setStep('history')}
+                      className={`h-11 px-4 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                        isNight ? 'border-slate-700 bg-slate-800 text-slate-200' : 'border-slate-200 bg-white text-slate-700'
                       }`}
                     >
                       {isAr ? 'السابق' : 'Back'}
@@ -3198,60 +3368,11 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                     <button
                       type="button"
                       disabled={!redFlagChoice}
-                      onClick={() => setStep('objective')}
-                      className="flex-1 py-2.5 rounded-xl game-btn-blue disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>{isAr ? 'التالي: الفحص السريري (EN)' : 'Next: Clinical Exam'}</span>
-                      {isAr ? <ArrowLeft className="w-3.5 h-3.5" /> : <ArrowRight className="w-3.5 h-3.5" />}
-                    </button>
-                  </>
-                )}
-
-                {step === 'objective' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setStep('redflags')}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs font-extrabold cursor-pointer ${
-                        isNight
-                          ? 'border-slate-700 bg-slate-800 text-slate-200'
-                          : 'border-slate-200 bg-white text-slate-700'
-                      }`}
-                    >
-                      {isAr ? 'السابق' : 'Back'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStep('diagnosis')}
-                      className="flex-1 py-2.5 rounded-xl game-btn-blue text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>{isAr ? 'التالي: التشخيص السريري' : 'Next: Clinical Diagnosis'}</span>
-                      {isAr ? <ArrowLeft className="w-3.5 h-3.5" /> : <ArrowRight className="w-3.5 h-3.5" />}
-                    </button>
-                  </>
-                )}
-
-                {step === 'diagnosis' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setStep('objective')}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs font-extrabold cursor-pointer ${
-                        isNight
-                          ? 'border-slate-700 bg-slate-800 text-slate-200'
-                          : 'border-slate-200 bg-white text-slate-700'
-                      }`}
-                    >
-                      {isAr ? 'السابق' : 'Back'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!selectedDiag}
                       onClick={() => setStep('plan')}
-                      className="flex-1 py-2.5 rounded-xl game-btn-blue disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="flex-1 h-11 rounded-xl game-btn-blue disabled:opacity-45 text-white text-xs sm:text-[13px] font-black flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <span>{isAr ? 'التالي: الخطة العلاجية' : 'Next: Treatment Plan'}</span>
-                      {isAr ? <ArrowLeft className="w-3.5 h-3.5" /> : <ArrowRight className="w-3.5 h-3.5" />}
+                      <span>{isAr ? 'التالي: التشخيص والخطة' : 'Next: Diagnosis & Plan'}</span>
+                      {isAr ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
                     </button>
                   </>
                 )}
@@ -3260,60 +3381,79 @@ export const FirstPersonSessionHud: React.FC<FirstPersonSessionHudProps> = React
                   <>
                     <button
                       type="button"
-                      onClick={() => setStep('diagnosis')}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs font-extrabold cursor-pointer ${
-                        isNight
-                          ? 'border-slate-700 bg-slate-800 text-slate-200'
-                          : 'border-slate-200 bg-white text-slate-700'
+                      onClick={() => setStep('exam')}
+                      className={`h-11 px-4 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                        isNight ? 'border-slate-700 bg-slate-800 text-slate-200' : 'border-slate-200 bg-white text-slate-700'
                       }`}
                     >
                       {isAr ? 'السابق' : 'Back'}
                     </button>
-                    {!selectedDiag ? (
-                      <button
-                        type="button"
-                        onClick={() => setStep('diagnosis')}
-                        className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer"
-                      >
-                        {isAr ? 'اختر التشخيص أولاً ←' : 'Select Diagnosis First'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!selectedTx || evaluating}
-                        onClick={handleSubmitPlan}
-                        className="flex-1 h-10 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <span>
-                          {evaluating
+                    <button
+                      type="button"
+                      disabled={!selectedDiag || !selectedTx || evaluating}
+                      onClick={handleSubmitPlan}
+                      className="flex-1 h-11 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-45 text-white text-xs sm:text-[13px] font-black flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <span>
+                        {evaluating
+                          ? isAr
+                            ? 'جارٍ إعداد التقرير...'
+                            : 'Scoring...'
+                          : redFlagChoice === 'refer'
                             ? isAr
-                              ? 'جارٍ تقييم الحالة...'
-                              : 'Evaluating...'
-                            : redFlagChoice === 'refer'
-                              ? isAr
-                                ? 'اعتماد التحويل وعرض الخلاصة'
-                                : 'Confirm Referral'
-                              : isAr
-                                ? 'بدء تنفيذ الجلسة بالأجهزة'
-                                : 'Start 3D Therapy Session'}
-                        </span>
-                        {!evaluating && (isAr ? <ArrowLeft className="w-3.5 h-3.5 shrink-0" /> : <ArrowRight className="w-3.5 h-3.5 shrink-0" />)}
-                      </button>
-                    )}
+                              ? 'إكمال التحويل وعرض التقرير'
+                              : 'Confirm Referral & Report'
+                            : isAr
+                              ? 'التالي: تنفيذ العلاج بالأجهزة'
+                              : 'Next: Apply Treatment'}
+                      </span>
+                      {!evaluating && (isAr ? <ArrowLeft className="w-4 h-4 shrink-0" /> : <ArrowRight className="w-4 h-4 shrink-0" />)}
+                    </button>
                   </>
                 )}
 
-                {step === 'summary' && evaluationResult && (
+                {step === 'treat' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setStep('plan')}
+                      className={`h-11 px-4 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                        isNight ? 'border-slate-700 bg-slate-800 text-slate-200' : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      {isAr ? 'الخطة' : 'Plan'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={evaluating}
+                      onClick={runFinalEvaluation}
+                      className="flex-1 h-11 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-45 text-white text-xs sm:text-[13px] font-black flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Award className="w-4 h-4 shrink-0" />
+                      <span>
+                        {evaluating
+                          ? isAr
+                            ? 'جارٍ احتساب التقرير...'
+                            : 'Generating Report...'
+                          : isAr
+                            ? 'إكمال الجلسة وعرض التقرير'
+                            : 'Complete & Show Report'}
+                      </span>
+                    </button>
+                  </>
+                )}
+
+                {step === 'report' && evaluationResult && (
                   <button
                     type="button"
                     onClick={completeActiveSession}
-                    className="w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-[13px] font-black flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <Coins className="w-4 h-4 shrink-0" />
                     <span>
                       {isAr
-                        ? 'إنهاء الجلسة والعودة للعيادة'
-                        : 'Complete & Return to Clinic'}
+                        ? `استلام +${evaluationResult.coinsEarned} عملة وإنهاء الجلسة`
+                        : `Collect +${evaluationResult.coinsEarned} Coins & Finish`}
                     </span>
                   </button>
                 )}

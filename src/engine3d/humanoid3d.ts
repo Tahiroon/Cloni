@@ -274,14 +274,15 @@ interface SkinTonePreset {
   warm: [number, number, number];
 }
 
-// Lighter, natural warm skin-tone spectrum closer to original character textures (natural -> light wheat -> soft Sudanese brown)
+// Calibrated around the baked warm Sudanese Rocketbox textures (neutral = exact baked texture; no double-darkening)
+const RB_SKIN_NEUTRAL: SkinTonePreset = { darken: 1.0, gamma: 1.0, warm: [1.0, 1.0, 1.0] };
 const RB_SKIN_PRESETS: SkinTonePreset[] = [
-  { darken: 1.0, gamma: 1.0, warm: [1.02, 0.99, 0.96] },   // natural original warm tone
-  { darken: 0.96, gamma: 1.05, warm: [1.03, 0.98, 0.94] }, // light warm wheat
-  { darken: 0.91, gamma: 1.12, warm: [1.04, 0.97, 0.92] }, // golden caramel brown
-  { darken: 0.86, gamma: 1.2, warm: [1.05, 0.96, 0.89] },  // soft Sudanese brown
-  { darken: 0.8, gamma: 1.28, warm: [1.05, 0.95, 0.87] },  // medium warm brown
-  { darken: 0.74, gamma: 1.36, warm: [1.04, 0.94, 0.85] }, // warm chestnut brown
+  { darken: 1.16, gamma: 1.0, warm: [1.02, 1.01, 0.99] },  // fair
+  { darken: 1.08, gamma: 1.0, warm: [1.02, 1.0, 0.98] },   // wheat
+  RB_SKIN_NEUTRAL,                                         // baked default light warm brown
+  { darken: 0.9, gamma: 1.08, warm: [1.03, 0.97, 0.93] },  // warm brown
+  { darken: 0.8, gamma: 1.18, warm: [1.04, 0.95, 0.9] },   // rich brown
+  { darken: 0.7, gamma: 1.28, warm: [1.04, 0.94, 0.88] },  // deep brown
 ];
 
 // Modest, dignified wardrobe palettes
@@ -331,8 +332,11 @@ const CASUAL_CLOTH_PALETTE = [
 ];
 
 function pickSkinPresetForAppearance(appearance: HumanoidAppearance, seed: number): SkinTonePreset {
-  const h = seedHash(seed + 17);
   if (appearance.skinTone) {
+    // Keep the exact baked Sudanese skin tone for default player skin so every outfit matches identically
+    if (appearance.skinTone.toLowerCase() === '#be8760') {
+      return RB_SKIN_NEUTRAL;
+    }
     const c = new THREE.Color(appearance.skinTone);
     const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
     if (lum < 0.14) return RB_SKIN_PRESETS[5];
@@ -342,8 +346,9 @@ function pickSkinPresetForAppearance(appearance: HumanoidAppearance, seed: numbe
     if (lum < 0.62) return RB_SKIN_PRESETS[1];
     return RB_SKIN_PRESETS[0];
   }
-  // Favor lighter natural original tones to soft Sudanese brown
-  const weighted = [0, 0, 1, 1, 2, 2, 3, 4];
+  // Baked GLBs already carry diverse natural Sudanese tones; keep shader mostly neutral for lighter mobile rendering
+  const h = seedHash(seed + 17);
+  const weighted = [2, 2, 2, 1, 2, 3, 2, 1];
   return RB_SKIN_PRESETS[weighted[h % weighted.length]];
 }
 
@@ -958,7 +963,8 @@ function getNormalizedRocketboxClips(
   const refY = RB_REF_PELVIS_Y[genderKey];
   const yScale = refY > 0.2 ? Math.max(0.55, Math.min(1.25, pelvisY / refY)) : 1;
   const hasExtra = extraClips && extraClips.length > 0 ? 1 : 0;
-  const cacheKey = `${genderKey}_${Math.round(yScale * 50)}_x${hasExtra}`;
+  // Coarse bucket so adult avatars share a single normalized clip set (cuts memory & spawn GC sharply)
+  const cacheKey = `${genderKey}_${Math.round(yScale * 12)}_x${hasExtra}`;
   const cached = normalizedClipCache.get(cacheKey);
   if (cached) return cached;
 
@@ -1416,16 +1422,22 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
 
       const headwearGroup = new THREE.Group();
 
-      // Draped headscarf / tarha hood sized with generous clearance so zero hair/scalp pokes through
-      if (appearance.hasNiqab || outfit === 'abaya' || outfit === 'abaya_open' || isReceptionist) {
-        const capGeo = new THREE.SphereGeometry(0.128, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.66);
+      // Draped headscarf / tarha hood sized with generous clearance so zero hair/scalp pokes through when rotating 360°
+      if (
+        appearance.hasNiqab ||
+        outfit === 'abaya' ||
+        outfit === 'abaya_open' ||
+        isReceptionist ||
+        (appearance.isPlayer && appearance.hasHijab)
+      ) {
+        const capGeo = new THREE.SphereGeometry(0.132, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.68);
         const cap = new THREE.Mesh(capGeo, veilMat);
         cap.position.set(0, 0.018, -0.016);
-        cap.scale.set(1.06, 1.07, 1.15);
+        cap.scale.set(1.07, 1.08, 1.16);
         headwearGroup.add(cap);
 
         // Soft curved shoulder-drape shawl hugging behind the head & around neck cleanly
-        const drapeBackGeo = new THREE.CylinderGeometry(0.126, 0.168, 0.25, 18, 1, true, Math.PI * 0.24, Math.PI * 1.52);
+        const drapeBackGeo = new THREE.CylinderGeometry(0.128, 0.172, 0.255, 18, 1, true, Math.PI * 0.24, Math.PI * 1.52);
         const drapeBack = new THREE.Mesh(drapeBackGeo, veilMat);
         drapeBack.position.set(0, -0.095, -0.022);
         headwearGroup.add(drapeBack);
@@ -1719,23 +1731,42 @@ function setMorph(
   }
 }
 
+const CONTINUOUS_LOOP_CLIPS = new Set([
+  'idle',
+  'idle_breathe',
+  'walk',
+  'stroll',
+  'sit_chair_idle',
+  'work_table',
+  'lie_sleep',
+  'bed_supine_idle',
+]);
+
 function switchRocketboxClip(
   rb: RocketboxState,
   targetName: string,
   timeScale = 1,
-  fadeSec = 0.26
+  fadeSec = 0.30
 ) {
   const next = rb.actions.get(targetName);
   if (!next) return;
   if (rb.activeClipName !== targetName) {
     const prev = rb.actions.get(rb.activeClipName);
-    next.reset().setEffectiveWeight(1).setEffectiveTimeScale(timeScale).fadeIn(fadeSec).play();
-    if (prev) {
+    next.setEffectiveWeight(1).setEffectiveTimeScale(timeScale);
+    if (!CONTINUOUS_LOOP_CLIPS.has(targetName) || !next.isRunning()) {
+      next.reset();
+    }
+    next.fadeIn(fadeSec).play();
+    if (prev && prev !== next) {
       prev.fadeOut(fadeSec);
     }
     rb.activeClipName = targetName;
   } else {
-    next.setEffectiveTimeScale(timeScale);
+    // Gently damp playback speed changes to avoid abrupt foot-cadence snaps
+    const curScale = next.getEffectiveTimeScale();
+    if (Math.abs(curScale - timeScale) > 0.015) {
+      next.setEffectiveTimeScale(curScale + (timeScale - curScale) * 0.25);
+    }
   }
 }
 
@@ -1835,7 +1866,7 @@ function animateRocketboxHumanoid(
 
   // Exact floor-compensated seated/lying Y (never plunges feet beneath the floor tiles!)
   // Scaled proportionally for shortened avatars so waiting chairs (0.375), executive chair (0.49) & beds (0.52) stay flush!
-  const chairSitY = THREE.MathUtils.clamp(seatHeight - 0.445 * (rb.scaleY / 0.95), -0.04, 0.14);
+  const chairSitY = THREE.MathUtils.clamp(seatHeight - 0.44 * (rb.scaleY / 0.95), -0.05, 0.14);
   const bodyDepthPad = (rb.scaleXZ - 0.86) * 0.085;
   // Lift body cleanly over shoulder breadth while rolling so shoulders/hips never clip into mattress
   const rollLiftArc = Math.sin(Math.min(Math.PI, Math.abs(bodyRoll))) * 0.088;
@@ -1883,7 +1914,7 @@ function animateRocketboxHumanoid(
       // ONE calm, flat, unified lying pose (lie_sleep) rotated smoothly around the patient's OWN spine axis!
       // Eliminates mid-roll clip swapping arcs, left-side +0.28 jumps, and restless floor-standup fidgeting.
       const bedClip = rb.actions.has('lie_sleep') ? 'lie_sleep' : 'bed_supine_idle';
-      switchRocketboxClip(rb, bedClip, 0.06 + stimAmp * 0.08, 0.55);
+      switchRocketboxClip(rb, bedClip, 0.24 + stimAmp * 0.14, 0.50);
 
       const mattressTopY = lyingHeight - 0.142;
       const mocapLieZ = 0.78 * rb.scaleY + targetCrownX;
@@ -1936,11 +1967,11 @@ function animateRocketboxHumanoid(
   } else if (sit > 0.35) {
     const useWork =
       !activeBike && (seatedActivity === 'typing' || seatedActivity === 'writing');
+    // Prefer full 57-channel native Rocketbox mocap clips (sit_chair_idle / work_table / talk)
+    // so hands, wrists & fingers stay naturally relaxed and never freeze from 23-channel clips.
     let sitClip = 'sit_chair_idle';
     if (useWork && rb.actions.has('work_table')) {
       sitClip = 'work_table';
-    } else if (isSpeaking && isFppSession && rb.actions.has('sit_talk')) {
-      sitClip = 'sit_talk';
     } else if (isSpeaking && isFppSession && rb.actions.has('talk')) {
       sitClip = 'talk';
     } else if (handshakeBlend > 0.2 && rb.actions.has('wave')) {
@@ -1948,16 +1979,15 @@ function animateRocketboxHumanoid(
     } else if (!rb.actions.has('sit_chair_idle')) {
       sitClip = 'idle_breathe';
     }
-    switchRocketboxClip(rb, sitClip, activeBike ? 1.15 : isBedEdgeSit ? 0.86 : 0.92, 0.32);
-    const bikeLean = activeBike ? 0.14 : isBedEdgeSit ? 0.045 : 0;
-    const seatedShiftPitch = !activeBike && !isBedEdgeSit ? Math.sin(t * 0.55 + phaseOff) * 0.02 : 0;
-    const seatedShiftRoll = !activeBike && !isBedEdgeSit ? Math.sin(t * 0.37 + phaseOff * 1.7) * 0.02 : 0;
-    rig.bodyPivot.rotation.set(bikeLean + seatedShiftPitch, 0, seatedShiftRoll);
-    rig.bodyPivot.position.set(0, chairSitY + rb.footLiftSmooth, 0);
+    switchRocketboxClip(rb, sitClip, activeBike ? 1.05 : isBedEdgeSit ? 0.85 : 0.88, 0.38);
+    const bikeLean = activeBike ? 0.14 : isBedEdgeSit ? 0.035 : 0;
+    rig.bodyPivot.rotation.set(bikeLean, 0, 0);
+    rig.bodyPivot.position.set(0, chairSitY, 0);
   } else {
     const movingNow = wb > 0.12 || activeGait || activeParallelBars;
     if (movingNow) {
-      // Use clean native Rocketbox walk/stroll clips (no forced retargeted walk_limp or walk_female quirks!).
+      // Calibrate clip playback speed directly to actual ground velocity (wb) & clip cycle length
+      // so feet track cleanly across tiles with no ice-skating or running in place!
       const effGait =
         activeParallelBars
           ? 'normal'
@@ -1966,56 +1996,53 @@ function animateRocketboxHumanoid(
             : gaitProfile;
       const useStroll =
         rb.actions.has('stroll') &&
-        (effGait !== 'normal' || wb < 0.55 || vehDuck > 0.15);
+        (effGait !== 'normal' || wb < 0.62 || vehDuck > 0.15);
       const clipName = useStroll ? 'stroll' : 'walk';
-      let speedMul = Math.max(0.82, Math.min(1.18, wb));
+      let speedMul = useStroll
+        ? THREE.MathUtils.clamp(wb * 1.02, 0.62, 1.06)
+        : THREE.MathUtils.clamp(wb * 0.90, 0.56, 1.12);
       if (activeGait) {
-        speedMul = 0.86;
+        speedMul = 0.82;
       } else if (effGait === 'stroke') {
-        speedMul = Math.max(0.60, Math.min(0.76, wb * 0.70));
+        speedMul = THREE.MathUtils.clamp(wb * 0.72, 0.52, 0.72);
       } else if (effGait === 'parkinson') {
-        speedMul = Math.max(0.58, Math.min(0.74, wb * 0.68));
+        speedMul = THREE.MathUtils.clamp(wb * 0.70, 0.50, 0.68);
       } else if (effGait === 'limp') {
-        speedMul = Math.max(0.68, Math.min(0.88, wb * 0.80));
+        speedMul = THREE.MathUtils.clamp(wb * 0.80, 0.58, 0.84);
       } else if (effGait === 'elderly') {
-        speedMul = Math.max(0.72, Math.min(0.92, wb * 0.84));
-      } else if (useStroll) {
-        speedMul = Math.max(0.76, Math.min(1.06, wb * 0.94));
+        speedMul = THREE.MathUtils.clamp(wb * 0.82, 0.58, 0.86);
       }
-      switchRocketboxClip(rb, clipName, speedMul, 0.28);
+      switchRocketboxClip(rb, clipName, speedMul, 0.30);
     } else if (activeWallBars && rb.actions.has('physio_stretch_full')) {
-      switchRocketboxClip(rb, 'physio_stretch_full', 0.92, 0.36);
+      switchRocketboxClip(rb, 'physio_stretch_full', 0.86, 0.40);
     } else if ((activePulley || activeBalance) && rb.actions.has('physio_rom_test')) {
-      switchRocketboxClip(rb, 'physio_rom_test', 0.95, 0.36);
+      switchRocketboxClip(rb, 'physio_rom_test', 0.88, 0.40);
     } else if (isDrinking && rb.actions.has('drink')) {
-      switchRocketboxClip(rb, 'drink', 1.0, 0.28);
+      switchRocketboxClip(rb, 'drink', 0.96, 0.30);
     } else if (handshakeBlend > 0.18 && rb.actions.has('wave')) {
-      switchRocketboxClip(rb, 'wave', 0.96, 0.22);
+      switchRocketboxClip(rb, 'wave', 0.94, 0.26);
     } else if (isSpeaking && isFppSession && rb.actions.has('talk')) {
-      switchRocketboxClip(rb, 'talk', 1.0, 0.26);
+      switchRocketboxClip(rb, 'talk', 0.95, 0.30);
     } else if (vasPain >= 7 && !hasRelief && !isFppSession && rb.actions.has('idle_hurt')) {
-      switchRocketboxClip(rb, 'idle_hurt', 0.92, 0.36);
+      switchRocketboxClip(rb, 'idle_hurt', 0.85, 0.42);
     } else {
-      // Natural idle cycling so waiting patients look around, breathe, shift weight, and occasionally yawn
+      // Calm, unhurried idle cycling — prevents jerky clip switching across waiting patients
       rb.idleModeTimer -= dt;
       if (rb.idleModeTimer <= 0) {
-        const roll = seedHash(actorSeed + Math.floor(t * 7));
-        if (roll % 4 === 0 && rb.actions.has('idle_look_around')) {
+        const roll = seedHash(actorSeed + Math.floor(t * 0.3));
+        if (roll % 7 === 0 && rb.actions.has('idle_look_around')) {
           rb.idleModeName = 'idle_look_around';
-          rb.idleModeTimer = 3.8 + (roll % 3);
-        } else if (roll % 11 === 0 && !isFppSession && rb.actions.has('yawn')) {
-          rb.idleModeName = 'yawn';
-          rb.idleModeTimer = 3.2;
+          rb.idleModeTimer = 6.5 + (roll % 3);
         } else if (roll % 2 === 0 && rb.actions.has('idle')) {
           rb.idleModeName = 'idle';
-          rb.idleModeTimer = 4.2 + (roll % 5);
+          rb.idleModeTimer = 9.0 + (roll % 6);
         } else {
           rb.idleModeName = 'idle_breathe';
-          rb.idleModeTimer = 4.8 + (roll % 4);
+          rb.idleModeTimer = 9.5 + (roll % 5);
         }
       }
       const idleClip = rb.actions.has(rb.idleModeName) ? rb.idleModeName : 'idle_breathe';
-      switchRocketboxClip(rb, idleClip, 0.92, 0.36);
+      switchRocketboxClip(rb, idleClip, 0.88, 0.45);
     }
     const stairAmt = Math.min(1, Math.abs(opts.stairClimb ?? 0));
     const stairDir = opts.stairClimb ?? 0;
@@ -2065,7 +2092,13 @@ function animateRocketboxHumanoid(
     );
   }
 
-  // Throttle idle/seated background character skeletal updates on mobile (~18 Hz) while keeping walking/FPP/rolling at full rate
+  // Save procedural base Y so the anti-sink sole guard adds a clean delta instead of erasing duckDrop/gaitDipY!
+  const baseBodyPivotY = rig.bodyPivot.position.y;
+  if (lie <= 0.04 && vehDuck < 0.08 && !isBedEdgeSit) {
+    rig.bodyPivot.position.y = baseBodyPivotY + rb.footLiftSmooth;
+  }
+
+  // Throttle idle/seated background character skeletal updates smoothly (full rate for walking/FPP/rolling/selected)
   const isActivelyPosturing =
     (lie > 0.02 && lie < 0.98) || Math.abs(bedRollDelta) > 0.03;
   const isHighPriorityActor =
@@ -2080,45 +2113,39 @@ function animateRocketboxHumanoid(
     stimAmp > 0.08 ||
     vehDuck > 0.05;
   rb.mixerAccumDt += dt;
-  const minMixerInterval = humanoidMobileMode && !isHighPriorityActor ? 0.055 : 0;
+  const minMixerInterval = isHighPriorityActor ? 0 : humanoidMobileMode ? 0.07 : 0.033;
+  let didMixerUpdate = false;
   if (rb.mixerAccumDt >= minMixerInterval) {
     rb.mixer.update(Math.min(0.12, rb.mixerAccumDt));
     rb.mixerAccumDt = 0;
+    didMixerUpdate = true;
 
-    // Bulletproof real-time anti-sink sole guard: guarantees feet ALWAYS rest ON or ABOVE the floor tile!
+    // Single world-matrix refresh per actor per mixer tick (eliminates ~15 redundant cascades!)
+    rig.root.updateMatrixWorld(true);
+
+    // Real-time anti-sink sole guard (adds clean delta without wiping stairBob/gaitDipY/duckDrop!)
     if (lie <= 0.04 && vehDuck < 0.08 && !isBedEdgeSit) {
       const fLBone = rig.bones?.FootL?.bone;
       const fRBone = rig.bones?.FootR?.bone;
       if (fLBone && fRBone) {
-        rig.root.updateMatrixWorld(false);
-        fLBone.updateWorldMatrix(true, false);
-        fRBone.updateWorldMatrix(true, false);
         const fLWorldY = fLBone.matrixWorld.elements[13];
         const fRWorldY = fRBone.matrixWorld.elements[13];
         const minAnkleLocalY = Math.min(fLWorldY, fRWorldY) - rig.root.position.y;
         const soleClearance = minAnkleLocalY - rb.soleOffset * rb.scaleY;
-        const currentShift = rb.footLiftSmooth;
-        const rawSoleUnshifted = soleClearance - currentShift;
+        const rawSoleUnshifted = soleClearance - rb.footLiftSmooth;
         let targetLift = 0;
         if (rawSoleUnshifted < 0.008) {
-          targetLift = Math.min(0.22, 0.008 - rawSoleUnshifted);
+          targetLift = Math.min(0.20, 0.008 - rawSoleUnshifted);
         } else if (sit < 0.25 && wb < 0.12 && rawSoleUnshifted > 0.032) {
           targetLift = -Math.min(0.05, rawSoleUnshifted - 0.012);
         }
         rb.footLiftSmooth = THREE.MathUtils.damp(
           rb.footLiftSmooth,
           targetLift,
-          targetLift > rb.footLiftSmooth ? 22.0 : 12.0,
+          targetLift > rb.footLiftSmooth ? 20.0 : 12.0,
           dt
         );
-        if (sit > 0.35) {
-          rig.bodyPivot.position.y = chairSitY + rb.footLiftSmooth;
-        } else {
-          rig.bodyPivot.position.y =
-            (wb > 0.12 && Math.abs(opts.stairClimb ?? 0) > 0.08
-              ? Math.abs(Math.sin(opts.walkPhase ?? t * 4.2)) * 0.026 * Math.min(1, Math.abs(opts.stairClimb ?? 0))
-              : 0) + rb.footLiftSmooth;
-        }
+        rig.bodyPivot.position.y = baseBodyPivotY + rb.footLiftSmooth;
       }
     } else if (vehDuck >= 0.08 || lie > 0.04 || isBedEdgeSit) {
       rb.footLiftSmooth = THREE.MathUtils.damp(rb.footLiftSmooth, 0, 12.0, dt);
@@ -2130,7 +2157,8 @@ function animateRocketboxHumanoid(
     axisX: number,
     axisY: number,
     axisZ: number,
-    angle: number
+    angle: number,
+    updateChildren = false
   ) => {
     if (!bone || !bone.parent || Math.abs(angle) < 1e-4) return;
     _localRight.set(axisX, axisY, axisZ).normalize();
@@ -2139,7 +2167,9 @@ function animateRocketboxHumanoid(
     bone.getWorldQuaternion(_headWorldQ);
     _headWorldQ.premultiply(_deltaQ);
     bone.quaternion.copy(_parentWorldQ.invert()).multiply(_headWorldQ);
-    bone.updateWorldMatrix(false, true);
+    if (updateChildren) {
+      bone.updateWorldMatrix(false, true);
+    }
   };
 
   // Helper that rotates in the actor's bodyPivot-aligned anatomical frame so every joint bend
@@ -2147,7 +2177,8 @@ function animateRocketboxHumanoid(
   const rotateBonePivotAxis = (
     bone: THREE.Object3D | undefined,
     axis: THREE.Vector3,
-    angle: number
+    angle: number,
+    updateChildren = false
   ) => {
     if (!bone || !bone.parent || Math.abs(angle) < 1e-4) return;
     _deltaQ.setFromAxisAngle(axis, angle);
@@ -2155,7 +2186,9 @@ function animateRocketboxHumanoid(
     bone.getWorldQuaternion(_headWorldQ);
     _headWorldQ.premultiply(_deltaQ);
     bone.quaternion.copy(_parentWorldQ.invert()).multiply(_headWorldQ);
-    bone.updateWorldMatrix(false, true);
+    if (updateChildren) {
+      bone.updateWorldMatrix(false, true);
+    }
   };
 
   const rUpperArm = rig.bones?.UpperArmR?.bone;
@@ -2176,9 +2209,11 @@ function animateRocketboxHumanoid(
   const lArmL = lForearm;
   const lArmR = rForearm;
 
-  // === HUMAN BIOMECHANICAL POSTURE SOLVER (fallback when real mocap lying clip isn't active + modest neat sitting) ===
-  if ((!usingRealMocapLying && lie > 0.02) || (sit > 0.35 && !activeBike)) {
-    rig.root.updateMatrixWorld(true);
+  // === HUMAN BIOMECHANICAL POSTURE SOLVER (fallback when real mocap lying clip isn't active + subtle modest knees while seated) ===
+  if ((!usingRealMocapLying && lie > 0.02) || (sit > 0.35 && !activeBike && rb.isFemale && didMixerUpdate)) {
+    if (!didMixerUpdate) {
+      rig.root.updateMatrixWorld(true);
+    }
     rig.bodyPivot.getWorldQuaternion(_pivotWorldQ);
     _pivotRight.set(1, 0, 0).applyQuaternion(_pivotWorldQ).normalize();
     _pivotUp.set(0, 1, 0).applyQuaternion(_pivotWorldQ).normalize();
@@ -2193,47 +2228,34 @@ function animateRocketboxHumanoid(
       const sideL = settledLie * leftSideBlend;
       const sideTot = Math.min(1, sideR + sideL);
 
-      // Active human roll intensity (0 when settled, ~1 while actively turning on the bed!)
       const rollSign = Math.abs(bedRollDelta) > 0.02 ? Math.sign(bedRollDelta) : 0;
       const rollAct = THREE.MathUtils.clamp(Math.abs(bedRollDelta) / 0.55, 0, 1) * (lieSmooth > 0.72 ? 1 : 0);
 
-      // 1. Spine/chest lead-twist during rolling + natural chest breathing
       if (rollAct > 0.02) {
-        rotateBonePivotAxis(spineBone, _pivotUp, rollSign * 0.14 * rollAct);
+        rotateBonePivotAxis(spineBone, _pivotUp, rollSign * 0.14 * rollAct, true);
         rotateBonePivotAxis(chestBone, _pivotUp, rollSign * 0.22 * rollAct);
       }
-      const lieBreath = Math.sin(t * 1.85 + phaseOff);
-      rotateBonePivotAxis(chestBone, _pivotRight, -0.028 * lieBreath * settledLie);
-      // Slight chin tuck during reclining/sitting-up so head never flops back unnaturally
+      const lieBreath = Math.sin(t * 1.65 + phaseOff);
+      rotateBonePivotAxis(chestBone, _pivotRight, -0.026 * lieBreath * settledLie);
       if (transferBell > 0.02) {
-        rotateBonePivotAxis(spineBone, _pivotRight, 0.14 * transferBell);
+        rotateBonePivotAxis(spineBone, _pivotRight, 0.14 * transferBell, true);
         rotateBonePivotAxis(chestBone, _pivotRight, 0.12 * transferBell);
       }
 
-      // 2. Legs & knees — NEVER stiff mannequin sticks, NEVER poking through footboard!
-      // Supine: adaptive soft comfort knee bend keeping heels strictly inside bed footboard
-      // Side-lying: cozy asymmetric recovery tuck (top leg bent deeper than bottom leg!)
-      // Prone: neatly together with gentle soft knee flex lifting toes slightly off footboard
       const supHip = autoHipFlex + Math.sin(t * 0.35 + phaseOff) * 0.02;
       const supKnee = supHip * 1.82;
-
       const proneHip = -0.04;
       const proneKnee = isTiltTableBed ? 0.06 : Math.min(0.46, Math.max(0.14, heightExcess * 1.15));
-
       const sideBottomHip = 0.42;
       const sideBottomKnee = 0.68;
       const sideTopHip = 0.74;
       const sideTopKnee = 1.04;
-
       const sideLHip = sideR > sideL ? sideTopHip : sideBottomHip;
       const sideLKnee = sideR > sideL ? sideTopKnee : sideBottomKnee;
       const sideRHip = sideR > sideL ? sideBottomHip : sideTopHip;
       const sideRKnee = sideR > sideL ? sideBottomKnee : sideTopKnee;
-
       const reclineLiftHip = 0.48 * transferBell;
       const reclineLiftKnee = 0.72 * transferBell;
-
-      // Active roll push-off leg bends (top leg bends & pushes off naturally while turning!)
       const rollPushL = rollAct * (rollSign < 0 ? 1.0 : 0.25);
       const rollPushR = rollAct * (rollSign > 0 ? 1.0 : 0.25);
 
@@ -2246,53 +2268,45 @@ function animateRocketboxHumanoid(
       const kneeR =
         supKnee * supineWt + proneKnee * proneWt + sideRKnee * sideTot + reclineLiftKnee + 0.68 * rollPushR;
 
-      // Close thighs gently together (especially modest for female/abaya outfits!)
-      const legAdduct = (rb.isFemale ? 0.11 : 0.075) * (0.45 + 0.55 * Math.max(sideTot, proneWt));
+      const legAdduct = (rb.isFemale ? 0.10 : 0.065) * (0.45 + 0.55 * Math.max(sideTot, proneWt));
       rotateBonePivotAxis(uLegL, _pivotRight, -hipL);
       rotateBonePivotAxis(uLegR, _pivotRight, -hipR);
-      rotateBonePivotAxis(uLegL, _pivotFwd, -legAdduct);
-      rotateBonePivotAxis(uLegR, _pivotFwd, legAdduct);
-      rotateBonePivotAxis(lLegL, _pivotRight, kneeL);
-      rotateBonePivotAxis(lLegR, _pivotRight, kneeR);
+      rotateBonePivotAxis(uLegL, _pivotFwd, -legAdduct, true);
+      rotateBonePivotAxis(uLegR, _pivotFwd, legAdduct, true);
+      rotateBonePivotAxis(lLegL, _pivotRight, kneeL, true);
+      rotateBonePivotAxis(lLegR, _pivotRight, kneeR, true);
 
-      // Gentle ankle relaxation on bed (keeps feet natural, not stiff rigid planks)
       const footRelax = supineWt * 0.14 + proneWt * 0.26;
       rotateBonePivotAxis(footL, _pivotRight, footRelax);
       rotateBonePivotAxis(footR, _pivotRight, footRelax);
 
-      // 3. Arms — brace behind/beside hips during transfer, rest naturally when settled, reach across while rolling!
       if (transferBell > 0.04) {
-        // Plant both hands beside hips for support while easing back or pushing up
         rotateBonePivotAxis(uArmL, _pivotRight, 0.26 * transferBell);
         rotateBonePivotAxis(uArmR, _pivotRight, 0.26 * transferBell);
-        rotateBonePivotAxis(uArmL, _pivotFwd, 0.18 * transferBell);
-        rotateBonePivotAxis(uArmR, _pivotFwd, -0.18 * transferBell);
+        rotateBonePivotAxis(uArmL, _pivotFwd, 0.18 * transferBell, true);
+        rotateBonePivotAxis(uArmR, _pivotFwd, -0.18 * transferBell, true);
         rotateBonePivotAxis(lArmL, _pivotRight, -0.48 * transferBell);
         rotateBonePivotAxis(lArmR, _pivotRight, -0.48 * transferBell);
       }
       if (supineWt > 0.04) {
-        // Relaxed arms resting lightly beside torso / lower ribs with soft elbow bend (never hanging off bed!)
         rotateBonePivotAxis(uArmL, _pivotFwd, 0.07 * supineWt);
         rotateBonePivotAxis(uArmR, _pivotFwd, -0.07 * supineWt);
-        rotateBonePivotAxis(uArmL, _pivotRight, -0.18 * supineWt);
-        rotateBonePivotAxis(uArmR, _pivotRight, -0.18 * supineWt);
+        rotateBonePivotAxis(uArmL, _pivotRight, -0.18 * supineWt, true);
+        rotateBonePivotAxis(uArmR, _pivotRight, -0.18 * supineWt, true);
         rotateBonePivotAxis(lArmL, _pivotRight, -0.42 * supineWt);
         rotateBonePivotAxis(lArmR, _pivotRight, -0.42 * supineWt);
-        // Subtle inward hand rest toward abdomen for comfort
         rotateBonePivotAxis(lArmL, _pivotUp, -0.22 * supineWt);
         rotateBonePivotAxis(lArmR, _pivotUp, 0.22 * supineWt);
       }
       if (proneWt > 0.04) {
-        // Prone arms comfortably bent forward cradling sides of head/pillow (NOT stabbing into bed!)
         rotateBonePivotAxis(uArmL, _pivotFwd, 0.72 * proneWt);
         rotateBonePivotAxis(uArmR, _pivotFwd, -0.72 * proneWt);
-        rotateBonePivotAxis(uArmL, _pivotRight, -0.82 * proneWt);
-        rotateBonePivotAxis(uArmR, _pivotRight, -0.82 * proneWt);
+        rotateBonePivotAxis(uArmL, _pivotRight, -0.82 * proneWt, true);
+        rotateBonePivotAxis(uArmR, _pivotRight, -0.82 * proneWt, true);
         rotateBonePivotAxis(lArmL, _pivotRight, -1.12 * proneWt);
         rotateBonePivotAxis(lArmR, _pivotRight, -1.12 * proneWt);
       }
       if (sideTot > 0.04) {
-        // Recovery side-lying: bottom arm tucked gently near pillow, top arm draped across waist/chest
         const topIsL = sideR > sideL;
         const botArmU = topIsL ? rUpperArm : lUpperArm;
         const botArmL = topIsL ? rForearm : lForearm;
@@ -2300,45 +2314,30 @@ function animateRocketboxHumanoid(
         const topArmL = topIsL ? lForearm : rForearm;
         const topDir = topIsL ? 1 : -1;
         rotateBonePivotAxis(botArmU, _pivotRight, -0.58 * sideTot);
-        rotateBonePivotAxis(botArmU, _pivotFwd, -topDir * 0.12 * sideTot);
+        rotateBonePivotAxis(botArmU, _pivotFwd, -topDir * 0.12 * sideTot, true);
         rotateBonePivotAxis(botArmL, _pivotRight, -0.92 * sideTot);
         rotateBonePivotAxis(topArmU, _pivotRight, -0.46 * sideTot);
-        rotateBonePivotAxis(topArmU, _pivotFwd, -topDir * 0.24 * sideTot);
+        rotateBonePivotAxis(topArmU, _pivotFwd, -topDir * 0.24 * sideTot, true);
         rotateBonePivotAxis(topArmL, _pivotRight, -1.04 * sideTot);
       }
       if (rollAct > 0.04) {
-        // Opposite arm reaches forward across chest initiating the roll naturally!
         const reachArmU = rollSign < 0 ? lUpperArm : rUpperArm;
         const reachArmL = rollSign < 0 ? lForearm : rForearm;
         const rDir = rollSign < 0 ? -1 : 1;
         rotateBonePivotAxis(reachArmU, _pivotRight, -0.78 * rollAct);
-        rotateBonePivotAxis(reachArmU, _pivotFwd, rDir * 0.42 * rollAct);
+        rotateBonePivotAxis(reachArmU, _pivotFwd, rDir * 0.42 * rollAct, true);
         rotateBonePivotAxis(reachArmL, _pivotRight, -0.68 * rollAct);
       }
-    } else if (sit > 0.35 && !activeBike) {
-      // Natural modest seated leg alignment (closes splayed legs cleanly on chairs, desk & bed edge!)
-      const seatAdduct = rb.isFemale ? 0.12 : 0.075;
-      rotateBonePivotAxis(uLegL, _pivotFwd, -seatAdduct);
-      rotateBonePivotAxis(uLegR, _pivotFwd, seatAdduct);
-      // Slight relaxed lap rest for hands when sitting calmly (not typing, writing, or shaking hands)
-      const calmSit =
-        seatedActivity !== 'typing' &&
-        seatedActivity !== 'writing' &&
-        handshakeBlend < 0.15;
-      if (calmSit) {
-        rotateBonePivotAxis(uArmL, _pivotRight, -0.22);
-        rotateBonePivotAxis(uArmR, _pivotRight, -0.22);
-        rotateBonePivotAxis(uArmL, _pivotFwd, -0.06);
-        rotateBonePivotAxis(uArmR, _pivotFwd, 0.06);
-        rotateBonePivotAxis(lArmL, _pivotRight, -0.34);
-        rotateBonePivotAxis(lArmR, _pivotRight, -0.34);
-      }
+    } else if (sit > 0.35 && !activeBike && rb.isFemale) {
+      // Gentle modest knee alignment ONLY — preserve Rocketbox's natural mocap seated arms, hands & torso!
+      rotateBonePivotAxis(uLegL, _pivotFwd, -0.045);
+      rotateBonePivotAxis(uLegR, _pivotFwd, 0.045);
     }
   }
 
   // Subtle calm clinical gait & gentle lying breathing overlays on top of native Rocketbox clips
   if (usingRealMocapLying && lie > 0.28) {
-    rig.root.updateMatrixWorld(true);
+    if (!didMixerUpdate) rig.root.updateMatrixWorld(true);
     rig.bodyPivot.getWorldQuaternion(_pivotWorldQ);
     _pivotRight.set(1, 0, 0).applyQuaternion(_pivotWorldQ).normalize();
     const calmBreath = Math.sin(t * 1.45 + phaseOff);
@@ -2347,31 +2346,28 @@ function animateRocketboxHumanoid(
     const effGaitLimb =
       gaitProfile === 'normal' && age >= 60 ? 'elderly' : gaitProfile;
     if (effGaitLimb !== 'normal') {
-      rig.root.updateMatrixWorld(true);
+      if (!didMixerUpdate) rig.root.updateMatrixWorld(true);
       rig.bodyPivot.getWorldQuaternion(_pivotWorldQ);
       _pivotRight.set(1, 0, 0).applyQuaternion(_pivotWorldQ).normalize();
       _pivotFwd.set(0, 0, 1).applyQuaternion(_pivotWorldQ).normalize();
       const wp = opts.walkPhase ?? t * 4.2;
       if (effGaitLimb === 'stroke') {
-        // Left-sided hemiparetic synergy: flexed left elbow held near trunk + mild left-leg circumduction
         rotateBonePivotAxis(uArmL, _pivotFwd, -0.14 * wb);
-        rotateBonePivotAxis(uArmL, _pivotRight, -0.18 * wb);
-        rotateBonePivotAxis(lArmL, _pivotRight, -0.88 * wb);
+        rotateBonePivotAxis(uArmL, _pivotRight, -0.18 * wb, true);
+        rotateBonePivotAxis(lArmL, _pivotRight, -0.68 * wb);
         const swingL = Math.max(0, Math.sin(wp + Math.PI));
-        rotateBonePivotAxis(uLegL, _pivotFwd, -0.12 * swingL * wb);
+        rotateBonePivotAxis(uLegL, _pivotFwd, -0.09 * swingL * wb);
       } else if (effGaitLimb === 'parkinson') {
-        // Subtle stooped trunk & mildly flexed elbows
-        rotateBonePivotAxis(spineBone, _pivotRight, 0.07 * wb);
-        rotateBonePivotAxis(uArmL, _pivotRight, -0.18 * wb);
-        rotateBonePivotAxis(uArmR, _pivotRight, -0.18 * wb);
-        rotateBonePivotAxis(lArmL, _pivotRight, -0.44 * wb);
-        rotateBonePivotAxis(lArmR, _pivotRight, -0.44 * wb);
+        rotateBonePivotAxis(spineBone, _pivotRight, 0.06 * wb);
+        rotateBonePivotAxis(uArmL, _pivotRight, -0.14 * wb, true);
+        rotateBonePivotAxis(uArmR, _pivotRight, -0.14 * wb, true);
+        rotateBonePivotAxis(lArmL, _pivotRight, -0.34 * wb);
+        rotateBonePivotAxis(lArmR, _pivotRight, -0.34 * wb);
       } else if (effGaitLimb === 'elderly') {
-        rotateBonePivotAxis(spineBone, _pivotRight, 0.045 * wb);
+        rotateBonePivotAxis(spineBone, _pivotRight, 0.04 * wb);
       } else if (effGaitLimb === 'limp') {
-        // Mild guarded limp on affected leg
         const painSwing = Math.max(0, Math.sin(wp));
-        rotateBonePivotAxis(spineBone, _pivotFwd, 0.04 * painSwing * wb);
+        rotateBonePivotAxis(spineBone, _pivotFwd, 0.035 * painSwing * wb);
       }
     }
   }
@@ -2586,11 +2582,11 @@ function animateRocketboxHumanoid(
         }
         headRef.quaternion.copy(_parentWorldQ.invert()).multiply(_headWorldQ);
       }
-    } else if (lie < 0.15 && !isFppSession && !isDrinking) {
-      // Spontaneous subtle head look-around so waiting/seated/standing patients feel naturally aware
+    } else if (lie < 0.15 && !isFppSession && !isDrinking && didMixerUpdate && (!humanoidMobileMode || isHighPriorityActor)) {
+      // Spontaneous subtle head look-around (only on mixer update frames so it never jitters or wastes CPU)
       const lookYaw =
-        Math.sin(t * 0.42 + phaseOff) * 0.24 + Math.sin(t * 0.17 + phaseOff * 2.1) * 0.14;
-      const lookPitch = Math.sin(t * 0.29 + phaseOff * 1.4) * 0.07;
+        Math.sin(t * 0.42 + phaseOff) * 0.16 + Math.sin(t * 0.17 + phaseOff * 2.1) * 0.10;
+      const lookPitch = Math.sin(t * 0.29 + phaseOff * 1.4) * 0.045;
       headRef.parent.getWorldQuaternion(_parentWorldQ);
       headRef.getWorldQuaternion(_headWorldQ);
       _deltaQ.setFromAxisAngle(_worldUp, lookYaw);
@@ -2605,56 +2601,61 @@ function animateRocketboxHumanoid(
   // Two-way real-time GRAVITY + Mattress/Backrest/Pillow Contact Solver (runs AFTER clips, rolls & head turns!):
   // Exact single-source-of-truth physics: lifts UP if sinking AND pulls DOWN by gravity if floating/flying!
   if (lie > 0.28 && !isTiltTableBed) {
-    rig.root.updateMatrixWorld(true);
-    const rootX = rig.root.position.x;
-    const rootY = rig.root.position.y;
-    const rootZ = rig.root.position.z;
-    const fwdX = Math.sin(facingRad);
-    const fwdZ = Math.cos(facingRad);
-    const mattressTopY = lyingHeight - 0.142;
-    const isMatSurface = mattressTopY < 0.25;
-
-    // Exact surface profile matching models3d.ts clinic bed geometry (flat deck, angled backrest, contoured pillow)
-    const getBedSurfaceY = (alongZ: number): number => {
-      if (isMatSurface) return mattressTopY;
-      if (alongZ < -0.54) return mattressTopY + 0.058;
-      if (alongZ < -0.26) {
-        const rampT = THREE.MathUtils.clamp((-0.26 - alongZ) / 0.28, 0, 1);
-        return mattressTopY + 0.030 * rampT;
+    const gravWeight = smoothstep01(THREE.MathUtils.clamp((lie - 0.28) / 0.42, 0, 1));
+    const needsContactSolve =
+      didMixerUpdate || Math.abs(bedRollDelta) > 0.02 || lie < 0.98;
+    if (needsContactSolve) {
+      if (!didMixerUpdate) {
+        rig.root.updateMatrixWorld(true);
       }
-      return mattressTopY;
-    };
+      const rootX = rig.root.position.x;
+      const rootY = rig.root.position.y;
+      const rootZ = rig.root.position.z;
+      const fwdX = Math.sin(facingRad);
+      const fwdZ = Math.cos(facingRad);
+      const mattressTopY = lyingHeight - 0.142;
+      const isMatSurface = mattressTopY < 0.25;
 
-    const contactBones: Array<{ bone: THREE.Object3D | undefined; r: number }> = [
-      { bone: headRef, r: (proneBlend > 0.4 ? 0.088 : 0.095) * rb.scaleY },
-      { bone: rig.bones?.Chest?.bone, r: 0.088 * rb.scaleXZ },
-      { bone: rig.bones?.Hips?.bone, r: 0.088 * rb.scaleXZ },
-      { bone: rig.bones?.UpperArmL?.bone, r: 0.065 * rb.scaleXZ },
-      { bone: rig.bones?.UpperArmR?.bone, r: 0.065 * rb.scaleXZ },
-      { bone: rig.bones?.FootL?.bone, r: 0.045 * rb.scaleY },
-      { bone: rig.bones?.FootR?.bone, r: 0.045 * rb.scaleY },
-    ];
+      // Exact surface profile matching models3d.ts clinic bed geometry (flat deck, angled backrest, contoured pillow)
+      const getBedSurfaceY = (alongZ: number): number => {
+        if (isMatSurface) return mattressTopY;
+        if (alongZ < -0.54) return mattressTopY + 0.058;
+        if (alongZ < -0.26) {
+          const rampT = THREE.MathUtils.clamp((-0.26 - alongZ) / 0.28, 0, 1);
+          return mattressTopY + 0.030 * rampT;
+        }
+        return mattressTopY;
+      };
 
-    let minGap = Infinity;
-    for (let i = 0; i < contactBones.length; i++) {
-      const cb = contactBones[i];
-      if (!cb.bone) continue;
-      const e = cb.bone.matrixWorld.elements;
-      const localY = e[13] - rootY;
-      const alongZ = (e[12] - rootX) * fwdX + (e[14] - rootZ) * fwdZ;
-      const surfaceY = getBedSurfaceY(alongZ);
-      const gap = localY - surfaceY - cb.r;
-      if (gap < minGap) {
-        minGap = gap;
+      const contactBones: Array<{ bone: THREE.Object3D | undefined; r: number }> = [
+        { bone: headRef, r: (proneBlend > 0.4 ? 0.088 : 0.095) * rb.scaleY },
+        { bone: rig.bones?.Chest?.bone, r: 0.088 * rb.scaleXZ },
+        { bone: rig.bones?.Hips?.bone, r: 0.088 * rb.scaleXZ },
+        { bone: rig.bones?.UpperArmL?.bone, r: 0.065 * rb.scaleXZ },
+        { bone: rig.bones?.UpperArmR?.bone, r: 0.065 * rb.scaleXZ },
+        { bone: rig.bones?.FootL?.bone, r: 0.045 * rb.scaleY },
+        { bone: rig.bones?.FootR?.bone, r: 0.045 * rb.scaleY },
+      ];
+
+      let minGap = Infinity;
+      for (let i = 0; i < contactBones.length; i++) {
+        const cb = contactBones[i];
+        if (!cb.bone) continue;
+        const e = cb.bone.matrixWorld.elements;
+        const localY = e[13] - rootY;
+        const alongZ = (e[12] - rootX) * fwdX + (e[14] - rootZ) * fwdZ;
+        const surfaceY = getBedSurfaceY(alongZ);
+        const gap = localY - surfaceY - cb.r;
+        if (gap < minGap) {
+          minGap = gap;
+        }
+      }
+
+      if (Number.isFinite(minGap)) {
+        rb.bedGravityY = THREE.MathUtils.clamp(-minGap, -0.38, 0.38);
       }
     }
-
-    if (Number.isFinite(minGap)) {
-      const exactDeltaY = THREE.MathUtils.clamp(-minGap, -0.38, 0.38);
-      const gravWeight = smoothstep01(THREE.MathUtils.clamp((lie - 0.28) / 0.42, 0, 1));
-      rb.bedGravityY = exactDeltaY;
-      rig.bodyPivot.position.y += exactDeltaY * gravWeight;
-    }
+    rig.bodyPivot.position.y += rb.bedGravityY * gravWeight;
   } else {
     rb.bedGravityY = 0;
   }

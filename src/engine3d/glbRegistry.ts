@@ -40,7 +40,7 @@ interface GlbRegistry {
   onAssetLoaded: (cb: (key: string) => void) => () => void;
 }
 
-const ASSET_CACHE_NAME = 'therason-clinic-assets-v9';
+const ASSET_CACHE_NAME = 'therason-clinic-assets-v10';
 const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v1',
   'therason-clinic-assets-v2',
@@ -50,6 +50,7 @@ const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v6',
   'therason-clinic-assets-v7',
   'therason-clinic-assets-v8',
+  'therason-clinic-assets-v9',
 ];
 
 const IS_MOBILE_DEVICE =
@@ -264,7 +265,7 @@ function refineGlbAssets(obj: THREE.Object3D, key = '') {
     key === 'furn_lamp_wall' ||
     key === 'furn_plant1' ||
     key === 'furn_monitor';
-  const anisoCap = IS_LOW_MEM_MOBILE ? 8 : 16;
+  const anisoCap = IS_LOW_MEM_MOBILE ? 2 : IS_MOBILE_DEVICE ? 4 : 8;
   obj.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {
       const m = child as THREE.Mesh;
@@ -567,22 +568,17 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
       );
     });
 
+  let heavyYieldCounter = 0;
   const loadSingleModel = async (key: string, url: string, cache: Cache | null, yieldOnHeavy: boolean) => {
     let loaded = false;
     for (let attempt = 0; attempt < 2 && !loaded; attempt++) {
       try {
         const forceReload = attempt > 0;
         if (attempt > 0) {
-          await new Promise<void>((r) => setTimeout(r, 260));
+          await new Promise<void>((r) => setTimeout(r, 220));
         }
         const buf = await fetchAndCacheBinary(key, url, 'model/gltf-binary', cache, forceReload);
-        if (yieldOnHeavy && buf.byteLength > 55_000) {
-          await yieldToUiFrame();
-        }
         const parsed = await parseBuffer(buf, url);
-        if (yieldOnHeavy && buf.byteLength > 140_000) {
-          await yieldToUiFrame();
-        }
         if (parsed.animations.length > 0) {
           loadedAnimations.set(key, parsed.animations);
         }
@@ -591,8 +587,11 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
           loadedTemplates.set(key, parsed.scene);
           prewarmModelBounds(key, parsed.scene);
         }
-        if (yieldOnHeavy && buf.byteLength > 300_000) {
-          await yieldToUiFrame();
+        if (yieldOnHeavy && buf.byteLength > 260_000) {
+          heavyYieldCounter += 1;
+          if ((heavyYieldCounter & 3) === 0) {
+            await yieldToUiFrame();
+          }
         }
         failedModelQueue.delete(key);
         assetLoadedListeners.forEach((cb) => cb(key));
@@ -686,14 +685,11 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
     );
 
     // 2. Priority Tier 1 (Essential clinic furniture, world nature & core characters)
-    await runTier(coreEntries, IS_MOBILE_DEVICE ? 2 : 6, cache, true);
+    await runTier(coreEntries, IS_MOBILE_DEVICE ? 4 : 8, cache, true);
 
-    // 3. Yield briefly so initial 3D clinic renders smoothly, then stream Tier 2 assets cleanly
+    // 3. Yield one frame so initial 3D clinic paints smoothly, then stream Tier 2 assets cleanly
     await yieldToUiFrame();
-    if (IS_MOBILE_DEVICE) {
-      await new Promise<void>((r) => setTimeout(r, 180));
-    }
-    await runTier(extendedEntries, IS_MOBILE_DEVICE ? 1 : 3, cache, true);
+    await runTier(extendedEntries, IS_MOBILE_DEVICE ? 2 : 4, cache, true);
 
     // 4. Automatically recover any failed GLB (e.g. during server reload or transient drop)
     if (failedModelQueue.size > 0) {

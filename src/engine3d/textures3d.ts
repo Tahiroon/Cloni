@@ -470,14 +470,14 @@ export function createTextureBundle(
               const p = idx * 4;
               let val: number;
               if (edgeDist < TILE_INSET) {
-                val = 236 + Math.round(tileMicroField[idx] * 14);
+                val = 242 + Math.round(tileMicroField[idx] * 10);
               } else if (edgeDist < TILE_INSET + 1.5) {
-                val = 212;
+                val = 228;
               } else {
                 const cloud = tileCloudField[idx];
                 const vein = tileVeinField[idx];
-                // True matte ceramic finish (eliminates harsh glaring white reflections!)
-                val = Math.round(188 + cloud * 26 - vein * 10 + tileMicroField[idx] * 14);
+                // Soft satin-matte hospital porcelain (zero harsh plastic glare)
+                val = Math.round(214 + cloud * 24 - vein * 8 + tileMicroField[idx] * 12);
               }
               val = Math.max(0, Math.min(255, val));
               d[p] = val;
@@ -1177,54 +1177,91 @@ export function createTextureBundle(
     const plSz = mobileOpt ? 256 : 512;
     const [c, ctx] = makeCanvas(plSz, plSz);
     if (mobileOpt) ctx.scale(0.5, 0.5);
-    ctx.fillStyle = '#d4cab9';
+    ctx.fillStyle = '#d3c8b7';
     ctx.fillRect(0, 0, 512, 512);
-    // Subtle vertical sun/dust patina gradient (slightly dustier toward lower courses)
+    // Subtle vertical sun-fade & soft lower dust/contact patina
     const pat = ctx.createLinearGradient(0, 0, 0, 512);
-    pat.addColorStop(0, 'rgba(242, 236, 224, 0.16)');
-    pat.addColorStop(0.68, 'rgba(212, 202, 185, 0.0)');
-    pat.addColorStop(1, 'rgba(154, 136, 112, 0.22)');
+    pat.addColorStop(0, 'rgba(244, 238, 228, 0.18)');
+    pat.addColorStop(0.28, 'rgba(214, 204, 188, 0.0)');
+    pat.addColorStop(0.76, 'rgba(176, 162, 142, 0.10)');
+    pat.addColorStop(1, 'rgba(136, 118, 96, 0.28)');
     ctx.fillStyle = pat;
     ctx.fillRect(0, 0, 512, 512);
-    // Organic troweled plaster mottling & broad brush sweeps
-    const mottles = mobileOpt ? 80 : 156;
+    // Subtle vertical paint-roller / humidity wash bands (breaks sterile cartoon flatness)
+    for (let i = 0; i < (mobileOpt ? 18 : 32); i++) {
+      const x = (Math.sin(i * 37.3 + 0.4) * 0.5 + 0.5) * 512;
+      const bw = 18 + (i % 5) * 14;
+      const vg = ctx.createLinearGradient(x, 0, x, 512);
+      vg.addColorStop(0, i % 2 === 0 ? 'rgba(156, 142, 122, 0.07)' : 'rgba(242, 236, 226, 0.06)');
+      vg.addColorStop(0.55, 'rgba(180, 168, 150, 0.02)');
+      vg.addColorStop(1, i % 3 === 0 ? 'rgba(132, 116, 94, 0.11)' : 'rgba(160, 146, 126, 0.04)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(x - bw * 0.5, 0, bw, 512);
+    }
+    // Organic troweled plaster mottling & broad uneven coat patches
+    const mottles = mobileOpt ? 96 : 190;
     for (let i = 0; i < mottles; i++) {
       const px = (Math.sin(i * 29.7 + 0.3) * 0.5 + 0.5) * 512;
       const py = (Math.cos(i * 41.3 + 0.9) * 0.5 + 0.5) * 512;
-      const r = 20 + (i % 7) * 14;
+      const r = 16 + (i % 7) * 15;
       const g = ctx.createRadialGradient(px, py, 2, px, py, r);
-      g.addColorStop(0, i % 3 === 0 ? 'rgba(242, 235, 222, 0.14)' : 'rgba(166, 152, 132, 0.15)');
+      g.addColorStop(
+        0,
+        i % 3 === 0
+          ? 'rgba(244, 238, 226, 0.16)'
+          : i % 5 === 0
+            ? 'rgba(148, 134, 114, 0.16)'
+            : 'rgba(172, 158, 138, 0.14)'
+      );
       g.addColorStop(1, 'rgba(212, 202, 185, 0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Delicate trowel arcs & faint architectural expansion hairline grooves
-    ctx.strokeStyle = 'rgba(148, 135, 118, 0.10)';
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < (mobileOpt ? 18 : 34); i++) {
-      const x = (Math.sin(i * 19.3) * 0.5 + 0.5) * 512;
-      const y = (Math.cos(i * 31.7) * 0.5 + 0.5) * 512;
+    // Hand-finished trowel arcs & delicate subtle plaster ridges
+    ctx.lineCap = 'round';
+    for (let i = 0; i < (mobileOpt ? 28 : 54); i++) {
+      const x = (Math.sin(i * 19.3 + 1.1) * 0.5 + 0.5) * 512;
+      const y = (Math.cos(i * 31.7 + 0.7) * 0.5 + 0.5) * 512;
+      const r = 18 + (i % 6) * 11;
+      const a0 = (i % 6) * 0.7;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(138, 124, 106, 0.13)' : 'rgba(248, 243, 234, 0.12)';
+      ctx.lineWidth = i % 4 === 0 ? 2.0 : 1.1;
       ctx.beginPath();
-      ctx.arc(x, y, 22 + (i % 5) * 12, (i % 6) * 0.6, (i % 6) * 0.6 + 1.25);
+      ctx.arc(x, y, r, a0, a0 + 1.35);
       ctx.stroke();
     }
-    // Fine sandy mineral stucco speckles
+    // Hairline plaster settling micro-veins (very faint, authentic lived-in masonry feel)
+    ctx.strokeStyle = 'rgba(122, 110, 94, 0.14)';
+    ctx.lineWidth = 0.85;
+    for (let i = 0; i < (mobileOpt ? 5 : 9); i++) {
+      let cx = (Math.sin(i * 61.7 + 2.1) * 0.5 + 0.5) * 512;
+      let cy = (Math.cos(i * 47.3 + 0.8) * 0.5 + 0.5) * 512;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 4; s++) {
+        cx += Math.sin(i * 13.1 + s * 2.7) * 16;
+        cy += 8 + Math.cos(i * 9.4 + s * 3.1) * 12;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+    // Fine sandy mineral stucco speckles & subtle tonal pores
     const imgP = ctx.getImageData(0, 0, plSz, plSz);
     const pd = imgP.data;
-    const pGrains = mobileOpt ? 2200 : 5400;
+    const pGrains = mobileOpt ? 3400 : 8800;
     for (let i = 0; i < pGrains; i++) {
-      const px = ((Math.sin(i * 17.1) * 0.5 + 0.5) * (plSz - 1)) | 0;
-      const py = ((Math.cos(i * 53.7) * 0.5 + 0.5) * (plSz - 1)) | 0;
+      const px = ((Math.sin(i * 17.1 + i * 0.013) * 0.5 + 0.5) * (plSz - 1)) | 0;
+      const py = ((Math.cos(i * 53.7 + i * 0.021) * 0.5 + 0.5) * (plSz - 1)) | 0;
       const p = (py * plSz + px) * 4;
-      const d = i % 3 === 0 ? 11 : -13;
+      const d = i % 3 === 0 ? 13 : i % 7 === 0 ? -20 : -12;
       pd[p] = Math.max(0, Math.min(255, pd[p] + d));
       pd[p + 1] = Math.max(0, Math.min(255, pd[p + 1] + d));
       pd[p + 2] = Math.max(0, Math.min(255, pd[p + 2] + d));
     }
     ctx.putImageData(imgP, 0, 0);
-    return track(finalizeTexture(c, aniso, 3, 2, true));
+    return track(finalizeTexture(c, aniso, 2, 1.5, true));
   })();
 
   const stuccoBump = catalogOnly
@@ -1235,53 +1272,66 @@ export function createTextureBundle(
     if (mobileOpt) ctx.scale(0.5, 0.5);
     ctx.fillStyle = '#808080';
     ctx.fillRect(0, 0, 512, 512);
-    const lumps = mobileOpt ? 52 : 96;
+    const lumps = mobileOpt ? 64 : 128;
     for (let i = 0; i < lumps; i++) {
       const px = (Math.sin(i * 23.1) * 0.5 + 0.5) * 512;
       const py = (Math.cos(i * 37.9) * 0.5 + 0.5) * 512;
-      const r = 18 + (i % 6) * 12;
+      const r = 14 + (i % 6) * 12;
       const g = ctx.createRadialGradient(px, py, 2, px, py, r);
-      g.addColorStop(0, i % 2 === 0 ? 'rgba(168,168,168,0.24)' : 'rgba(92,92,92,0.24)');
+      g.addColorStop(0, i % 2 === 0 ? 'rgba(182,182,182,0.28)' : 'rgba(78,78,78,0.28)');
       g.addColorStop(1, 'rgba(128,128,128,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Tactile trowel scrape ridges in relief map
+    ctx.lineCap = 'round';
+    for (let i = 0; i < (mobileOpt ? 24 : 46); i++) {
+      const x = (Math.sin(i * 19.3 + 1.1) * 0.5 + 0.5) * 512;
+      const y = (Math.cos(i * 31.7 + 0.7) * 0.5 + 0.5) * 512;
+      const a0 = (i % 6) * 0.7;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(195,195,195,0.28)' : 'rgba(65,65,65,0.26)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(x, y, 18 + (i % 6) * 11, a0, a0 + 1.35);
+      ctx.stroke();
+    }
     const imgB = ctx.getImageData(0, 0, sbSz, sbSz);
     const bd = imgB.data;
-    const sbGrains = mobileOpt ? 2600 : 7200;
+    const sbGrains = mobileOpt ? 3800 : 10800;
     for (let i = 0; i < sbGrains; i++) {
-      const px = ((Math.sin(i * 17.1) * 0.5 + 0.5) * (sbSz - 1)) | 0;
-      const py = ((Math.cos(i * 53.7) * 0.5 + 0.5) * (sbSz - 1)) | 0;
+      const px = ((Math.sin(i * 17.1 + i * 0.013) * 0.5 + 0.5) * (sbSz - 1)) | 0;
+      const py = ((Math.cos(i * 53.7 + i * 0.021) * 0.5 + 0.5) * (sbSz - 1)) | 0;
       const p = (py * sbSz + px) * 4;
-      const v = i % 2 === 0 ? 164 : 92;
+      const v = i % 2 === 0 ? 176 : 82;
       bd[p] = v;
       bd[p + 1] = v;
       bd[p + 2] = v;
     }
     ctx.putImageData(imgB, 0, 0);
-    return track(finalizeTexture(c, aniso, 3, 2, false));
+    return track(finalizeTexture(c, aniso, 2, 1.5, false));
   })();
 
   const plasterRough = catalogOnly
     ? dummyTex
     : (() => {
     const [c, ctx] = makeCanvas(256, 256);
-    ctx.fillStyle = '#dadada';
+    ctx.fillStyle = '#e0e0e0';
     ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < 240; i++) {
       const x = (Math.sin(i * 27.4) * 0.5 + 0.5) * 256;
       const y = (Math.cos(i * 19.8) * 0.5 + 0.5) * 256;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(242,242,242,0.3)' : 'rgba(195,195,195,0.3)';
+      ctx.fillStyle =
+        i % 3 === 0 ? 'rgba(252,252,252,0.34)' : i % 2 === 0 ? 'rgba(222,222,222,0.30)' : 'rgba(182,182,182,0.32)';
       ctx.beginPath();
-      ctx.arc(x, y, 10 + (i % 6) * 4, 0, Math.PI * 2);
+      ctx.arc(x, y, 8 + (i % 6) * 5, 0, Math.PI * 2);
       ctx.fill();
     }
-    return track(finalizeTexture(c, aniso, 3, 2, false));
+    return track(finalizeTexture(c, aniso, 2, 1.5, false));
   })();
 
-  // 9b. Architectural clinic acoustic wainscot wall paneling (256x256)
+  // 9b. Architectural clinic acoustic wainscot wall paneling (256x256, subtle panel variation & lower patina)
   const wainscotAlbedo = catalogOnly
     ? dummyTex
     : (() => {
@@ -1292,18 +1342,40 @@ export function createTextureBundle(
     const pw = 256 / panels;
     for (let p = 0; p < panels; p++) {
       const px = p * pw;
+      const shift = ((p * 7) % 5) - 2;
       const g = ctx.createLinearGradient(px, 0, px + pw, 0);
-      g.addColorStop(0, '#19496d');
-      g.addColorStop(0.08, '#266898');
-      g.addColorStop(0.92, '#215d89');
-      g.addColorStop(1, '#143b58');
+      g.addColorStop(0, `rgb(${24 + shift}, ${72 + shift}, ${107 + shift})`);
+      g.addColorStop(0.08, `rgb(${39 + shift}, ${104 + shift}, ${152 + shift})`);
+      g.addColorStop(0.92, `rgb(${33 + shift}, ${93 + shift}, ${137 + shift})`);
+      g.addColorStop(1, `rgb(${19 + shift}, ${58 + shift}, ${87 + shift})`);
       ctx.fillStyle = g;
       ctx.fillRect(px, 0, pw, 256);
     }
-    for (let i = 0; i < 2000; i++) {
+    // Subtle lower-wall wear & top-rail shadow wash so paneling feels real, never flat digital stripes
+    const vg = ctx.createLinearGradient(0, 0, 0, 256);
+    vg.addColorStop(0, 'rgba(6, 22, 38, 0.24)');
+    vg.addColorStop(0.14, 'rgba(20, 62, 92, 0.0)');
+    vg.addColorStop(0.76, 'rgba(20, 62, 92, 0.0)');
+    vg.addColorStop(1, 'rgba(8, 22, 36, 0.30)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, 256, 256);
+    // Faint organic matte mottling + micro scuffing
+    for (let i = 0; i < 42; i++) {
+      const x = (Math.sin(i * 31.3) * 0.5 + 0.5) * 256;
+      const y = (Math.cos(i * 23.9) * 0.5 + 0.5) * 256;
+      const r = 10 + (i % 5) * 7;
+      const mg = ctx.createRadialGradient(x, y, 1, x, y, r);
+      mg.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(4,16,28,0.06)');
+      mg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 2400; i++) {
       const x = (Math.sin(i * 17.7) * 0.5 + 0.5) * 256;
       const y = (Math.cos(i * 43.3) * 0.5 + 0.5) * 256;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.035)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.04)';
       ctx.fillRect(x, y, 1.0, 1.0);
     }
     return track(finalizeTexture(c, aniso, 3, 1, true));

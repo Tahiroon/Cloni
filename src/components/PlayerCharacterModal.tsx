@@ -29,6 +29,7 @@ import {
   resolvePlayerOutfitMeta,
 } from '../data/catalog';
 import { usePlayerOutfitThumb } from '../engine3d/thumbRenderer';
+import { PlayerCharacterPreview3D } from './PlayerCharacterPreview3D';
 import {
   EyewearStyle,
   Language,
@@ -185,14 +186,6 @@ export const PlayerCharacterModal: React.FC<PlayerCharacterModalProps> = ({
   const xpInLevel = xp % 300;
   const xpPct = Math.min(100, Math.round((xpInLevel / 300) * 100));
 
-  const previewUrl = usePlayerOutfitThumb(draft.gender, draft.outfitId, draft.hasTarha, {
-    skinTone: effectiveSkin,
-    scrubColorOverride: effectiveScrubOverride,
-    eyewearStyle: effectiveEyewear,
-    eyewearColor: effectiveEyewearColor,
-    showStethoscope: effectiveShowSteth,
-  });
-
   const currentOutfit = useMemo(
     () => resolvePlayerOutfitMeta(draft.outfitId),
     [draft.outfitId]
@@ -327,24 +320,12 @@ export const PlayerCharacterModal: React.FC<PlayerCharacterModalProps> = ({
             <>
               {/* Hero Card: Avatar + Editable Name + Live Outdoor Signboard Badge + Rank + Level/XP */}
               <div className={`rounded-2xl p-4 border flex flex-col sm:flex-row items-center gap-4 ${cardSurface}`}>
-                <div
-                  className={`w-36 h-52 rounded-2xl border flex items-center justify-center shrink-0 overflow-hidden shadow-inner relative ${
-                    isNight
-                      ? 'bg-gradient-to-b from-slate-800 via-slate-950 to-slate-900 border-slate-700'
-                      : 'bg-gradient-to-b from-sky-100/80 via-white to-emerald-50/75 border-sky-200/80'
-                  }`}
-                >
-                  {previewUrl ? (
-                    <img
-                      src={previewUrl}
-                      alt={shownName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain p-1 drop-shadow-lg"
-                    />
-                  ) : (
-                    <div className="w-7 h-7 rounded-full border-2 border-sky-400/40 border-t-sky-500 animate-spin" />
-                  )}
-                </div>
+                <PlayerCharacterPreview3D
+                  profile={draft}
+                  isNight={isNight}
+                  compact
+                  altLabel={shownName}
+                />
 
                 <div className="flex-1 w-full space-y-3">
                   {/* Name + Edit + Clinical Rank Badge */}
@@ -572,26 +553,13 @@ export const PlayerCharacterModal: React.FC<PlayerCharacterModalProps> = ({
             </>
           ) : (
             <>
-              {/* Live Draft Studio Portrait + Quick Toggles */}
+              {/* Live Draft Portrait + Quick Toggles */}
               <div className={`rounded-2xl p-3.5 border flex flex-col sm:flex-row items-center gap-4 ${cardSurface}`}>
-                <div
-                  className={`w-40 h-56 rounded-2xl border flex items-center justify-center shrink-0 overflow-hidden shadow-inner ${
-                    isNight
-                      ? 'bg-gradient-to-b from-slate-800 via-slate-950 to-slate-900 border-slate-700'
-                      : 'bg-gradient-to-b from-sky-100/80 via-white to-emerald-50/75 border-sky-200/80'
-                  }`}
-                >
-                  {previewUrl ? (
-                    <img
-                      src={previewUrl}
-                      alt={getOutfitLabel(currentOutfit)}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain p-1 drop-shadow-lg"
-                    />
-                  ) : (
-                    <div className="w-7 h-7 rounded-full border-2 border-sky-400/40 border-t-sky-500 animate-spin" />
-                  )}
-                </div>
+                <PlayerCharacterPreview3D
+                  profile={draft}
+                  isNight={isNight}
+                  altLabel={getOutfitLabel(currentOutfit)}
+                />
 
                 <div className="flex-1 w-full space-y-3">
                   {/* Skin Tone Picker */}
