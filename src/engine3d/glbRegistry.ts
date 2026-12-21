@@ -25,6 +25,7 @@ interface GlbRegistry {
   getModel: (key: string) => THREE.Object3D | null;
   hasModel: (key: string) => boolean;
   getAnimations: (key: string) => THREE.AnimationClip[];
+  getAnimScene: (key: string) => THREE.Object3D | null;
   cloneNormalized: (
     key: string,
     opts: {
@@ -40,7 +41,7 @@ interface GlbRegistry {
   onAssetLoaded: (cb: (key: string) => void) => () => void;
 }
 
-const ASSET_CACHE_NAME = 'therason-clinic-assets-v10';
+const ASSET_CACHE_NAME = 'therason-clinic-assets-v12';
 const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v1',
   'therason-clinic-assets-v2',
@@ -51,6 +52,8 @@ const LEGACY_ASSET_CACHE_NAMES = [
   'therason-clinic-assets-v7',
   'therason-clinic-assets-v8',
   'therason-clinic-assets-v9',
+  'therason-clinic-assets-v10',
+  'therason-clinic-assets-v11',
 ];
 
 const IS_MOBILE_DEVICE =
@@ -64,7 +67,9 @@ const IS_LOW_MEM_MOBILE =
   ((navigator.hardwareConcurrency || 8) <= 4 ||
     ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8) <= 4);
 
-// Tier 1 (Priority Core): Small clinic furniture, nature, animation packs & primary Rocketbox avatars
+const G3D_BASE_DIR = IS_LOW_MEM_MOBILE ? '/models/grab3d/lod' : '/models/grab3d';
+
+// Tier 1 (Priority Core): Small clinic furniture, nature, shared Grab3D animation packs & core clinic cast
 const CORE_MODEL_PATHS: Record<string, string> = {
   furn_desk: '/models/furn/desk.glb',
   furn_chair_desk: '/models/furn/chair_desk.glb',
@@ -83,40 +88,32 @@ const CORE_MODEL_PATHS: Record<string, string> = {
   bush_1: '/models/nature/bush_1.glb',
   bush_2: '/models/nature/bush_2.glb',
   grass_clump: '/models/nature/grass_clump.glb',
-  // Rocketbox shared skeletal animations (25 base clips + 44 real mocap clinical, lying, rolling, ROM, stretch & exercise clips!)
-  rb_anims_male: '/models/rocketbox/anims/male.glb',
-  rb_anims_female: '/models/rocketbox/anims/female.glb',
-  rb_anims_extra_male: '/models/rocketbox/anims/clinical_male.glb',
-  rb_anims_extra_female: '/models/rocketbox/anims/clinical_female.glb',
-  // Primary clinic cast (immediately available after boot)
-  rb_doc_male: '/models/rocketbox/Medical_Male_01.glb',
-  rb_doc_female: '/models/rocketbox/Medical_Female_02.glb',
-  rb_male_jalabiya: '/models/rocketbox/Male_Adult_15.glb',
-  rb_male_casual: '/models/rocketbox/Male_Adult_18.glb',
-  rb_female_hijab: '/models/rocketbox/Female_Adult_06.glb',
-  rb_female_abaya: '/models/rocketbox/Female_Adult_10.glb',
-  rb_female_niqab: '/models/rocketbox/Female_Adult_16.glb',
-  rb_female_elder: '/models/rocketbox/Female_Adult_09.glb',
-  rb_scrubs_female: '/models/rocketbox/Medical_Female_01.glb',
-  rb_male_elder: '/models/rocketbox/Male_Adult_03.glb',
-  rb_boy_1: '/models/rocketbox/Male_Child_02.glb',
+  // Grab3D shared skeletal animations (27 base clips incl. native_walk/native_run + 44 clinical/lying/ROM/exercise clips)
+  g3d_anims_male: '/models/grab3d/anims/base_male.glb',
+  g3d_anims_female: '/models/grab3d/anims/base_female.glb',
+  g3d_anims_extra_male: '/models/grab3d/anims/clinical_male.glb',
+  g3d_anims_extra_female: '/models/grab3d/anims/clinical_female.glb',
+  // Core Grab3D High Detail cast (ultra-light LODs automatically selected on low-memory mobile devices)
+  g3d_doctor: `${G3D_BASE_DIR}/doctor.glb`,
+  g3d_nurse: `${G3D_BASE_DIR}/nurse.glb`,
+  g3d_casual_man: `${G3D_BASE_DIR}/casual_man.glb`,
+  g3d_casual_woman: `${G3D_BASE_DIR}/casual_woman.glb`,
+  g3d_elderly_man: `${G3D_BASE_DIR}/elderly_man.glb`,
+  g3d_elderly_woman: `${G3D_BASE_DIR}/elderly_woman.glb`,
 };
 
-// Tier 2 (Deferred Streaming): FPP hands + additional diverse Rocketbox avatars (skipped extra characters on mobile to save download & RAM)
-const EXTENDED_MODEL_PATHS: Record<string, string> = IS_MOBILE_DEVICE
-  ? {
-      hand_left: '/models/chars/hand_left.glb',
-      hand_right: '/models/chars/hand_right.glb',
-    }
-  : {
-      hand_left: '/models/chars/hand_left.glb',
-      hand_right: '/models/chars/hand_right.glb',
-      rb_male_young_1: '/models/rocketbox/Male_Adult_04.glb',
-      rb_male_young_2: '/models/rocketbox/Male_Adult_12.glb',
-      rb_boy_2: '/models/rocketbox/Male_Child_01.glb',
-      rb_girl_hijab: '/models/rocketbox/Female_Child_02.glb',
-      rb_doc_elder: '/models/rocketbox/Medical_Male_03.glb',
-    };
+// Tier 2 (Deferred Streaming): FPP hands + remaining Grab3D High Detail characters streamed cleanly after first frame
+const EXTENDED_MODEL_PATHS: Record<string, string> = {
+  hand_left: '/models/chars/hand_left.glb',
+  hand_right: '/models/chars/hand_right.glb',
+  g3d_scientist: `${G3D_BASE_DIR}/scientist.glb`,
+  g3d_teacher: `${G3D_BASE_DIR}/teacher.glb`,
+  g3d_child: `${G3D_BASE_DIR}/child.glb`,
+  g3d_baby_toddler: `${G3D_BASE_DIR}/baby_toddler.glb`,
+  g3d_teenager: `${G3D_BASE_DIR}/teenager.glb`,
+  g3d_teen_girl: `${G3D_BASE_DIR}/teen_girl.glb`,
+  g3d_female_athlete: `${G3D_BASE_DIR}/female_athlete.glb`,
+};
 
 const EXTRA_TEXTURE_ASSETS: Array<{ key: string; url: string; contentType: string }> = [
   {
@@ -134,6 +131,7 @@ interface CachedBounds {
 
 const loadedTemplates = new Map<string, THREE.Object3D>();
 const loadedAnimations = new Map<string, THREE.AnimationClip[]>();
+const loadedAnimScenes = new Map<string, THREE.Object3D>();
 const normalizedBoundsCache = new Map<string, CachedBounds>();
 const coreListeners = new Set<() => void>();
 const listeners = new Set<() => void>();
@@ -256,7 +254,7 @@ function computeTemplateBounds(template: THREE.Object3D, rotY = 0): CachedBounds
 }
 
 function refineGlbAssets(obj: THREE.Object3D, key = '') {
-  const isRocketbox = key.startsWith('rb_');
+  const isGrab3d = key.startsWith('g3d_');
   const isLightProp =
     key.startsWith('bush_') ||
     key === 'grass_clump' ||
@@ -269,9 +267,9 @@ function refineGlbAssets(obj: THREE.Object3D, key = '') {
   obj.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {
       const m = child as THREE.Mesh;
-      // Skip shadow casting only on tiny decorative props, and on characters only for truly low-memory phones
-      m.castShadow = IS_LOW_MEM_MOBILE ? !(isRocketbox || isLightProp) : !isLightProp;
-      m.receiveShadow = IS_LOW_MEM_MOBILE ? !(isRocketbox || isLightProp) : true;
+      // Rely on soft lightweight contact shadow discs under Grab3D characters instead of heavy dynamic shadows
+      m.castShadow = isGrab3d ? false : !isLightProp;
+      m.receiveShadow = isGrab3d ? false : true;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
         m.frustumCulled = false;
       }
@@ -300,9 +298,11 @@ function refineGlbAssets(obj: THREE.Object3D, key = '') {
           tex.needsUpdate = true;
         }
         if ('roughness' in std) {
-          if (isRocketbox) {
-            // Rocketbox glTFs already ship calibrated PBR skin/fabric/hair roughness maps
-            std.envMapIntensity = IS_MOBILE_DEVICE ? 0.62 : 0.56;
+          if (isGrab3d) {
+            // Soft, matte, bright PBR tuning so compressed WebP Grab3D textures look clean and polished under clinic lighting
+            std.envMapIntensity = IS_MOBILE_DEVICE ? 0.76 : 0.72;
+            std.metalness = Math.min(std.metalness, 0.14);
+            std.roughness = Math.max(std.roughness, 0.58);
             continue;
           }
           std.envMapIntensity = std.map ? 0.48 : 0.56;
@@ -503,7 +503,7 @@ function getBaseResourceDir(url: string): string {
 }
 
 function prewarmModelBounds(key: string, sceneObj: THREE.Object3D) {
-  if (key.startsWith('hand_') || key.startsWith('rb_')) return;
+  if (key.startsWith('hand_') || key.startsWith('g3d_')) return;
   try {
     const cacheKey = `${key}_${(0).toFixed(4)}`;
     if (!normalizedBoundsCache.has(cacheKey)) {
@@ -582,10 +582,12 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
         if (parsed.animations.length > 0) {
           loadedAnimations.set(key, parsed.animations);
         }
-        if (!key.startsWith('rb_anims_')) {
+        if (!key.startsWith('g3d_anims_')) {
           refineGlbAssets(parsed.scene, key);
           loadedTemplates.set(key, parsed.scene);
           prewarmModelBounds(key, parsed.scene);
+        } else {
+          loadedAnimScenes.set(key, parsed.scene);
         }
         if (yieldOnHeavy && buf.byteLength > 260_000) {
           heavyYieldCounter += 1;
@@ -638,10 +640,12 @@ export function startPreloadGlbs(maxAnisotropy = 8) {
           if (parsed.animations.length > 0) {
             loadedAnimations.set(key, parsed.animations);
           }
-          if (!key.startsWith('rb_anims_')) {
+          if (!key.startsWith('g3d_anims_')) {
             refineGlbAssets(parsed.scene, key);
             loadedTemplates.set(key, parsed.scene);
             prewarmModelBounds(key, parsed.scene);
+          } else {
+            loadedAnimScenes.set(key, parsed.scene);
           }
           failedModelQueue.delete(key);
           assetLoadedListeners.forEach((cb) => cb(key));
@@ -719,6 +723,9 @@ export const glbRegistry: GlbRegistry = {
   },
   getAnimations(key: string) {
     return loadedAnimations.get(key) || [];
+  },
+  getAnimScene(key: string) {
+    return loadedAnimScenes.get(key) || null;
   },
   cloneNormalized(key, opts) {
     const template = loadedTemplates.get(key);

@@ -282,8 +282,9 @@ export const PlayerCharacterPreview3D: React.FC<PlayerCharacterPreview3DProps> =
 
     const headBone = rig.bones?.Head?.bone;
     const footLBone = rig.bones?.FootL?.bone;
-    const headY = headBone ? headBone.getWorldPosition(new THREE.Vector3()).y + 0.16 : 1.54;
-    const footY = footLBone ? Math.max(0, footLBone.getWorldPosition(new THREE.Vector3()).y - 0.08) : 0;
+    const _tmpBonePos = new THREE.Vector3();
+    const headY = headBone ? headBone.getWorldPosition(_tmpBonePos).y + 0.16 : 1.54;
+    const footY = footLBone ? Math.max(0, footLBone.getWorldPosition(_tmpBonePos).y - 0.08) : 0;
     const totalH = THREE.MathUtils.clamp(headY - footY, 1.32, 1.78);
     const centerY = footY + totalH * 0.5;
     const fovRad = THREE.MathUtils.degToRad(camera?.fov || 26);

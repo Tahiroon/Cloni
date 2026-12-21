@@ -1,8 +1,8 @@
 // THERASON CLINIC — Safe Lightweight Smart-Update Service Worker
-const SW_VERSION = '2026-12-19-v8';
-const ASSET_CACHE = 'therason-clinic-assets-v8';
+const SW_VERSION = '2026-12-21-v10';
+const ASSET_CACHE = 'therason-clinic-assets-v12';
 const FONT_CACHE = 'therason-clinic-fonts-v2';
-const SHELL_CACHE = 'therason-clinic-shell-v8';
+const SHELL_CACHE = 'therason-clinic-shell-v10';
 
 // Keep install precache tiny (only splash art) so mobile first-open never freezes downloading MBs of GLBs
 const PRECACHE_ASSETS = [

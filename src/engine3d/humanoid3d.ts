@@ -65,27 +65,24 @@ interface HumanoidStimState {
   sideDir: number;
 }
 
-interface RocketboxState {
+interface Grab3dState {
   avatarKey: string;
   genderKey: 'male' | 'female';
   mixer: THREE.AnimationMixer;
   actions: Map<string, THREE.AnimationAction>;
   activeClipName: string;
   lastTimeSec: number;
-  morphMeshes: Array<{
-    mesh: THREE.SkinnedMesh;
-    dict: Record<string, number>;
-    influences: number[];
-  }>;
   phaseOffset: number;
   isChild: boolean;
-  pelvisY: number;
+  isToddler: boolean;
+  hipsLocalY: number;
+  pelvisWorldY: number;
+  handScaleComp: number;
   gentleScale: number;
   baseRoll: number;
   idleModeTimer: number;
   idleModeName: string;
   mixerAccumDt: number;
-  morphSkipTick: number;
   scaleY: number;
   scaleXZ: number;
   soleOffset: number;
@@ -112,7 +109,7 @@ export interface HumanoidRig {
   mouthSeam?: THREE.Mesh;
   niqabVeil?: THREE.Object3D;
   isSkinnedGlb: boolean;
-  rbState?: RocketboxState;
+  g3dState?: Grab3dState;
   stimState?: HumanoidStimState;
   hipHeight?: number;
   heightScale?: number;
@@ -173,6 +170,12 @@ interface SharedGeoms {
   orthCollar: THREE.TorusGeometry;
   orthWrap: THREE.CylinderGeometry;
   orthSling: THREE.BoxGeometry;
+  grabCupBody: THREE.CylinderGeometry;
+  grabCupRim: THREE.TorusGeometry;
+  grabCupWater: THREE.CylinderGeometry;
+  grabFileCover: THREE.BoxGeometry;
+  grabFileSheets: THREE.BoxGeometry;
+  grabFileTab: THREE.BoxGeometry;
 }
 
 let cachedGeoms: SharedGeoms | null = null;
@@ -232,6 +235,16 @@ function getGeoms(): SharedGeoms {
     orthCollar: new THREE.TorusGeometry(0.062, 0.024, 7, 12),
     orthWrap: new THREE.CylinderGeometry(0.055, 0.052, 0.11, 10),
     orthSling: new THREE.BoxGeometry(0.07, 0.09, 0.2),
+    grabCupBody: new THREE.CylinderGeometry(0.036, 0.026, 0.092, 14),
+    grabCupRim: new THREE.TorusGeometry(0.036, 0.0042, 6, 16),
+    grabCupWater: (() => {
+      const geo = new THREE.CylinderGeometry(0.031, 0.023, 0.072, 12);
+      geo.translate(0, 0.036, 0);
+      return geo;
+    })(),
+    grabFileCover: new THREE.BoxGeometry(0.22, 0.018, 0.29),
+    grabFileSheets: new THREE.BoxGeometry(0.195, 0.012, 0.265),
+    grabFileTab: new THREE.BoxGeometry(0.068, 0.019, 0.032),
   };
   return cachedGeoms;
 }
@@ -268,566 +281,7 @@ export function hashActorId(id: string): number {
   return h >>> 0;
 }
 
-interface SkinTonePreset {
-  darken: number;
-  gamma: number;
-  warm: [number, number, number];
-}
-
-// Calibrated around the baked warm Sudanese Rocketbox textures (neutral = exact baked texture; no double-darkening)
-const RB_SKIN_NEUTRAL: SkinTonePreset = { darken: 1.0, gamma: 1.0, warm: [1.0, 1.0, 1.0] };
-const RB_SKIN_PRESETS: SkinTonePreset[] = [
-  { darken: 1.16, gamma: 1.0, warm: [1.02, 1.01, 0.99] },  // fair
-  { darken: 1.08, gamma: 1.0, warm: [1.02, 1.0, 0.98] },   // wheat
-  RB_SKIN_NEUTRAL,                                         // baked default light warm brown
-  { darken: 0.9, gamma: 1.08, warm: [1.03, 0.97, 0.93] },  // warm brown
-  { darken: 0.8, gamma: 1.18, warm: [1.04, 0.95, 0.9] },   // rich brown
-  { darken: 0.7, gamma: 1.28, warm: [1.04, 0.94, 0.88] },  // deep brown
-];
-
-// Modest, dignified wardrobe palettes
-const JALABIYA_PALETTE = [
-  '#f8f7f2', // crisp white
-  '#f0eadb', // warm cream
-  '#e7e3d6', // soft ivory sand
-  '#dce7f2', // pale sky
-  '#dde8e0', // soft sage
-  '#e2e6ec', // light dove grey
-  '#efe4d1', // warm wheat
-  '#e8e2ee', // pale mist
-];
-
-const ABAYA_PALETTE = [
-  '#0d0f14', // classic jet black crepe
-  '#14171f', // soft obsidian black
-  '#1a1d28', // deep midnight charcoal
-  '#171419', // warm espresso black
-  '#121922', // deep navy-black silk
-  '#1e161d', // rich plum-black abaya
-];
-
-const SUDANESE_TOUB_PALETTE = [
-  '#f4efe4', // classic ivory/white Sudanese toub
-  '#7a1e34', // rich maroon toub
-  '#0e645c', // Nile emerald-teal toub
-  '#1e3f73', // royal indigo toub
-  '#b5751f', // warm saffron gold toub
-  '#63275a', // dignified plum toub
-  '#9e3e29', // henna terracotta toub
-];
-
-const CASUAL_CLOTH_PALETTE = [
-  '#2c4f7c', // denim blue
-  '#3e5c4a', // muted olive
-  '#6f2e3a', // burgundy
-  '#2a5c66', // deep teal
-  '#8c6a4a', // warm camel
-  '#454b57', // charcoal slate
-  '#5d476b', // dusky plum
-  '#8f523b', // terracotta
-  '#69634c', // khaki moss
-  '#335b8a', // steel blue
-  '#7d6238', // ochre brown
-  '#394e61', // slate indigo
-];
-
-function pickSkinPresetForAppearance(appearance: HumanoidAppearance, seed: number): SkinTonePreset {
-  if (appearance.skinTone) {
-    // Keep the exact baked Sudanese skin tone for default player skin so every outfit matches identically
-    if (appearance.skinTone.toLowerCase() === '#be8760') {
-      return RB_SKIN_NEUTRAL;
-    }
-    const c = new THREE.Color(appearance.skinTone);
-    const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
-    if (lum < 0.14) return RB_SKIN_PRESETS[5];
-    if (lum < 0.24) return RB_SKIN_PRESETS[4];
-    if (lum < 0.36) return RB_SKIN_PRESETS[3];
-    if (lum < 0.5) return RB_SKIN_PRESETS[2];
-    if (lum < 0.62) return RB_SKIN_PRESETS[1];
-    return RB_SKIN_PRESETS[0];
-  }
-  // Baked GLBs already carry diverse natural Sudanese tones; keep shader mostly neutral for lighter mobile rendering
-  const h = seedHash(seed + 17);
-  const weighted = [2, 2, 2, 1, 2, 3, 2, 1];
-  return RB_SKIN_PRESETS[weighted[h % weighted.length]];
-}
-
-type GarmentMode =
-  | 'default'
-  | 'black_abaya'
-  | 'abaya_open'
-  | 'scrubs'
-  | 'lab_coat'
-  | 'shirt_pants'
-  | 'sudanese_toub';
-
-const GARMENT_MODE_ID: Record<GarmentMode, number> = {
-  default: 0,
-  black_abaya: 1,
-  abaya_open: 2,
-  scrubs: 3,
-  lab_coat: 4,
-  shirt_pants: 5,
-  sudanese_toub: 0,
-};
-
-function pickOutfitTintForAvatar(
-  avatarKey: string,
-  appearance: HumanoidAppearance,
-  seed: number
-): {
-  color: THREE.Color;
-  secondaryColor: THREE.Color;
-  trimColor: THREE.Color;
-  strength: number;
-  isWhiteGarment: boolean;
-  clothMode: GarmentMode;
-  patternType: number;
-} {
-  const h = seedHash(seed + 53);
-  const outfit = resolveOutfitStyle(appearance);
-  const trimPalette = [
-    '#334155', // tonal slate satin piping
-    '#9a8466', // muted bronze embroidery
-    '#64748b', // pearl silver trim
-    '#1f5c63', // deep Nile teal piping
-    '#6e364c', // dignified plum-rose trim
-  ];
-
-  // 1) Receptionist wears a refined, modest everyday abaya (NEVER doctor coat/scrubs!)
-  if (appearance.isStaff && appearance.role === 'receptionist') {
-    return {
-      color: new THREE.Color('#181c26'),
-      secondaryColor: new THREE.Color('#0f131a'),
-      trimColor: new THREE.Color('#9e8660'),
-      strength: 0.96,
-      isWhiteGarment: false,
-      clothMode: 'black_abaya',
-      patternType: 2,
-    };
-  }
-
-  // 2) Player Medical Scrubs — ALWAYS crisp medical blue by default (never white!)
-  if (appearance.isPlayer && appearance.medicalWear === 'scrubs') {
-    const scrubHex =
-      appearance.scrubColorOverride && /^#[0-9a-fA-F]{6}$/.test(appearance.scrubColorOverride)
-        ? appearance.scrubColorOverride
-        : '#0284c7';
-    const topCol = new THREE.Color(scrubHex);
-    const pantsCol = topCol.clone().multiplyScalar(0.56);
-    if (pantsCol.r > 0.35 && pantsCol.g > 0.35 && pantsCol.b > 0.35) {
-      pantsCol.set('#0f3b68');
-    }
-    return {
-      color: topCol,
-      secondaryColor: pantsCol,
-      trimColor: new THREE.Color('#0c4a6e'),
-      strength: 0.96,
-      isWhiteGarment: false,
-      clothMode: 'scrubs',
-      patternType: 0,
-    };
-  }
-
-  // 3) Player / Staff Doctor Lab Coat — clean crisp white coat over contrasting DARK trousers!
-  if ((appearance.isPlayer || appearance.isStaff) && appearance.medicalWear === 'lab_coat') {
-    const innerHex =
-      appearance.isPlayer &&
-      appearance.scrubColorOverride &&
-      /^#[0-9a-fA-F]{6}$/.test(appearance.scrubColorOverride)
-        ? appearance.scrubColorOverride
-        : '#0284c7';
-    return {
-      color: new THREE.Color('#f1f5f9'),
-      secondaryColor: new THREE.Color('#1e293b'), // rich dark slate-navy pants clearly visible on clinic tiles!
-      trimColor: new THREE.Color(innerHex),
-      strength: 0.95,
-      isWhiteGarment: true,
-      clothMode: 'lab_coat',
-      patternType: 0,
-    };
-  }
-
-  // 4) Player Open Light Abaya layered over real shirt & dark tailored trousers
-  if (appearance.isFemale && appearance.isPlayer && outfit === 'abaya_open') {
-    const outerHex = appearance.shirtColor || '#c9b8a0';
-    return {
-      color: new THREE.Color(outerHex),
-      secondaryColor: new THREE.Color('#1e293b'), // tailored navy-slate inner pants
-      trimColor: new THREE.Color('#f8fafc'), // crisp ivory inner blouse/shirt
-      strength: 0.96,
-      isWhiteGarment: false,
-      clothMode: 'abaya_open',
-      patternType: 1,
-    };
-  }
-
-  // 5) Player Shirt & Trousers — crisp collared shirt + dark leather belt + dark tailored trousers
-  if (appearance.isPlayer && appearance.medicalWear === 'none' && outfit === 'casual') {
-    const shirtHex =
-      appearance.shirtColor && appearance.shirtColor !== '#f2f4f7'
-        ? appearance.shirtColor
-        : '#dbeafe';
-    return {
-      color: new THREE.Color(shirtHex),
-      secondaryColor: new THREE.Color(appearance.pantsColor || '#1e293b'),
-      trimColor: new THREE.Color('#3b2618'), // leather belt
-      strength: 0.96,
-      isWhiteGarment: false,
-      clothMode: 'shirt_pants',
-      patternType: 0,
-    };
-  }
-
-  // 6) Classic Black Abaya for female patients & player closed abaya / niqab outfits
-  if (
-    appearance.isFemale &&
-    !appearance.isStaff &&
-    (outfit === 'abaya' || avatarKey === 'rb_female_abaya' || avatarKey === 'rb_female_niqab' || appearance.hasNiqab) &&
-    outfit !== 'sudanese_thobe' &&
-    outfit !== 'abaya_open'
-  ) {
-    const hex = appearance.isPlayer ? '#11141c' : ABAYA_PALETTE[h % ABAYA_PALETTE.length];
-    const patIdx = appearance.isPlayer ? 2 : h % 5;
-    return {
-      color: new THREE.Color(hex),
-      secondaryColor: new THREE.Color('#0b0d12'),
-      trimColor: new THREE.Color(trimPalette[(h >> 2) % trimPalette.length]),
-      strength: 0.96,
-      isWhiteGarment: false,
-      clothMode: 'black_abaya',
-      patternType: patIdx,
-    };
-  }
-
-  // 7) Authentic Sudanese Toub for older women
-  if (
-    appearance.isFemale &&
-    !appearance.isStaff &&
-    !appearance.isPlayer &&
-    (outfit === 'sudanese_thobe' || avatarKey === 'rb_female_elder')
-  ) {
-    const hex =
-      appearance.shirtColor && outfit === 'sudanese_thobe'
-        ? appearance.shirtColor
-        : SUDANESE_TOUB_PALETTE[h % SUDANESE_TOUB_PALETTE.length];
-    return {
-      color: new THREE.Color(hex),
-      secondaryColor: new THREE.Color('#1e293b'),
-      trimColor: new THREE.Color('#e6c88a'),
-      strength: 0.88,
-      isWhiteGarment: hex.toLowerCase() === '#f4efe4' || hex.toLowerCase() === '#f6f2e7',
-      clothMode: 'sudanese_toub',
-      patternType: h % 3,
-    };
-  }
-
-  if (avatarKey === 'rb_male_jalabiya') {
-    const hex = JALABIYA_PALETTE[h % JALABIYA_PALETTE.length];
-    return {
-      color: new THREE.Color(hex),
-      secondaryColor: new THREE.Color(hex),
-      trimColor: new THREE.Color('#d6d0c4'),
-      strength: 0.56,
-      isWhiteGarment: true,
-      clothMode: 'default',
-      patternType: 0,
-    };
-  }
-
-  // Casual shirt & trousers patient diversity
-  let pickedHex = CASUAL_CLOTH_PALETTE[h % CASUAL_CLOTH_PALETTE.length];
-  if (appearance.shirtColor && h % 2 === 0) {
-    const c = new THREE.Color(appearance.shirtColor);
-    const hsl = { h: 0, s: 0, l: 0 };
-    c.getHSL(hsl);
-    if (hsl.l > 0.14 && hsl.l < 0.78 && hsl.s < 0.82) {
-      pickedHex = appearance.shirtColor;
-    }
-  }
-  return {
-    color: new THREE.Color(pickedHex),
-    secondaryColor: new THREE.Color(appearance.pantsColor || '#1e293b'),
-    trimColor: new THREE.Color('#3b2618'),
-    strength: 0.76,
-    isWhiteGarment: false,
-    clothMode: outfit === 'casual' && !appearance.isStaff ? 'shirt_pants' : 'default',
-    patternType: h % 3,
-  };
-}
-
-/**
- * Patches cloned Rocketbox StandardMaterials with a fast dual-pass fragment shader:
- * - Skin pixels (warm chromatic R > G > B): natural warm melanin shift preserving pores & highlights.
- * - Real bind-pose normalized coordinates (`vRbNormPos`) let garments drape 100% locked to the body
- *   with ZERO clipping across walk/sit/lie animations:
- *   * `black_abaya`: varied abaya fabric shades + preserved fold shading + Fresnel crepe sheen + 5 woven/embroidered patterns
- *   * `abaya_open`: outer light open abaya framing a crisp inner blouse/shirt + dark tailored trousers + belt
- *   * `scrubs`: authentic medical blue top + deep navy-blue medical pants (never white!)
- *   * `lab_coat`: crisp white lab coat + inner blue shirt V-neck + dark slate/navy trousers clearly distinct from tiles
- *   * `shirt_pants`: crisp collared shirt + button placket + leather belt + contrasting dark trousers
- */
-function applyRocketboxToneShader(
-  mat: THREE.MeshStandardMaterial,
-  opts: {
-    part: 'head' | 'body' | 'combined';
-    skin: SkinTonePreset;
-    clothColor: THREE.Color;
-    secondaryColor: THREE.Color;
-    trimColor: THREE.Color;
-    clothStrength: number;
-    isWhiteGarment: boolean;
-    clothMode?: GarmentMode;
-    patternType?: number;
-    tintCloth: boolean;
-    boxMin: THREE.Vector3;
-    boxSize: THREE.Vector3;
-  }
-) {
-  const {
-    part,
-    skin,
-    clothColor,
-    secondaryColor,
-    trimColor,
-    clothStrength,
-    isWhiteGarment,
-    clothMode = 'default',
-    patternType = 0,
-    tintCloth,
-    boxMin,
-    boxSize,
-  } = opts;
-  const cacheKey = `rb-smart-tone-${part}-v4`;
-  const minLum = part === 'head' ? 0.12 : 0.22;
-  const doCloth = tintCloth && part !== 'head' ? 1.0 : 0.0;
-  const whiteFlag = isWhiteGarment ? 1.0 : 0.0;
-  const modeId = GARMENT_MODE_ID[clothMode] ?? 0;
-  const upperBand = part === 'combined' ? 0.0 : 1.0;
-
-  mat.customProgramCacheKey = () => cacheKey;
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSkinDarken = { value: skin.darken };
-    shader.uniforms.uSkinGamma = { value: skin.gamma };
-    shader.uniforms.uSkinWarm = { value: new THREE.Vector3(skin.warm[0], skin.warm[1], skin.warm[2]) };
-    shader.uniforms.uSkinMinLum = { value: minLum };
-    shader.uniforms.uClothColor = { value: clothColor.clone() };
-    shader.uniforms.uSecondaryColor = { value: secondaryColor.clone() };
-    shader.uniforms.uTrimColor = { value: trimColor.clone() };
-    shader.uniforms.uClothStrength = { value: clothStrength };
-    shader.uniforms.uDoCloth = { value: doCloth };
-    shader.uniforms.uWhiteGarment = { value: whiteFlag };
-    shader.uniforms.uGarmentMode = { value: modeId };
-    shader.uniforms.uPatternType = { value: patternType };
-    shader.uniforms.uUpperBand = { value: upperBand };
-    shader.uniforms.uRbBoxMin = { value: boxMin.clone() };
-    shader.uniforms.uRbBoxSize = { value: boxSize.clone() };
-
-    shader.vertexShader =
-      `uniform vec3 uRbBoxMin;
-uniform vec3 uRbBoxSize;
-varying vec3 vRbNormPos;
-varying vec3 vRbViewNorm;
-` + shader.vertexShader;
-
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <beginnormal_vertex>',
-      `#include <beginnormal_vertex>
-vRbViewNorm = normalize(normalMatrix * objectNormal);`
-    );
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-vRbNormPos = (position - uRbBoxMin) / max(uRbBoxSize, vec3(0.0001));`
-    );
-
-    shader.fragmentShader =
-      `uniform float uSkinDarken;
-uniform float uSkinGamma;
-uniform vec3 uSkinWarm;
-uniform float uSkinMinLum;
-uniform vec3 uClothColor;
-uniform vec3 uSecondaryColor;
-uniform vec3 uTrimColor;
-uniform float uClothStrength;
-uniform float uDoCloth;
-uniform float uWhiteGarment;
-uniform float uGarmentMode;
-uniform float uPatternType;
-uniform float uUpperBand;
-varying vec3 vRbNormPos;
-varying vec3 vRbViewNorm;
-` + shader.fragmentShader;
-
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      `#include <map_fragment>
-{
-  // Fast sRGB approximation
-  vec3 rbSrgb = sqrt(max(diffuseColor.rgb, vec3(0.0)));
-  float rbLum = dot(rbSrgb, vec3(0.299, 0.587, 0.114));
-  float rbRG = rbSrgb.r - rbSrgb.g;
-  float rbRB = rbSrgb.r - rbSrgb.b;
-  float rbGB = rbSrgb.g - rbSrgb.b;
-
-  // Accurate human skin mask: strictly excludes sclera, teeth, hair, scarves, uniforms
-  float rbSkinHue = smoothstep(0.015, 0.055, rbRG) * smoothstep(0.095, 0.165, rbRB) * smoothstep(-0.02, 0.03, rbGB);
-  float rbSkinLum = smoothstep(uSkinMinLum - 0.05, uSkinMinLum + 0.07, rbLum) * smoothstep(0.92, 0.80, rbLum);
-  float rbSkinMask = rbSkinHue * rbSkinLum;
-
-  // Natural warm skin shift preserving real pore texture & specular highlights
-  float rbNeed = smoothstep(0.22, 0.78, rbLum);
-  float rbG = clamp((uSkinGamma - 1.0) * 0.65 * rbNeed, 0.0, 0.42);
-  vec3 rbDarkSkin = mix(rbSrgb, rbSrgb * rbSrgb, rbG) * mix(1.0, uSkinDarken, rbNeed) * mix(vec3(1.0), uSkinWarm, rbNeed);
-  vec3 rbOut = mix(rbSrgb, rbDarkSkin, rbSkinMask);
-
-  // Subtle fabric Fresnel rim sheen for genuine cloth depth
-  float rbFresnel = pow(1.0 - clamp(abs(normalize(vRbViewNorm).z), 0.0, 1.0), 2.35);
-
-  if (uDoCloth > 0.5) {
-    float rbY = clamp(vRbNormPos.y, 0.0, 1.0);
-    float rbX = clamp(vRbNormPos.x, 0.0, 1.0);
-    float rbZ = clamp(vRbNormPos.z, 0.0, 1.0);
-    float rbMidDist = abs(rbX - 0.5);
-    float rbIsFront = smoothstep(0.46, 0.56, rbZ);
-    // Real fabric fold & crease shading extracted from original Rocketbox albedo
-    float rbShade = clamp(mix(0.48, 1.24, smoothstep(0.06, 0.78, rbLum)), 0.40, 1.28);
-    float rbFineWeave = sin(rbX * 260.0 + rbY * 140.0) * sin(rbY * 240.0 - rbX * 90.0) * 0.022;
-    float rbClothMask = (1.0 - rbSkinMask) * smoothstep(0.025, 0.085, rbLum);
-    vec3 rbClothTarget = rbOut;
-
-    if (uGarmentMode > 0.5 && uGarmentMode < 1.5) {
-      // === MODE 1: REALISTIC CLOSED ABAYA WITH 5 WOVEN / EMBROIDERED PATTERNS ===
-      float rbNotShoe = smoothstep(0.065, 0.10, rbY);
-      vec3 rbBase = uClothColor * (0.72 + rbLum * 1.12 + rbFineWeave) + vec3(0.075, 0.082, 0.095) * rbFresnel;
-      // Preserve gentle shadow crevices along waist & skirt pleats
-      float rbPleat = 0.90 + 0.10 * sin(rbX * 68.0 + rbY * 4.5);
-      rbBase *= rbPleat;
-
-      float rbTrimMask = 0.0;
-      float rbCuff = smoothstep(0.015, 0.004, abs(rbY - 0.54)) * step(0.24, rbMidDist);
-      float rbHem = smoothstep(0.115, 0.095, rbY) * smoothstep(0.075, 0.095, rbY);
-
-      if (uPatternType > 0.5 && uPatternType < 1.5) {
-        // Pattern 1: Subtle woven diamond jacquard damask + satin hem
-        float rbDia = abs(sin((rbX + rbY * 0.42) * 115.0) * sin((rbX - rbY * 0.42) * 115.0));
-        rbBase += uTrimColor * smoothstep(0.72, 0.96, rbDia) * 0.16;
-        rbTrimMask = max(rbHem * 0.8, rbCuff * 0.7);
-      } else if (uPatternType > 1.5 && uPatternType < 2.5) {
-        // Pattern 2: Classic gold/bronze front placket embroidery + collar & cuff bands
-        float rbPlacket = rbIsFront * smoothstep(0.018, 0.005, abs(rbMidDist - 0.022)) * step(0.16, rbY) * step(rbY, 0.84);
-        float rbPlacketDot = rbIsFront * smoothstep(0.012, 0.004, rbMidDist) * smoothstep(0.4, 0.8, sin(rbY * 180.0)) * step(0.22, rbY) * step(rbY, 0.80);
-        float rbCollar = smoothstep(0.014, 0.004, abs(rbY - 0.835)) * step(rbMidDist, 0.095);
-        rbTrimMask = max(max(rbPlacket, rbPlacketDot * 0.85), max(rbCollar, max(rbCuff * 0.9, rbHem * 0.75)));
-      } else if (uPatternType > 2.5 && uPatternType < 3.5) {
-        // Pattern 3: Modest tonal side-piping + lower-hem wave embroidery
-        float rbSidePipe = smoothstep(0.012, 0.004, abs(rbMidDist - 0.125)) * step(0.12, rbY) * step(rbY, 0.78);
-        float rbWaveY = 0.145 + sin(rbX * 62.0) * 0.012;
-        float rbWave = smoothstep(0.011, 0.003, abs(rbY - rbWaveY)) * step(0.08, rbY);
-        rbTrimMask = max(rbSidePipe * 0.85, max(rbWave, rbCuff * 0.75));
-      } else if (uPatternType > 3.5) {
-        // Pattern 4: Refined vertical pleated stripe weave + double sleeve cuff lines
-        float rbStripe = smoothstep(0.55, 0.95, abs(sin(rbX * 150.0)));
-        rbBase += vec3(0.032, 0.036, 0.044) * rbStripe;
-        float rbCuff2 = smoothstep(0.012, 0.004, abs(rbY - 0.565)) * step(0.24, rbMidDist);
-        rbTrimMask = max(rbCuff, max(rbCuff2, rbHem * 0.65));
-      } else {
-        // Pattern 0: Minimalist silk satin front piping & sleeve cuff band
-        float rbPiping = rbIsFront * smoothstep(0.011, 0.003, rbMidDist) * step(0.15, rbY) * step(rbY, 0.83);
-        rbTrimMask = max(rbPiping * 0.65, rbCuff * 0.7);
-      }
-
-      vec3 rbAbayaFin = mix(rbBase, uTrimColor * (0.68 + rbLum * 0.65), rbTrimMask * rbNotShoe);
-      rbClothTarget = mix(rbSrgb, rbAbayaFin, rbNotShoe);
-    } else if (uGarmentMode > 1.5 && uGarmentMode < 2.5) {
-      // === MODE 2: LIGHT OPEN ABAYA LAYERED OVER BLOUSE/SHIRT + DARK TROUSERS ===
-      float rbNotShoe = smoothstep(0.075, 0.105, rbY);
-      float rbInnerPanel = rbIsFront * smoothstep(0.095, 0.078, rbMidDist) * step(0.10, rbY) * step(rbY, 0.845);
-      float rbLapelEdge = rbIsFront * smoothstep(0.012, 0.003, abs(rbMidDist - 0.088)) * step(0.10, rbY) * step(rbY, 0.845);
-      float rbBelt = smoothstep(0.015, 0.006, abs(rbY - 0.535));
-      vec3 rbInnerCol = mix(uSecondaryColor * rbShade, uTrimColor * rbShade * 1.05, smoothstep(0.525, 0.55, rbY));
-      rbInnerCol = mix(rbInnerCol, vec3(0.20, 0.13, 0.09), rbBelt);
-      // Button placket down inner blouse
-      float rbPlacketLine = smoothstep(0.006, 0.002, rbMidDist) * step(0.55, rbY) * step(rbY, 0.83);
-      rbInnerCol = mix(rbInnerCol, vec3(0.72, 0.76, 0.82), rbPlacketLine * 0.55);
-
-      vec3 rbOuterCol = uClothColor * (rbShade + rbFineWeave) + vec3(0.055) * rbFresnel;
-      vec3 rbOpenFin = mix(rbOuterCol, rbInnerCol, rbInnerPanel);
-      // Crisp darker open-abaya vertical lapel edge framing the inner outfit
-      rbOpenFin = mix(rbOpenFin, uClothColor * 0.62, rbLapelEdge * 0.9);
-      rbClothTarget = mix(rbSrgb, rbOpenFin, rbNotShoe);
-    } else if (uGarmentMode > 2.5 && uGarmentMode < 3.5) {
-      // === MODE 3: MEDICAL BLUE SCRUBS (TOP + DEEP NAVY-BLUE PANTS, NEVER WHITE!) ===
-      float rbNotShoe = smoothstep(0.075, 0.105, rbY);
-      float rbIsTop = smoothstep(0.515, 0.545, rbY);
-      vec3 rbTop = uClothColor * (rbShade * 0.98 + rbFineWeave) + vec3(0.04, 0.06, 0.08) * rbFresnel;
-      // Subtle crisp darker V-neck scrub collar seam & left chest pocket trim
-      float rbVNeck = rbIsFront * smoothstep(0.011, 0.003, abs(rbY - (0.765 + rbMidDist * 0.95))) * step(rbMidDist, 0.065) * step(0.73, rbY);
-      float rbPocket = rbIsFront * smoothstep(0.008, 0.002, abs(rbY - 0.715)) * step(0.525, rbX) * step(rbX, 0.595);
-      rbTop = mix(rbTop, uSecondaryColor * 0.85, max(rbVNeck, rbPocket * 0.7));
-      vec3 rbPants = uSecondaryColor * (rbShade * 0.96 + rbFineWeave);
-      vec3 rbScrubsFin = mix(rbPants, rbTop, rbIsTop);
-      // Soft dark waist drawstring seam
-      float rbWaist = smoothstep(0.014, 0.005, abs(rbY - 0.525));
-      rbScrubsFin = mix(rbScrubsFin, uSecondaryColor * 0.65, rbWaist * 0.6);
-      rbClothTarget = mix(rbSrgb, rbScrubsFin, rbNotShoe);
-    } else if (uGarmentMode > 3.5 && uGarmentMode < 4.5) {
-      // === MODE 4: DOCTOR WHITE LAB COAT + BLUE INNER SHIRT + DARK CONTRASTING PANTS ===
-      float rbIsShoe = 1.0 - smoothstep(0.065, 0.095, rbY);
-      float rbIsPants = smoothstep(0.075, 0.10, rbY) * (1.0 - smoothstep(0.425, 0.455, rbY));
-      float rbIsCoat = smoothstep(0.425, 0.455, rbY);
-      // Keep coat clean crisp alabaster white (not overly grey) with real folds
-      vec3 rbCoatCol = mix(rbSrgb, uClothColor * clamp(0.76 + rbLum * 0.42, 0.68, 1.08), 0.72);
-      // Crisp inner medical-blue shirt V peeking inside the white lab coat collar
-      float rbShirtV = rbIsFront * smoothstep(0.062 - (0.84 - rbY) * 0.25, 0.048 - (0.84 - rbY) * 0.25, rbMidDist) * step(0.68, rbY) * step(rbY, 0.84);
-      rbCoatCol = mix(rbCoatCol, uTrimColor * rbShade, max(0.0, rbShirtV) * 0.92);
-      // Rich dark slate/navy doctor trousers below coat hem so legs stand out sharply from clinic tiles!
-      vec3 rbPantsCol = uSecondaryColor * clamp(0.62 + rbLum * 0.78, 0.46, 1.18);
-      vec3 rbShoeCol = vec3(0.10, 0.11, 0.14) * (0.75 + rbLum * 0.55);
-      vec3 rbDocFin = mix(rbCoatCol, rbPantsCol, rbIsPants);
-      rbDocFin = mix(rbDocFin, rbShoeCol, rbIsShoe);
-      rbClothTarget = rbDocFin;
-    } else if (uGarmentMode > 4.5 && uGarmentMode < 5.5) {
-      // === MODE 5: CRISP COLLARED SHIRT + LEATHER BELT + DARK TAILORED TROUSERS ===
-      float rbIsShoe = 1.0 - smoothstep(0.065, 0.095, rbY);
-      float rbIsTop = smoothstep(0.54, 0.56, rbY);
-      float rbBelt = smoothstep(0.017, 0.007, abs(rbY - 0.542));
-      float rbBuckle = rbIsFront * rbBelt * smoothstep(0.022, 0.01, rbMidDist);
-      vec3 rbShirtCol = uClothColor * (rbShade * 0.98 + rbFineWeave) + vec3(0.03) * rbFresnel;
-      // Subtle center button placket
-      float rbPlacket = rbIsFront * smoothstep(0.007, 0.002, rbMidDist) * step(0.56, rbY) * step(rbY, 0.835);
-      rbShirtCol = mix(rbShirtCol, uClothColor * 0.80, rbPlacket * 0.55);
-      vec3 rbPantsCol = uSecondaryColor * (rbShade * 0.95 + rbFineWeave);
-      vec3 rbShoeCol = vec3(0.13, 0.10, 0.09) * (0.78 + rbLum * 0.5);
-      vec3 rbCasualFin = mix(rbPantsCol, rbShirtCol, rbIsTop);
-      rbCasualFin = mix(rbCasualFin, uTrimColor, rbBelt * 0.94);
-      rbCasualFin = mix(rbCasualFin, vec3(0.76, 0.78, 0.82), rbBuckle);
-      rbCasualFin = mix(rbCasualFin, rbShoeCol, rbIsShoe);
-      rbClothTarget = rbCasualFin;
-    } else {
-      // === MODE 0: DEFAULT / JALABIYA / SUDANESE TOUB ===
-      vec3 rbStdCol = mix(
-        uClothColor * clamp(rbLum * 2.05, 0.16, 1.32),
-        rbSrgb * uClothColor * 1.05,
-        uWhiteGarment
-      ) + vec3(0.035) * rbFresnel;
-      float rbBand = mix(1.0, smoothstep(0.96, 0.82, rbLum), 1.0 - uWhiteGarment);
-      rbClothTarget = mix(rbOut, rbStdCol, rbBand);
-    }
-
-    rbOut = mix(rbOut, rbClothTarget, rbClothMask * uClothStrength);
-    if (uUpperBand < 0.5) {
-      rbOut = mix(rbSrgb, rbOut, smoothstep(0.03, 0.09, rbLum));
-    }
-  }
-
-  diffuseColor.rgb = rbOut * rbOut;
-}
-`
-    );
-  };
-  mat.needsUpdate = true;
-}
+// Grab3D High Detail characters preserve their original textures & outfits without shader recoloring or skin overlays.
 
 function resolveOutfitStyle(appearance: HumanoidAppearance): OutfitStyle {
   if (appearance.outfitStyle) return appearance.outfitStyle;
@@ -874,31 +328,34 @@ function wrapAngle(a: number): number {
   return r;
 }
 
-const RB_REF_PELVIS_Y = {
-  male: 0.8952,
-  female: 0.9194,
+// Exact Grab3D Hips local Y (cm inside Armature with scale 0.01) of the reference models used to bake the shared animation packs
+const G3D_REF_HIPS_LOCAL_Y = {
+  male: 92.023,   // doctor.glb
+  female: 83.200, // nurse.glb
 } as const;
 
-const RB_BONE_MAP: Record<string, string> = {
-  Hips: 'Bip01 Pelvis',
-  Spine: 'Bip01 Spine',
-  Chest: 'Bip01 Spine2',
-  Neck: 'Bip01 Neck',
-  Head: 'Bip01 Head',
-  ShoulderL: 'Bip01 L Clavicle',
-  UpperArmL: 'Bip01 L UpperArm',
-  LowerArmL: 'Bip01 L Forearm',
-  HandL: 'Bip01 L Hand',
-  ShoulderR: 'Bip01 R Clavicle',
-  UpperArmR: 'Bip01 R UpperArm',
-  LowerArmR: 'Bip01 R Forearm',
-  HandR: 'Bip01 R Hand',
-  UpperLegL: 'Bip01 L Thigh',
-  LowerLegL: 'Bip01 L Calf',
-  FootL: 'Bip01 L Foot',
-  UpperLegR: 'Bip01 R Thigh',
-  LowerLegR: 'Bip01 R Calf',
-  FootR: 'Bip01 R Foot',
+const G3D_CLINIC_HEIGHT_FIT = 0.86;
+
+const G3D_BONE_MAP: Record<string, string> = {
+  Hips: 'Hips',
+  Spine: 'Spine02',
+  Chest: 'Spine',
+  Neck: 'neck',
+  Head: 'Head',
+  ShoulderL: 'LeftShoulder',
+  UpperArmL: 'LeftArm',
+  LowerArmL: 'LeftForeArm',
+  HandL: 'LeftHand',
+  ShoulderR: 'RightShoulder',
+  UpperArmR: 'RightArm',
+  LowerArmR: 'RightForeArm',
+  HandR: 'RightHand',
+  UpperLegL: 'LeftUpLeg',
+  LowerLegL: 'LeftLeg',
+  FootL: 'LeftFoot',
+  UpperLegR: 'RightUpLeg',
+  LowerLegR: 'RightLeg',
+  FootR: 'RightFoot',
 };
 
 const normalizedClipCache = new Map<string, Map<string, THREE.AnimationClip>>();
@@ -950,215 +407,511 @@ export const CLINICAL_MOCAP_CLIP_NAMES = [
   'interact',
 ] as const;
 
-function getNormalizedRocketboxClips(
+const G3D_LOCOMOTION_CLIPS = new Set([
+  'native_walk',
+  'native_run',
+  'walk',
+  'stroll',
+  'walk_limp',
+  'walk_formal',
+  'walk_female',
+  'walk_backwards',
+  'crouch_walk',
+  'crawl',
+]);
+
+// Exact 22 core animated bones in top-down topological order (present on ALL 13 Grab3D rigs & shared anim packs)
+const G3D_CORE_BONES = [
+  'Hips',
+  'Spine02',
+  'Spine01',
+  'Spine',
+  'neck',
+  'Head',
+  'LeftShoulder',
+  'LeftArm',
+  'LeftForeArm',
+  'LeftHand',
+  'RightShoulder',
+  'RightArm',
+  'RightForeArm',
+  'RightHand',
+  'LeftUpLeg',
+  'LeftLeg',
+  'LeftFoot',
+  'LeftToeBase',
+  'RightUpLeg',
+  'RightLeg',
+  'RightFoot',
+  'RightToeBase',
+] as const;
+
+const G3D_CORE_BONE_SET = new Set<string>(G3D_CORE_BONES);
+
+const _rtTmpQ1 = new THREE.Quaternion();
+const _rtTmpQ2 = new THREE.Quaternion();
+const _rtTmpQ3 = new THREE.Quaternion();
+const _rtTmpQ4 = new THREE.Quaternion();
+const _rtIdentQ = new THREE.Quaternion();
+
+function sampleQuatTrack(
+  times: ArrayLike<number>,
+  values: ArrayLike<number>,
+  t: number,
+  out: THREE.Quaternion
+): THREE.Quaternion {
+  const n = times.length;
+  if (n === 0) return out.identity();
+  if (n === 1 || t <= times[0]) {
+    return out.set(values[0], values[1], values[2], values[3]).normalize();
+  }
+  const last = n - 1;
+  if (t >= times[last]) {
+    const o = last * 4;
+    return out.set(values[o], values[o + 1], values[o + 2], values[o + 3]).normalize();
+  }
+  // Binary search segment [lo, lo + 1]
+  let lo = 0;
+  let hi = last;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) lo = mid;
+    else hi = mid;
+  }
+  const t0 = times[lo];
+  const t1 = times[hi];
+  const span = t1 - t0;
+  const alpha = span > 1e-6 ? Math.max(0, Math.min(1, (t - t0) / span)) : 0;
+  const o0 = lo * 4;
+  const o1 = hi * 4;
+  _rtTmpQ3.set(values[o0], values[o0 + 1], values[o0 + 2], values[o0 + 3]).normalize();
+  _rtTmpQ4.set(values[o1], values[o1 + 1], values[o1 + 2], values[o1 + 3]).normalize();
+  if (_rtTmpQ3.dot(_rtTmpQ4) < 0) {
+    _rtTmpQ4.set(-_rtTmpQ4.x, -_rtTmpQ4.y, -_rtTmpQ4.z, -_rtTmpQ4.w);
+  }
+  return out.slerpQuaternions(_rtTmpQ3, _rtTmpQ4, alpha).normalize();
+}
+
+function retargetClipToCharacter(
+  src: THREE.AnimationClip,
+  refScene: THREE.Object3D,
+  targetNameMap: Map<string, THREE.Object3D>,
+  refNameMap: Map<string, THREE.Object3D>,
+  refRestLocalQ: Map<string, THREE.Quaternion>,
+  refRestWorldQ: Map<string, THREE.Quaternion>,
+  refInvRestWorldQ: Map<string, THREE.Quaternion>,
+  tgtRestWorldQ: Map<string, THREE.Quaternion>,
+  refHipsParentWQ: THREE.Quaternion,
+  tgtHipsParentWQ: THREE.Quaternion,
+  yScale: number,
+  refHipsRestPos: THREE.Vector3,
+  tgtHipsRestPos: THREE.Vector3
+): THREE.AnimationClip {
+  const isLocomotion = G3D_LOCOMOTION_CLIPS.has(src.name);
+
+  // Index source quaternion tracks by bone name and pick the densest timeline as our frame grid
+  const srcQuatTracks = new Map<string, THREE.KeyframeTrack>();
+  let posTrack: THREE.KeyframeTrack | null = null;
+  let timeline: ArrayLike<number> | null = null;
+  const extraTracks: THREE.KeyframeTrack[] = [];
+
+  for (let i = 0; i < src.tracks.length; i++) {
+    const tr = src.tracks[i];
+    const dot = tr.name.indexOf('.');
+    const boneName = dot >= 0 ? tr.name.slice(0, dot) : tr.name;
+    const prop = dot >= 0 ? tr.name.slice(dot + 1) : '';
+    if (prop === 'quaternion' && G3D_CORE_BONE_SET.has(boneName)) {
+      srcQuatTracks.set(boneName, tr);
+      if (!timeline || tr.times.length > timeline.length) {
+        timeline = tr.times;
+      }
+    } else if (prop === 'position' && /^Hips$/i.test(boneName)) {
+      posTrack = tr;
+    } else {
+      // Preserve any non-core tracks cleanly
+      extraTracks.push(tr.clone());
+    }
+  }
+
+  const outTracks: THREE.KeyframeTrack[] = [];
+
+  if (timeline && timeline.length > 0) {
+    const numFrames = timeline.length;
+    const timesCopy = new Float32Array(numFrames);
+    for (let f = 0; f < numFrames; f++) timesCopy[f] = timeline[f];
+
+    // Allocate output buffers for every core bone present on target
+    const activeBones: string[] = [];
+    const outVals = new Map<string, Float32Array>();
+    for (const b of G3D_CORE_BONES) {
+      if (targetNameMap.has(b) && refNameMap.has(b)) {
+        activeBones.push(b);
+        outVals.set(b, new Float32Array(numFrames * 4));
+      }
+    }
+
+    const refAnimWQ = new Map<string, THREE.Quaternion>();
+    const tgtAnimWQ = new Map<string, THREE.Quaternion>();
+    for (const b of G3D_CORE_BONES) {
+      refAnimWQ.set(b, new THREE.Quaternion());
+      tgtAnimWQ.set(b, new THREE.Quaternion());
+    }
+
+    // Resolve parent bone name inside G3D_CORE_BONES for both ref and target
+    const parentBoneOf = new Map<string, string | null>();
+    for (const b of G3D_CORE_BONES) {
+      let p: THREE.Object3D | null = (targetNameMap.get(b) || refNameMap.get(b))?.parent ?? null;
+      let found: string | null = null;
+      while (p) {
+        if (p.name && G3D_CORE_BONE_SET.has(p.name)) {
+          found = p.name;
+          break;
+        }
+        p = p.parent;
+      }
+      parentBoneOf.set(b, found);
+    }
+
+    for (let f = 0; f < numFrames; f++) {
+      const t = timesCopy[f];
+      for (let bi = 0; bi < G3D_CORE_BONES.length; bi++) {
+        const b = G3D_CORE_BONES[bi];
+        if (!refNameMap.has(b)) continue;
+
+        const pName = parentBoneOf.get(b) ?? null;
+        const rParWQ = pName ? refAnimWQ.get(pName)! : refHipsParentWQ;
+        const tParWQ = pName ? tgtAnimWQ.get(pName)! : tgtHipsParentWQ;
+
+        const srcTr = srcQuatTracks.get(b);
+        if (srcTr) {
+          sampleQuatTrack(srcTr.times, srcTr.values, t, _rtTmpQ1);
+        } else {
+          _rtTmpQ1.copy(refRestLocalQ.get(b) || _rtIdentQ);
+        }
+
+        // 1. Reference animated world quaternion at frame t
+        const rWQ = refAnimWQ.get(b)!;
+        rWQ.copy(rParWQ).multiply(_rtTmpQ1).normalize();
+
+        if (!targetNameMap.has(b)) continue;
+
+        // 2. World-space delta relative to reference rest pose
+        const rInv = refInvRestWorldQ.get(b);
+        const tRestWQ = tgtRestWorldQ.get(b);
+        if (!rInv || !tRestWQ || !refRestWorldQ.has(b)) continue;
+
+        _rtTmpQ2.copy(rWQ).multiply(rInv); // worldDelta = refAnimWQ * inv(refRestWorldQ)
+        // 3. Apply world delta to target character's own rest-pose world quaternion
+        const tWQ = tgtAnimWQ.get(b)!;
+        tWQ.copy(_rtTmpQ2).multiply(tRestWQ).normalize();
+
+        // 4. Convert back into target bone's local space using target parent's animated world quaternion
+        _rtTmpQ2.copy(tParWQ).invert().multiply(tWQ).normalize();
+
+        // 5. Enforce strict quaternion hemisphere continuity vs previous keyframe (zero 360° flips!)
+        const buf = outVals.get(b)!;
+        const o = f * 4;
+        if (f > 0) {
+          const po = o - 4;
+          const dot =
+            buf[po] * _rtTmpQ2.x +
+            buf[po + 1] * _rtTmpQ2.y +
+            buf[po + 2] * _rtTmpQ2.z +
+            buf[po + 3] * _rtTmpQ2.w;
+          if (dot < 0) {
+            _rtTmpQ2.set(-_rtTmpQ2.x, -_rtTmpQ2.y, -_rtTmpQ2.z, -_rtTmpQ2.w);
+          }
+        }
+        buf[o] = _rtTmpQ2.x;
+        buf[o + 1] = _rtTmpQ2.y;
+        buf[o + 2] = _rtTmpQ2.z;
+        buf[o + 3] = _rtTmpQ2.w;
+      }
+    }
+
+    for (const b of activeBones) {
+      const buf = outVals.get(b)!;
+      outTracks.push(new THREE.QuaternionKeyframeTrack(`${b}.quaternion`, timesCopy, buf));
+    }
+  }
+
+  // Retarget Hips.position track with proper target center & height scale
+  if (posTrack && posTrack.values.length >= 3) {
+    const pVals = new Float32Array(posTrack.values.length);
+    const pTimes = new Float32Array(posTrack.times.length);
+    for (let i = 0; i < posTrack.times.length; i++) pTimes[i] = posTrack.times[i];
+    for (let j = 0; j < posTrack.values.length; j += 3) {
+      if (isLocomotion) {
+        // Lock horizontal root drift to target rest center so clinic navigation drives world position cleanly
+        pVals[j] = tgtHipsRestPos.x;
+        pVals[j + 2] = tgtHipsRestPos.z;
+      } else {
+        pVals[j] = tgtHipsRestPos.x + (posTrack.values[j] - refHipsRestPos.x) * yScale;
+        pVals[j + 2] = tgtHipsRestPos.z + (posTrack.values[j + 2] - refHipsRestPos.z) * yScale;
+      }
+      pVals[j + 1] = posTrack.values[j + 1] * yScale;
+    }
+    outTracks.push(new THREE.VectorKeyframeTrack('Hips.position', pTimes, pVals));
+  }
+
+  // Append any non-core tracks untouched
+  for (let i = 0; i < extraTracks.length; i++) {
+    outTracks.push(extraTracks[i]);
+  }
+
+  // Ensure valid refScene reference (lint guard)
+  void refScene;
+
+  return new THREE.AnimationClip(src.name, src.duration, outTracks);
+}
+
+function getNormalizedGrab3dClips(
+  avatarKey: string,
   genderKey: 'male' | 'female',
-  pelvisY: number
+  hipsLocalY: number,
+  targetRoot: THREE.Object3D,
+  targetNameMap: Map<string, THREE.Object3D>
 ): Map<string, THREE.AnimationClip> | null {
-  const animKey = genderKey === 'female' ? 'rb_anims_female' : 'rb_anims_male';
-  const extraKey = genderKey === 'female' ? 'rb_anims_extra_female' : 'rb_anims_extra_male';
+  const animKey = genderKey === 'female' ? 'g3d_anims_female' : 'g3d_anims_male';
+  const extraKey = genderKey === 'female' ? 'g3d_anims_extra_female' : 'g3d_anims_extra_male';
   const baseClips = glbRegistry.getAnimations(animKey);
   const extraClips = glbRegistry.getAnimations(extraKey);
   if ((!baseClips || baseClips.length === 0) && (!extraClips || extraClips.length === 0)) return null;
 
-  const refY = RB_REF_PELVIS_Y[genderKey];
-  const yScale = refY > 0.2 ? Math.max(0.55, Math.min(1.25, pelvisY / refY)) : 1;
+  const refY = G3D_REF_HIPS_LOCAL_Y[genderKey];
+  // Allow full range down to 0.32 so baby_toddler (36.01 / 92.023 = 0.391) stays planted flush on floor & bed
+  const yScale = refY > 1 ? Math.max(0.32, Math.min(1.25, hipsLocalY / refY)) : 1;
   const hasExtra = extraClips && extraClips.length > 0 ? 1 : 0;
-  // Coarse bucket so adult avatars share a single normalized clip set (cuts memory & spawn GC sharply)
-  const cacheKey = `${genderKey}_${Math.round(yScale * 12)}_x${hasExtra}`;
+  const refScene = glbRegistry.getAnimScene(animKey) || glbRegistry.getAnimScene(extraKey);
+  const retargetedFlag = refScene ? 'rt' : 'raw';
+  // Cache once per character archetype (retargeted clips are shared across every spawned instance!)
+  const cacheKey = `${avatarKey}_${genderKey}_${Math.round(yScale * 25)}_x${hasExtra}_${retargetedFlag}`;
   const cached = normalizedClipCache.get(cacheKey);
   if (cached) return cached;
 
   const allRaw = [...(baseClips || []), ...(extraClips || [])];
   const map = new Map<string, THREE.AnimationClip>();
-  for (const src of allRaw) {
-    const clip = src.clone();
-    const isLocomotion =
-      clip.name === 'walk' ||
-      clip.name === 'stroll' ||
-      clip.name === 'walk_limp' ||
-      clip.name === 'walk_formal' ||
-      clip.name === 'walk_female' ||
-      clip.name === 'walk_backwards' ||
-      clip.name === 'crouch_walk' ||
-      clip.name === 'crawl';
-    for (let i = 0; i < clip.tracks.length; i++) {
-      const tr = clip.tracks[i];
-      if (!tr.name.endsWith('.position') || !/Pelvis/i.test(tr.name)) continue;
-      const vals = tr.values;
-      if (vals.length < 3) continue;
-      const x0 = vals[0];
-      const z0 = vals[2];
-      for (let j = 0; j < vals.length; j += 3) {
-        if (isLocomotion) {
-          // Strip horizontal root motion so the clinic engine drives world coordinates cleanly
-          vals[j] = x0;
-          vals[j + 2] = z0;
-        }
-        // Keep children & shorter/taller skeletons planted exactly on y = 0
-        vals[j + 1] = vals[j + 1] * yScale;
+
+  if (refScene) {
+    // Compute exact world-space rest orientations for both reference skeleton & target character in pure model space
+    refScene.updateMatrixWorld(true);
+    targetRoot.updateMatrixWorld(true);
+
+    const refNameMap = new Map<string, THREE.Object3D>();
+    refScene.traverse((obj) => {
+      if (obj.name && !refNameMap.has(obj.name)) {
+        refNameMap.set(obj.name, obj);
+      }
+    });
+
+    const refRestLocalQ = new Map<string, THREE.Quaternion>();
+    const refRestWorldQ = new Map<string, THREE.Quaternion>();
+    const refInvRestWorldQ = new Map<string, THREE.Quaternion>();
+    const tgtRestWorldQ = new Map<string, THREE.Quaternion>();
+
+    for (const b of G3D_CORE_BONES) {
+      const rObj = refNameMap.get(b);
+      if (rObj) {
+        refRestLocalQ.set(b, rObj.quaternion.clone());
+        const rWQ = new THREE.Quaternion();
+        rObj.getWorldQuaternion(rWQ);
+        refRestWorldQ.set(b, rWQ);
+        refInvRestWorldQ.set(b, rWQ.clone().invert());
+      }
+      const tObj = targetNameMap.get(b);
+      if (tObj) {
+        const tWQ = new THREE.Quaternion();
+        tObj.getWorldQuaternion(tWQ);
+        tgtRestWorldQ.set(b, tWQ);
       }
     }
-    map.set(clip.name, clip);
+
+    const refHipsObj = refNameMap.get('Hips');
+    const tgtHipsObj = targetNameMap.get('Hips');
+    const refHipsParentWQ = new THREE.Quaternion();
+    if (refHipsObj?.parent) refHipsObj.parent.getWorldQuaternion(refHipsParentWQ);
+    const tgtHipsParentWQ = new THREE.Quaternion();
+    if (tgtHipsObj?.parent) tgtHipsObj.parent.getWorldQuaternion(tgtHipsParentWQ);
+
+    const refHipsRestPos = refHipsObj ? refHipsObj.position.clone() : new THREE.Vector3(0, refY, 0);
+    const tgtHipsRestPos = tgtHipsObj ? tgtHipsObj.position.clone() : new THREE.Vector3(0, hipsLocalY, 0);
+
+    for (const src of allRaw) {
+      map.set(
+        src.name,
+        retargetClipToCharacter(
+          src,
+          refScene,
+          targetNameMap,
+          refNameMap,
+          refRestLocalQ,
+          refRestWorldQ,
+          refInvRestWorldQ,
+          tgtRestWorldQ,
+          refHipsParentWQ,
+          tgtHipsParentWQ,
+          yScale,
+          refHipsRestPos,
+          tgtHipsRestPos
+        )
+      );
+    }
+  } else {
+    // Fallback if anim scene wasn't cached yet
+    for (const src of allRaw) {
+      const clip = src.clone();
+      const isLocomotion = G3D_LOCOMOTION_CLIPS.has(clip.name);
+      for (let i = 0; i < clip.tracks.length; i++) {
+        const tr = clip.tracks[i];
+        if (!tr.name.endsWith('.position') || !/^Hips\./i.test(tr.name)) continue;
+        const vals = tr.values;
+        if (vals.length < 3) continue;
+        const x0 = vals[0];
+        const z0 = vals[2];
+        for (let j = 0; j < vals.length; j += 3) {
+          if (isLocomotion) {
+            vals[j] = x0;
+            vals[j + 2] = z0;
+          } else {
+            vals[j] = x0 + (vals[j] - x0) * yScale;
+            vals[j + 2] = z0 + (vals[j + 2] - z0) * yScale;
+          }
+          vals[j + 1] = vals[j + 1] * yScale;
+        }
+      }
+      map.set(clip.name, clip);
+    }
   }
+
   normalizedClipCache.set(cacheKey, map);
   return map;
 }
 
-export function pickRocketboxAvatarKey(appearance: HumanoidAppearance): {
+function firstLoaded(candidates: string[], fallback: string): string {
+  for (const k of candidates) {
+    if (glbRegistry.hasModel(k)) return k;
+  }
+  return fallback;
+}
+
+export function pickGrab3dAvatarKey(appearance: HumanoidAppearance): {
   key: string;
   genderKey: 'male' | 'female';
   isChild: boolean;
+  isToddler: boolean;
 } {
   const seed = Math.abs(appearance.variantSeed ?? 0);
   const age = appearance.age ?? 30;
   const isFemale = Boolean(appearance.isFemale);
-  const outfit = resolveOutfitStyle(appearance);
 
-  // Staff / Player Doctor (respecting player Abaya / Light Abaya / Niqab / Casual outfits!)
+  // Player Doctor
   if (appearance.isPlayer) {
     if (isFemale) {
-      if (appearance.hasNiqab) {
-        const key = glbRegistry.hasModel('rb_female_niqab')
-          ? 'rb_female_niqab'
-          : glbRegistry.hasModel('rb_female_abaya')
-            ? 'rb_female_abaya'
-            : 'rb_female_hijab';
-        return { key, genderKey: 'female', isChild: false };
-      }
-      if (outfit === 'abaya' || outfit === 'abaya_open') {
-        const key = glbRegistry.hasModel('rb_female_abaya')
-          ? 'rb_female_abaya'
-          : 'rb_female_hijab';
-        return { key, genderKey: 'female', isChild: false };
-      }
       if (appearance.medicalWear === 'none') {
-        const key = glbRegistry.hasModel('rb_female_hijab')
-          ? 'rb_female_hijab'
-          : glbRegistry.hasModel('rb_female_abaya')
-            ? 'rb_female_abaya'
-            : 'rb_doc_female';
-        return { key, genderKey: 'female', isChild: false };
+        const key = firstLoaded(['g3d_casual_woman', 'g3d_nurse', 'g3d_female_athlete'], 'g3d_casual_woman');
+        return { key, genderKey: 'female', isChild: false, isToddler: false };
       }
-      if (appearance.medicalWear === 'scrubs' && glbRegistry.hasModel('rb_scrubs_female')) {
-        return { key: 'rb_scrubs_female', genderKey: 'female', isChild: false };
+      if (appearance.medicalWear === 'lab_coat') {
+        const key = firstLoaded(['g3d_scientist', 'g3d_nurse', 'g3d_casual_woman'], 'g3d_nurse');
+        return { key, genderKey: key === 'g3d_scientist' ? 'male' : 'female', isChild: false, isToddler: false };
       }
-      const key = glbRegistry.hasModel('rb_doc_female')
-        ? 'rb_doc_female'
-        : 'rb_female_hijab';
-      return { key, genderKey: 'female', isChild: false };
+      const key = firstLoaded(['g3d_nurse', 'g3d_casual_woman'], 'g3d_nurse');
+      return { key, genderKey: 'female', isChild: false, isToddler: false };
     }
     if (appearance.medicalWear === 'none') {
-      const key = glbRegistry.hasModel('rb_male_casual')
-        ? 'rb_male_casual'
-        : glbRegistry.hasModel('rb_male_young_1')
-          ? 'rb_male_young_1'
-          : 'rb_male_jalabiya';
-      return { key, genderKey: 'male', isChild: false };
+      const key = firstLoaded(['g3d_casual_man', 'g3d_teacher', 'g3d_doctor'], 'g3d_casual_man');
+      return { key, genderKey: 'male', isChild: false, isToddler: false };
     }
-    const key = glbRegistry.hasModel('rb_doc_male')
-      ? 'rb_doc_male'
-      : 'rb_male_jalabiya';
-    return { key, genderKey: 'male', isChild: false };
+    const key = firstLoaded(['g3d_doctor', 'g3d_casual_man'], 'g3d_doctor');
+    return { key, genderKey: 'male', isChild: false, isToddler: false };
   }
 
+  // Clinic Staff
   if (appearance.isStaff) {
     if (isFemale) {
-      // Receptionist wears a dignified modest everyday abaya (NOT doctor scrubs/lab coat!)
       if (appearance.role === 'receptionist') {
-        const key = glbRegistry.hasModel('rb_female_abaya')
-          ? 'rb_female_abaya'
-          : glbRegistry.hasModel('rb_female_hijab')
-            ? 'rb_female_hijab'
-            : 'rb_doc_female';
-        return { key, genderKey: 'female', isChild: false };
+        const key = firstLoaded(['g3d_casual_woman', 'g3d_nurse'], 'g3d_casual_woman');
+        return { key, genderKey: 'female', isChild: false, isToddler: false };
       }
-      const preferScrubs = appearance.medicalWear === 'scrubs';
-      const key =
-        preferScrubs && glbRegistry.hasModel('rb_scrubs_female')
-          ? 'rb_scrubs_female'
-          : glbRegistry.hasModel('rb_doc_female')
-            ? 'rb_doc_female'
-            : 'rb_female_hijab';
-      return { key, genderKey: 'female', isChild: false };
+      if (appearance.medicalWear === 'lab_coat' && glbRegistry.hasModel('g3d_scientist')) {
+        return { key: 'g3d_scientist', genderKey: 'male', isChild: false, isToddler: false };
+      }
+      const key = firstLoaded(['g3d_nurse', 'g3d_casual_woman'], 'g3d_nurse');
+      return { key, genderKey: 'female', isChild: false, isToddler: false };
     }
-    const key =
-      age >= 48 && glbRegistry.hasModel('rb_doc_elder')
-        ? 'rb_doc_elder'
-        : glbRegistry.hasModel('rb_doc_male')
-          ? 'rb_doc_male'
-          : 'rb_male_jalabiya';
-    return { key, genderKey: 'male', isChild: false };
+    if (age >= 50 && glbRegistry.hasModel('g3d_elderly_man')) {
+      return { key: 'g3d_elderly_man', genderKey: 'male', isChild: false, isToddler: false };
+    }
+    const key = firstLoaded(['g3d_doctor', 'g3d_scientist', 'g3d_casual_man'], 'g3d_doctor');
+    return { key, genderKey: 'male', isChild: false, isToddler: false };
   }
 
-  // Children (pediatric patients)
-  if (age < 15) {
-    if (isFemale) {
-      const key = glbRegistry.hasModel('rb_girl_hijab') ? 'rb_girl_hijab' : 'rb_female_hijab';
-      return { key, genderKey: 'female', isChild: key === 'rb_girl_hijab' };
-    }
-    const boyPool = ['rb_boy_1', 'rb_boy_2'].filter((k) => glbRegistry.hasModel(k));
-    const key = boyPool.length > 0 ? boyPool[seed % boyPool.length] : 'rb_boy_1';
-    return { key, genderKey: 'male', isChild: key.startsWith('rb_boy_') };
-  }
-
-  // Adult & Elderly Women:
-  // - Elderly women: Sudanese Toub (using elder female model)
-  // - Adult women: Classic black Abaya (using abaya model first)
-  if (isFemale) {
-    if (appearance.hasNiqab && glbRegistry.hasModel('rb_female_niqab')) {
-      return { key: 'rb_female_niqab', genderKey: 'female', isChild: false };
-    }
-    if ((outfit === 'sudanese_thobe' || age >= 48) && glbRegistry.hasModel('rb_female_elder')) {
-      return { key: 'rb_female_elder', genderKey: 'female', isChild: false };
-    }
-    if (glbRegistry.hasModel('rb_female_abaya')) {
-      return { key: 'rb_female_abaya', genderKey: 'female', isChild: false };
-    }
-    const fPool = ['rb_female_hijab', 'rb_female_elder'].filter((k) =>
-      glbRegistry.hasModel(k)
-    );
-    const key = fPool.length > 0 ? fPool[seed % fPool.length] : 'rb_female_hijab';
-    return { key, genderKey: 'female', isChild: false };
-  }
-
-  // Adult & Elderly Men:
-  // - Jalabiya (with turban/taqiyah)
-  // - Shirt & trousers (casual model pool)
-  if (outfit === 'jalabiya' || appearance.hasTurban || appearance.headwearStyle === 'turban') {
-    if (glbRegistry.hasModel('rb_male_jalabiya')) {
-      return { key: 'rb_male_jalabiya', genderKey: 'male', isChild: false };
-    }
-  }
-  const mCasualPool = ['rb_male_casual', 'rb_male_young_1', 'rb_male_young_2'].filter((k) =>
-    glbRegistry.hasModel(k)
-  );
-  if (outfit === 'casual' && mCasualPool.length > 0) {
-    return { key: mCasualPool[seed % mCasualPool.length], genderKey: 'male', isChild: false };
-  }
-  if (age >= 52 && glbRegistry.hasModel('rb_male_elder')) {
+  // Baby / Toddler (ages <= 4)
+  if (age <= 4) {
+    const key = firstLoaded(['g3d_baby_toddler', 'g3d_child', 'g3d_casual_man'], 'g3d_baby_toddler');
     return {
-      key: seed % 3 === 0 && glbRegistry.hasModel('rb_male_jalabiya') ? 'rb_male_jalabiya' : 'rb_male_elder',
+      key,
       genderKey: 'male',
-      isChild: false,
+      isChild: key === 'g3d_baby_toddler' || key === 'g3d_child',
+      isToddler: key === 'g3d_baby_toddler',
     };
   }
-  const mPool = [...mCasualPool, 'rb_male_jalabiya', 'rb_male_elder'].filter(
-    (k) => glbRegistry.hasModel(k)
+
+  // Child (ages 5..12)
+  if (age <= 12) {
+    const key = firstLoaded(['g3d_child', 'g3d_teenager', 'g3d_casual_man'], 'g3d_child');
+    return { key, genderKey: 'male', isChild: key === 'g3d_child', isToddler: false };
+  }
+
+  // Teenagers (ages 13..18)
+  if (age <= 18) {
+    if (isFemale) {
+      const key = firstLoaded(['g3d_teen_girl', 'g3d_female_athlete', 'g3d_casual_woman'], 'g3d_casual_woman');
+      return { key, genderKey: 'female', isChild: false, isToddler: false };
+    }
+    const key = firstLoaded(['g3d_teenager', 'g3d_casual_man'], 'g3d_casual_man');
+    return { key, genderKey: 'male', isChild: false, isToddler: false };
+  }
+
+  // Elderly Patients (ages >= 52)
+  if (age >= 52) {
+    if (isFemale) {
+      const key = firstLoaded(['g3d_elderly_woman', 'g3d_casual_woman'], 'g3d_elderly_woman');
+      return { key, genderKey: 'female', isChild: false, isToddler: false };
+    }
+    if (seed % 5 === 0 && glbRegistry.hasModel('g3d_scientist')) {
+      return { key: 'g3d_scientist', genderKey: 'male', isChild: false, isToddler: false };
+    }
+    const key = firstLoaded(['g3d_elderly_man', 'g3d_casual_man'], 'g3d_elderly_man');
+    return { key, genderKey: 'male', isChild: false, isToddler: false };
+  }
+
+  // Adult Patients (ages 19..51) — rich rotation across all adult Grab3D models
+  if (isFemale) {
+    const fPool = ['g3d_casual_woman', 'g3d_female_athlete', 'g3d_nurse', 'g3d_teen_girl'].filter((k) =>
+      glbRegistry.hasModel(k)
+    );
+    const key = fPool.length > 0 ? fPool[seed % fPool.length] : 'g3d_casual_woman';
+    return { key, genderKey: 'female', isChild: false, isToddler: false };
+  }
+
+  const mPool = ['g3d_casual_man', 'g3d_teacher', 'g3d_doctor', 'g3d_scientist', 'g3d_teenager'].filter((k) =>
+    glbRegistry.hasModel(k)
   );
-  const key = mPool.length > 0 ? mPool[seed % mPool.length] : 'rb_male_jalabiya';
-  return { key, genderKey: 'male', isChild: false };
+  const key = mPool.length > 0 ? mPool[seed % mPool.length] : 'g3d_casual_man';
+  return { key, genderKey: 'male', isChild: false, isToddler: false };
 }
 
-export function isRocketboxReadyForAppearance(appearance: HumanoidAppearance): boolean {
-  const { key, genderKey } = pickRocketboxAvatarKey(appearance);
-  const animKey = genderKey === 'female' ? 'rb_anims_female' : 'rb_anims_male';
+export function isGrab3dReadyForAppearance(appearance: HumanoidAppearance): boolean {
+  const { key, genderKey } = pickGrab3dAvatarKey(appearance);
+  const animKey = genderKey === 'female' ? 'g3d_anims_female' : 'g3d_anims_male';
   return glbRegistry.hasModel(key) && glbRegistry.getAnimations(animKey).length > 0;
 }
 
-function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig | null {
-  const pick = pickRocketboxAvatarKey(appearance);
+function createGrab3dHumanoidRig(appearance: HumanoidAppearance): HumanoidRig | null {
+  const pick = pickGrab3dAvatarKey(appearance);
   const template = glbRegistry.getModel(pick.key);
-  const animKey = pick.genderKey === 'female' ? 'rb_anims_female' : 'rb_anims_male';
+  const animKey = pick.genderKey === 'female' ? 'g3d_anims_female' : 'g3d_anims_male';
   if (!template || glbRegistry.getAnimations(animKey).length === 0) {
     return null;
   }
@@ -1170,21 +923,21 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
   const root = new THREE.Group();
   root.userData.ownedMats = mats;
 
-  // Ground contact shadow
+  // Soft lightweight ground contact shadow (replaces heavy real-time character shadows)
   if (appearance.contactShadowTex) {
     const shMat = trackMat(
       mats,
       new THREE.MeshBasicMaterial({
         map: appearance.contactShadowTex,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.44,
         depthWrite: false,
       })
     );
     const sh = new THREE.Mesh(g.shadowDisc, shMat);
     sh.rotation.x = -Math.PI / 2;
     sh.position.y = 0.008;
-    sh.scale.setScalar(pick.isChild ? 0.78 : 1.0);
+    sh.scale.setScalar(pick.isToddler ? 0.62 : pick.isChild ? 0.78 : 1.0);
     root.add(sh);
   }
 
@@ -1202,29 +955,30 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
   const selectRing = new THREE.Mesh(g.selectRing, ringMat);
   selectRing.rotation.x = -Math.PI / 2;
   selectRing.position.y = 0.016;
+  selectRing.scale.setScalar(pick.isToddler ? 0.72 : pick.isChild ? 0.86 : 1.0);
   selectRing.visible = false;
   root.add(selectRing);
 
-  // Invisible raycast hit cylinder
+  // Invisible raycast hit cylinder (updated after crown measurement)
   const hitMat = trackMat(
     mats,
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
   const hitMesh = new THREE.Mesh(g.hitCyl, hitMat);
-  hitMesh.position.y = pick.isChild ? 0.48 : 0.72;
-  hitMesh.scale.y = pick.isChild ? 0.68 : 0.98;
+  hitMesh.position.y = pick.isToddler ? 0.36 : pick.isChild ? 0.56 : 0.74;
+  hitMesh.scale.y = pick.isToddler ? 0.50 : pick.isChild ? 0.76 : 1.0;
   root.add(hitMesh);
 
-  // Body pivot carries cloned SkeletonUtils Rocketbox mesh with authentic body height & build variation
-  // Proportionally scaled so every adult & child fits comfortably inside every clinic bed and device
+  // Clone Grab3D model preserving exact original textures, clothes & proportions (only backpacks removed in GLB assets)
   const bodyPivot = new THREE.Group();
   const cloned = SkeletonUtils.clone(template);
-  const rawH = appearance.heightScale ?? (pick.isChild ? 0.78 : 0.95 + ((seed % 7) * 0.017));
-  const scaleY = pick.isChild
-    ? THREE.MathUtils.clamp((rawH / 0.78) * 0.78, 0.72, 0.82)
-    : THREE.MathUtils.clamp(rawH * 0.87, 0.80, 0.89);
-  const rawBuild = appearance.buildScale ?? (0.94 + ((seed % 9) * 0.016));
-  const scaleXZ = scaleY * THREE.MathUtils.lerp(1.0, THREE.MathUtils.clamp(rawBuild, 0.88, 1.15), 0.72);
+  const scaleY = THREE.MathUtils.clamp(
+    G3D_CLINIC_HEIGHT_FIT * (appearance.heightScale ? THREE.MathUtils.lerp(1, appearance.heightScale, 0.3) : 1),
+    0.78,
+    0.94
+  );
+  const rawBuild = appearance.buildScale ?? 0.96 + (seed % 7) * 0.013;
+  const scaleXZ = scaleY * THREE.MathUtils.lerp(1.0, THREE.MathUtils.clamp(rawBuild, 0.90, 1.12), 0.55);
   const gentleScale = scaleY;
   bodyPivot.scale.set(scaleXZ, scaleY, scaleXZ);
   bodyPivot.add(cloned);
@@ -1232,15 +986,6 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
 
   const bones: Record<string, SkinnedBoneRef> = {};
   const nameToObj = new Map<string, THREE.Object3D>();
-  const morphMeshes: RocketboxState['morphMeshes'] = [];
-  const skinPreset = pickSkinPresetForAppearance(appearance, seed);
-  const baseClothCfg = pickOutfitTintForAvatar(pick.key, appearance, seed);
-  const outfit = resolveOutfitStyle(appearance);
-  const isReceptionist = Boolean(appearance.isStaff && appearance.role === 'receptionist');
-  const clothCfg = baseClothCfg;
-  // Enable tailored garment shader on patients, ALL player outfits (incl. blue scrubs & dark doctor pants!),
-  // staff doctor trousers, AND receptionist modest abaya!
-  const tintPatientCloth = true;
 
   cloned.traverse((obj) => {
     if (obj.name && !nameToObj.has(obj.name)) {
@@ -1248,345 +993,84 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
     }
     if ((obj as THREE.Mesh).isMesh) {
       const m = obj as THREE.Mesh;
-      // Preserve crisp grounded character shadows on desktop & modern phones; skip only on truly low-memory phones
-      m.castShadow = !humanoidSkipShadows;
-      m.receiveShadow = !humanoidSkipShadows;
-
-      const meshNameLow = (m.name || '').toLowerCase();
-      if (
-        ((appearance.isPlayer && appearance.hasStethoscope === false) || isReceptionist) &&
-        (meshNameLow.includes('stetoskop') || meshNameLow.includes('stethoscope'))
-      ) {
-        m.visible = false;
-      }
-
-      if (!m.geometry.boundingBox) {
-        m.geometry.computeBoundingBox();
-      }
-      const gBox = m.geometry.boundingBox;
-      const boxMin = gBox ? gBox.min.clone() : new THREE.Vector3(-0.5, 0, -0.2);
-      const boxSize = gBox
-        ? gBox.getSize(new THREE.Vector3())
-        : new THREE.Vector3(1, 1.7, 0.4);
-
-      // Clone material per actor (sharing textures/geometries) so every patient has unique skin & outfit tones
-      const patchMat = (srcMat: THREE.Material): THREE.Material => {
-        if (!(srcMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          return srcMat;
-        }
-        const mName = (srcMat.name || '').toLowerCase();
-        // Keep transparent hair/eyelashes & medical stethoscopes untouched
-        if (mName.includes('stetoskop') || mName.includes('stethoscope')) {
-          if ((appearance.isPlayer && appearance.hasStethoscope === false) || isReceptionist) {
-            m.visible = false;
-          }
-          return srcMat;
-        }
-        if (mName.includes('opacity')) {
-          return srcMat;
-        }
-        const clonedMat = (srcMat as THREE.MeshStandardMaterial).clone();
-        trackMat(mats, clonedMat);
-        const part: 'head' | 'body' | 'combined' = mName.includes('head')
-          ? 'head'
-          : mName.includes('body')
-            ? 'body'
-            : 'combined';
-        applyRocketboxToneShader(clonedMat, {
-          part,
-          skin: skinPreset,
-          clothColor: clothCfg.color,
-          secondaryColor: clothCfg.secondaryColor,
-          trimColor: clothCfg.trimColor,
-          clothStrength: clothCfg.strength,
-          isWhiteGarment: clothCfg.isWhiteGarment,
-          clothMode: clothCfg.clothMode,
-          patternType: clothCfg.patternType,
-          tintCloth: tintPatientCloth,
-          boxMin,
-          boxSize,
-        });
-        // Subtle natural matte finish for skin/fabric under clinic lights
-        if (part === 'head') {
-          clonedMat.roughness = Math.max(clonedMat.roughness, 0.62);
-        } else if (part === 'body') {
-          clonedMat.roughness = Math.max(clonedMat.roughness, clothCfg.clothMode === 'black_abaya' ? 0.68 : 0.72);
-        }
-        return clonedMat;
-      };
-
-      if (Array.isArray(m.material)) {
-        m.material = m.material.map(patchMat);
-      } else if (m.material) {
-        m.material = patchMat(m.material);
-      }
-
+      // Disable heavy shadow maps on characters; soft contact shadow disc handles grounding cleanly
+      m.castShadow = false;
+      m.receiveShadow = false;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
-        const sm = m as THREE.SkinnedMesh;
-        sm.frustumCulled = false;
-        if (sm.morphTargetDictionary && sm.morphTargetInfluences) {
-          morphMeshes.push({
-            mesh: sm,
-            dict: sm.morphTargetDictionary,
-            influences: sm.morphTargetInfluences,
-          });
-        }
+        (m as THREE.SkinnedMesh).frustumCulled = false;
       }
+      // Keep original shared Grab3D materials untouched (already tuned matte/bright in glbRegistry)
     }
   });
 
-  for (const [stdKey, bipName] of Object.entries(RB_BONE_MAP)) {
-    const boneObj = nameToObj.get(bipName);
+  for (const [stdKey, boneName] of Object.entries(G3D_BONE_MAP)) {
+    const boneObj = nameToObj.get(boneName);
     if (boneObj) {
       bones[stdKey] = makeBoneRef(boneObj);
     }
   }
 
-  // Subtle draped Sudanese Toub shoulder-wrap sash with gold border for elderly women wearing Toub
-  if (clothCfg.clothMode === 'sudanese_toub' && !pick.isChild) {
-    const spineBone = nameToObj.get('Bip01 Spine2') || nameToObj.get('Bip01 Spine1');
-    if (spineBone) {
-      const toubMat = trackMat(
-        mats,
-        new THREE.MeshStandardMaterial({
-          color: clothCfg.color.clone(),
-          roughness: 0.78,
-          metalness: 0.02,
-          side: THREE.DoubleSide,
-        })
-      );
-      const borderMat = trackMat(
-        mats,
-        new THREE.MeshStandardMaterial({
-          color: 0xe6c88a,
-          roughness: 0.56,
-          metalness: 0.22,
-          side: THREE.DoubleSide,
-        })
-      );
-      const sashGroup = new THREE.Group();
-      const drapeGeo = new THREE.TorusGeometry(0.185, 0.042, 6, 18, Math.PI * 1.48);
-      const drape = new THREE.Mesh(drapeGeo, toubMat);
-      drape.rotation.set(Math.PI * 0.5 + 0.34, 0.42, -0.35);
-      drape.scale.set(1.12, 0.85, 1.45);
-      drape.position.set(0.02, 0.02, 0.0);
-      const trimGeo = new THREE.TorusGeometry(0.188, 0.009, 5, 18, Math.PI * 1.42);
-      const trim = new THREE.Mesh(trimGeo, borderMat);
-      trim.rotation.copy(drape.rotation);
-      trim.scale.copy(drape.scale);
-      trim.position.set(0.02, -0.02, 0.008);
-      sashGroup.add(drape, trim);
-      sashGroup.traverse((c) => {
-        if ((c as THREE.Mesh).isMesh) {
-          c.castShadow = !humanoidSkipShadows;
-          c.receiveShadow = !humanoidSkipShadows;
-        }
-      });
-      spineBone.add(sashGroup);
-    }
-  }
+  const hipsObj = nameToObj.get('Hips');
+  const hipsLocalY = hipsObj ? Math.max(20, hipsObj.position.y) : G3D_REF_HIPS_LOCAL_Y[pick.genderKey];
+  const pelvisWorldY = hipsLocalY * 0.01;
 
-  // Authentic draped modest Hijab wrap + full-coverage matte-black Niqab veil (fitted to head mesh bounds to prevent clipping!)
-  if (
-    appearance.isFemale &&
-    (appearance.hasNiqab ||
-      isReceptionist ||
-      (appearance.isPlayer && (outfit === 'abaya' || outfit === 'abaya_open' || appearance.hasHijab)))
-  ) {
-    const headBone = nameToObj.get('Bip01 Head');
-    if (headBone) {
-      cloned.updateMatrixWorld(true);
-      const headWorldPos = new THREE.Vector3();
-      const headWorldQuat = new THREE.Quaternion();
-      headBone.getWorldPosition(headWorldPos);
-      headBone.getWorldQuaternion(headWorldQuat);
-      const invHeadQ = headWorldQuat.clone().invert();
-
-      const veilColor =
-        appearance.hasNiqab || outfit === 'abaya' || isReceptionist
-          ? isReceptionist
-            ? 0x1e2432
-            : 0x0f1218
-          : outfit === 'abaya_open'
-            ? 0xd6c7b2
-            : 0xe6eef6;
-      const veilMat = trackMat(
-        mats,
-        new THREE.MeshStandardMaterial({
-          color: veilColor,
-          roughness: 0.84,
-          metalness: 0.04,
-          side: THREE.DoubleSide,
-        })
-      );
-
-      const headwearGroup = new THREE.Group();
-
-      // Draped headscarf / tarha hood sized with generous clearance so zero hair/scalp pokes through when rotating 360°
-      if (
-        appearance.hasNiqab ||
-        outfit === 'abaya' ||
-        outfit === 'abaya_open' ||
-        isReceptionist ||
-        (appearance.isPlayer && appearance.hasHijab)
-      ) {
-        const capGeo = new THREE.SphereGeometry(0.132, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.68);
-        const cap = new THREE.Mesh(capGeo, veilMat);
-        cap.position.set(0, 0.018, -0.016);
-        cap.scale.set(1.07, 1.08, 1.16);
-        headwearGroup.add(cap);
-
-        // Soft curved shoulder-drape shawl hugging behind the head & around neck cleanly
-        const drapeBackGeo = new THREE.CylinderGeometry(0.128, 0.172, 0.255, 18, 1, true, Math.PI * 0.24, Math.PI * 1.52);
-        const drapeBack = new THREE.Mesh(drapeBackGeo, veilMat);
-        drapeBack.position.set(0, -0.095, -0.022);
-        headwearGroup.add(drapeBack);
-      }
-
-      // Layered matte-black Niqab face veil (nose-to-chest drape + upper forehead eyeband) with clean nose clearance
-      if (appearance.hasNiqab) {
-        const browBandGeo = new THREE.CylinderGeometry(0.119, 0.121, 0.046, 20, 1, true, -Math.PI * 0.45, Math.PI * 0.90);
-        const browBand = new THREE.Mesh(browBandGeo, veilMat);
-        browBand.position.set(0, 0.056, 0.008);
-        headwearGroup.add(browBand);
-
-        const faceVeilGeo = new THREE.CylinderGeometry(0.114, 0.146, 0.19, 22, 1, true, -Math.PI * 0.48, Math.PI * 0.96);
-        const faceVeil = new THREE.Mesh(faceVeilGeo, veilMat);
-        faceVeil.position.set(0, -0.075, 0.022);
-        faceVeil.scale.set(1.0, 1.0, 1.04);
-        headwearGroup.add(faceVeil);
-      }
-
-      if (headwearGroup.children.length > 0) {
-        const anchorWorldPos = headWorldPos.clone().add(new THREE.Vector3(0, 0.092, 0.0));
-        headwearGroup.position.copy(headBone.worldToLocal(anchorWorldPos));
-        headwearGroup.quaternion.copy(invHeadQ);
-        headwearGroup.traverse((c) => {
-          if ((c as THREE.Mesh).isMesh) {
-            c.castShadow = !humanoidSkipShadows;
-            c.receiveShadow = !humanoidSkipShadows;
-          }
-        });
-        headBone.add(headwearGroup);
-      }
-    }
-  }
-
-  // Optional eyewear mounted cleanly onto Rocketbox head bone in model-forward (+Z) space
-  if (appearance.eyewearStyle && appearance.eyewearStyle !== 'none' && appearance.isPlayer) {
-    const headBone = nameToObj.get('Bip01 Head');
-    if (headBone) {
-      cloned.updateMatrixWorld(true);
-      const frameColor = appearance.eyewearColor || '#1e293b';
-      const isSunglasses = appearance.eyewearStyle === 'sunglasses';
-      const frameMat = trackMat(
-        mats,
-        new THREE.MeshStandardMaterial({
-          color: frameColor,
-          roughness: 0.28,
-          metalness: 0.62,
-        })
-      );
-      const lensMat = trackMat(
-        mats,
-        new THREE.MeshStandardMaterial({
-          color: isSunglasses ? 0x0f172a : 0xdbeafe,
-          roughness: isSunglasses ? 0.14 : 0.08,
-          metalness: isSunglasses ? 0.35 : 0.08,
-          transparent: true,
-          opacity: isSunglasses ? 0.86 : 0.22,
-        })
-      );
-      const glassesGroup = new THREE.Group();
-      const rimGeo =
-        appearance.eyewearStyle === 'round'
-          ? new THREE.TorusGeometry(0.021, 0.0032, 6, 16)
-          : new THREE.BoxGeometry(0.044, 0.028, 0.006);
-      const lensGeo =
-        appearance.eyewearStyle === 'round'
-          ? new THREE.CircleGeometry(0.0195, 14)
-          : new THREE.PlaneGeometry(0.036, 0.021);
-      const bridgeGeo = new THREE.BoxGeometry(0.018, 0.0045, 0.005);
-      const templeGeo = new THREE.BoxGeometry(0.0038, 0.0045, 0.095);
-
-      const leftRim = new THREE.Mesh(rimGeo, frameMat);
-      leftRim.position.set(0.029, 0, 0);
-      const rightRim = new THREE.Mesh(rimGeo, frameMat);
-      rightRim.position.set(-0.029, 0, 0);
-      const leftLens = new THREE.Mesh(lensGeo, lensMat);
-      leftLens.position.set(0.029, 0, 0.0035);
-      const rightLens = new THREE.Mesh(lensGeo, lensMat);
-      rightLens.position.set(-0.029, 0, 0.0035);
-      const bridge = new THREE.Mesh(bridgeGeo, frameMat);
-      bridge.position.set(0, appearance.eyewearStyle === 'half_rim' ? 0.011 : 0.003, 0.002);
-      const leftTemple = new THREE.Mesh(templeGeo, frameMat);
-      leftTemple.position.set(0.051, 0.004, -0.046);
-      const rightTemple = new THREE.Mesh(templeGeo, frameMat);
-      rightTemple.position.set(-0.051, 0.004, -0.046);
-      glassesGroup.add(leftRim, rightRim, leftLens, rightLens, bridge, leftTemple, rightTemple);
-
-      // Compute head-local placement so lenses always sit straight across the eyes facing cloned +Z
-      const headWorldPos = new THREE.Vector3();
-      const headWorldQuat = new THREE.Quaternion();
-      headBone.getWorldPosition(headWorldPos);
-      headBone.getWorldQuaternion(headWorldQuat);
-      const invHeadQ = headWorldQuat.clone().invert();
-      const eyeWorldPos = headWorldPos.clone().add(
-        new THREE.Vector3(0, pick.genderKey === 'female' ? 0.072 : 0.082, pick.genderKey === 'female' ? 0.098 : 0.106)
-      );
-      glassesGroup.position.copy(headBone.worldToLocal(eyeWorldPos));
-      glassesGroup.quaternion.copy(invHeadQ);
-      headBone.add(glassesGroup);
-    }
-  }
-
-  const pelvisObj = nameToObj.get('Bip01 Pelvis');
-  const pelvisY = pelvisObj ? Math.max(0.45, pelvisObj.position.y) : RB_REF_PELVIS_Y[pick.genderKey];
-
-  // Measure real bind-pose shoe sole thickness beneath ankle joint so feet never sink into tiles
+  // Measure real bind-pose shoe sole thickness & crown height directly from live Grab3D bones
   cloned.updateMatrixWorld(true);
   const bindBox = new THREE.Box3().setFromObject(cloned);
-  const footLObj = nameToObj.get('Bip01 L Foot');
-  const footRObj = nameToObj.get('Bip01 R Foot');
+  const footLObj = nameToObj.get('LeftFoot');
+  const footRObj = nameToObj.get('RightFoot');
   const fLY = footLObj ? footLObj.getWorldPosition(_tmpVec).y : bindBox.min.y + 0.08 * scaleY;
   const fRY = footRObj ? footRObj.getWorldPosition(_tmpVec).y : fLY;
   const ankleMinY = Math.min(fLY, fRY);
   const soleOffset = Number.isFinite(bindBox.min.y)
-    ? THREE.MathUtils.clamp((ankleMinY - bindBox.min.y) / Math.max(0.5, scaleY), 0.055, 0.135)
-    : pick.isChild
-      ? 0.068
-      : 0.088;
-  // Measure actual scaled avatar crown height directly from the live Bip01 Head bone
-  // (immune to SkinnedMesh bind-pose Box3 inflation!) so ZERO heads clip past bed headboards or sink into pillows.
-  const headBoneForCrown = nameToObj.get('Bip01 Head');
+    ? THREE.MathUtils.clamp((ankleMinY - bindBox.min.y) / Math.max(0.45, scaleY), 0.035, 0.145)
+    : pick.isToddler
+      ? 0.045
+      : pick.isChild
+        ? 0.062
+        : 0.085;
+
+  const headBoneForCrown = nameToObj.get('Head');
   const headBoneWorldY = headBoneForCrown ? headBoneForCrown.getWorldPosition(_tmpVec).y : NaN;
   const bindBoxCrownHeight =
     Number.isFinite(bindBox.max.y) && Number.isFinite(bindBox.min.y)
       ? bindBox.max.y - bindBox.min.y
       : NaN;
   const boneCrownHeight = Number.isFinite(headBoneWorldY)
-    ? headBoneWorldY + (pick.isChild ? 0.145 : 0.165) * scaleY
+    ? headBoneWorldY + (pick.isToddler ? 0.18 : pick.isChild ? 0.155 : 0.165) * scaleY
     : NaN;
   const rawCrownHeight = Number.isFinite(boneCrownHeight)
     ? boneCrownHeight
     : Number.isFinite(bindBoxCrownHeight)
       ? bindBoxCrownHeight
-      : pick.isChild
-        ? 1.32 * scaleY
-        : 1.70 * scaleY;
+      : pick.isToddler
+        ? 0.85 * scaleY
+        : pick.isChild
+          ? 1.30 * scaleY
+          : 1.72 * scaleY;
   const crownY = THREE.MathUtils.clamp(
     rawCrownHeight,
-    pick.isChild ? 0.90 : 1.28,
-    pick.isChild ? 1.24 : 1.62
+    pick.isToddler ? 0.65 : pick.isChild ? 0.92 : 1.28,
+    pick.isToddler ? 0.88 : pick.isChild ? 1.26 : 1.62
   );
 
-  const clipsMap = getNormalizedRocketboxClips(pick.genderKey, pelvisY);
+  // Sync hit cylinder to real scaled character height
+  hitMesh.position.y = crownY * 0.5;
+  hitMesh.scale.y = THREE.MathUtils.clamp(crownY / 1.45, 0.46, 1.08);
+
+  const clipsMap = getNormalizedGrab3dClips(pick.key, pick.genderKey, hipsLocalY, cloned, nameToObj);
   const mixer = new THREE.AnimationMixer(cloned);
   const actions = new Map<string, THREE.AnimationAction>();
   if (clipsMap) {
     for (const [name, clip] of clipsMap.entries()) {
       const act = mixer.clipAction(clip);
-      if (name === 'wave' || name === 'yawn' || name === 'knock_door' || name === 'idle_look_around') {
+      if (
+        CONTINUOUS_LOOP_CLIPS.has(name) ||
+        name === 'wave' ||
+        name === 'yawn' ||
+        name === 'knock_door' ||
+        name === 'idle_look_around'
+      ) {
         act.setLoop(THREE.LoopRepeat, Infinity);
       }
       actions.set(name, act);
@@ -1601,13 +1085,18 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
     mixer.update(0.001);
   }
 
-  // Realistic 3D water cup + draining water cylinder & clinical patient file attached to Bip01 R Hand
+  // Water cup & clinical patient file attached to RightHand (compensate for Grab3D Armature 0.01 scale!)
   let handCup: THREE.Group | undefined;
   let handCupPivot: THREE.Group | undefined;
   let handCupWater: THREE.Mesh | undefined;
   let handFile: THREE.Group | undefined;
-  const rHandBone = nameToObj.get('Bip01 R Hand');
+  let handScaleComp = 100;
+  const rHandBone = nameToObj.get('RightHand');
   if (rHandBone) {
+    rHandBone.getWorldScale(_tmpVec);
+    const parentEffScale = Math.max(0.0005, _tmpVec.y / Math.max(0.25, scaleY));
+    handScaleComp = THREE.MathUtils.clamp(1 / parentEffScale, 1, 200);
+
     const cupShellMat = trackMat(
       mats,
       new THREE.MeshStandardMaterial({
@@ -1636,15 +1125,13 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
       })
     );
     handCup = new THREE.Group();
+    handCup.scale.setScalar(handScaleComp);
     handCupPivot = new THREE.Group();
-    const cBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.026, 0.092, 14), cupShellMat);
-    cBody.position.y = 0.0;
-    const cRim = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0042, 6, 16), cupRimMat);
+    const cBody = new THREE.Mesh(g.grabCupBody, cupShellMat);
+    const cRim = new THREE.Mesh(g.grabCupRim, cupRimMat);
     cRim.rotation.x = Math.PI / 2;
     cRim.position.y = 0.046;
-    const cWaterGeo = new THREE.CylinderGeometry(0.031, 0.023, 0.072, 12);
-    cWaterGeo.translate(0, 0.036, 0); // pivot at cup bottom so scale.y drains naturally downward!
-    handCupWater = new THREE.Mesh(cWaterGeo, cupWaterMat);
+    handCupWater = new THREE.Mesh(g.grabCupWater, cupWaterMat);
     handCupWater.position.y = -0.041;
     handCupWater.userData.noCastShadow = true;
     handCupPivot.add(cBody, cRim, handCupWater);
@@ -1665,10 +1152,11 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
       new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42 })
     );
     handFile = new THREE.Group();
-    const fCover = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.018, 0.29), fileCoverMat);
-    const fSheets = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.012, 0.265), filePaperMat);
+    handFile.scale.setScalar(handScaleComp);
+    const fCover = new THREE.Mesh(g.grabFileCover, fileCoverMat);
+    const fSheets = new THREE.Mesh(g.grabFileSheets, filePaperMat);
     fSheets.position.set(0.006, 0.01, 0.004);
-    const fTab = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.019, 0.032), fileTabMat);
+    const fTab = new THREE.Mesh(g.grabFileTab, fileTabMat);
     fTab.position.set(0.065, 0.004, -0.148);
     handFile.add(fCover, fSheets, fTab);
     handFile.visible = false;
@@ -1684,26 +1172,27 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
     handCupWater,
     handFile,
     isSkinnedGlb: true,
-    hipHeight: pelvisY * gentleScale,
-    heightScale: (pick.isChild ? 0.78 : 1.0) * gentleScale,
+    hipHeight: pelvisWorldY * gentleScale,
+    heightScale: (pick.isToddler ? 0.52 : pick.isChild ? 0.76 : 1.0) * gentleScale,
     bones,
-    rbState: {
+    g3dState: {
       avatarKey: pick.key,
       genderKey: pick.genderKey,
       mixer,
       actions,
       activeClipName: defaultClip,
       lastTimeSec: -1,
-      morphMeshes,
       phaseOffset: (seed % 97) * 0.13,
       isChild: pick.isChild,
-      pelvisY,
+      isToddler: pick.isToddler,
+      hipsLocalY,
+      pelvisWorldY,
+      handScaleComp,
       gentleScale,
       baseRoll: 0,
       idleModeTimer: 3.5 + (seed % 7) * 1.4,
       idleModeName: defaultClip || 'idle_breathe',
       mixerAccumDt: 0,
-      morphSkipTick: seed % 4,
       scaleY,
       scaleXZ,
       soleOffset,
@@ -1717,64 +1206,60 @@ function createRocketboxHumanoidRig(appearance: HumanoidAppearance): HumanoidRig
   };
 }
 
-function setMorph(
-  morphMeshes: RocketboxState['morphMeshes'],
-  name: string,
-  val: number
-) {
-  for (let i = 0; i < morphMeshes.length; i++) {
-    const mm = morphMeshes[i];
-    const idx = mm.dict[name];
-    if (idx !== undefined) {
-      mm.influences[idx] = val;
-    }
-  }
-}
-
 const CONTINUOUS_LOOP_CLIPS = new Set([
   'idle',
   'idle_breathe',
+  'native_walk',
+  'native_run',
   'walk',
   'stroll',
+  'walk_limp',
   'sit_chair_idle',
   'work_table',
   'lie_sleep',
   'bed_supine_idle',
 ]);
 
-function switchRocketboxClip(
-  rb: RocketboxState,
+function switchGrab3dClip(
+  rb: Grab3dState,
   targetName: string,
   timeScale = 1,
-  fadeSec = 0.30
+  fadeSec = 0.24
 ) {
   const next = rb.actions.get(targetName);
   if (!next) return;
   if (rb.activeClipName !== targetName) {
-    const prev = rb.actions.get(rb.activeClipName);
+    // Fade out every other currently running or weighted clip so no residual poses fight the new clip
+    for (const [name, act] of rb.actions.entries()) {
+      if (name !== targetName && (act.isRunning() || act.getEffectiveWeight() > 0.001)) {
+        act.fadeOut(fadeSec);
+      }
+    }
+    if (CONTINUOUS_LOOP_CLIPS.has(targetName)) {
+      next.setLoop(THREE.LoopRepeat, Infinity);
+    }
     next.setEffectiveWeight(1).setEffectiveTimeScale(timeScale);
     if (!CONTINUOUS_LOOP_CLIPS.has(targetName) || !next.isRunning()) {
       next.reset();
     }
     next.fadeIn(fadeSec).play();
-    if (prev && prev !== next) {
-      prev.fadeOut(fadeSec);
-    }
     rb.activeClipName = targetName;
   } else {
-    // Gently damp playback speed changes to avoid abrupt foot-cadence snaps
+    if (!next.isRunning()) {
+      next.setEffectiveWeight(1).setEffectiveTimeScale(timeScale).play();
+    }
     const curScale = next.getEffectiveTimeScale();
     if (Math.abs(curScale - timeScale) > 0.015) {
-      next.setEffectiveTimeScale(curScale + (timeScale - curScale) * 0.25);
+      next.setEffectiveTimeScale(curScale + (timeScale - curScale) * 0.22);
     }
   }
 }
 
-function animateRocketboxHumanoid(
+function animateGrab3dHumanoid(
   rig: HumanoidRig,
   opts: Parameters<typeof animateHumanoid3D>[1]
 ) {
-  const rb = rig.rbState!;
+  const rb = rig.g3dState!;
   const {
     pose,
     isMoving,
@@ -1866,7 +1351,8 @@ function animateRocketboxHumanoid(
 
   // Exact floor-compensated seated/lying Y (never plunges feet beneath the floor tiles!)
   // Scaled proportionally for shortened avatars so waiting chairs (0.375), executive chair (0.49) & beds (0.52) stay flush!
-  const chairSitY = THREE.MathUtils.clamp(seatHeight - 0.44 * (rb.scaleY / 0.95), -0.05, 0.14);
+  const sitLegRatio = rb.isToddler ? 0.50 : rb.isChild ? 0.72 : 1.0;
+  const chairSitY = THREE.MathUtils.clamp(seatHeight - 0.44 * (rb.scaleY / 0.95) * sitLegRatio, -0.05, 0.22);
   const bodyDepthPad = (rb.scaleXZ - 0.86) * 0.085;
   // Lift body cleanly over shoulder breadth while rolling so shoulders/hips never clip into mattress
   const rollLiftArc = Math.sin(Math.min(Math.PI, Math.abs(bodyRoll))) * 0.088;
@@ -1883,7 +1369,7 @@ function animateRocketboxHumanoid(
   // Crown-anchored bed positioning:
   // Because bodyPivot rotates around feet (y=0), placing feet at lieZ = crownY + targetCrownX
   // guarantees the top of EVERY patient's head rests cleanly ON the pillow & INSIDE the headboard!
-  const crownY = rb.crownY || (rb.isChild ? 1.08 : 1.44);
+  const crownY = rb.crownY || (rb.isToddler ? 0.73 : rb.isChild ? 1.12 : 1.48);
   const effHeadLim = bedHeadLimitX ?? -0.838;
   const effFootLim = bedFootLimitX ?? 0.838;
   const effPillowX = bedPillowX ?? -0.66;
@@ -1892,8 +1378,6 @@ function animateRocketboxHumanoid(
     : Math.max(effHeadLim + 0.05, Math.min(effPillowX - 0.09, effFootLim - 1.24));
   const usableBedLen = Math.max(1.18, effFootLim - targetCrownX - 0.03);
   const heightExcess = Math.max(0, crownY - usableBedLen);
-  // Geometric leg-arch shortening ΔL = 0.50 * crownY * (1 - cos(hipFlex)):
-  // solves exact natural soft hip flexion needed so heels rest cleanly INSIDE the footboard!
   const neededCos = THREE.MathUtils.clamp(1 - heightExcess / Math.max(0.42, 0.5 * crownY), 0.55, 1.0);
   const autoHipFlex = isTiltTableBed
     ? 0.05
@@ -1911,14 +1395,11 @@ function animateRocketboxHumanoid(
 
   if (lie > 0.02) {
     if (usingRealMocapLying) {
-      // ONE calm, flat, unified lying pose (lie_sleep) rotated smoothly around the patient's OWN spine axis!
-      // Eliminates mid-roll clip swapping arcs, left-side +0.28 jumps, and restless floor-standup fidgeting.
       const bedClip = rb.actions.has('lie_sleep') ? 'lie_sleep' : 'bed_supine_idle';
-      switchRocketboxClip(rb, bedClip, 0.24 + stimAmp * 0.14, 0.50);
+      switchGrab3dClip(rb, bedClip, 0.24 + stimAmp * 0.14, 0.50);
 
       const mattressTopY = lyingHeight - 0.142;
-      const mocapLieZ = 0.78 * rb.scaleY + targetCrownX;
-      // Smooth pitch along bed axis so head rests on pillow & feet stay flush across supine, side-lying, and prone!
+      const mocapLieZ = 0.78 * rb.scaleY * (rb.isToddler ? 0.55 : rb.isChild ? 0.82 : 1.0) + targetCrownX;
       const bedPitchTarget = isFloorMat
         ? 0.095 * proneBlend
         : THREE.MathUtils.lerp(
@@ -1941,10 +1422,9 @@ function animateRocketboxHumanoid(
         -bodyRoll * lieSmooth
       );
     } else {
-      // Dampen standing idle_breathe mocap sway while lying/rolling (tilt_table or early blend-in)
       const targetClip = lie > 0.28 ? 'idle_breathe' : 'sit_chair_idle';
       const clipName = rb.actions.has(targetClip) ? targetClip : 'idle_breathe';
-      switchRocketboxClip(rb, clipName, lie > 0.28 ? 0.14 + stimAmp * 0.16 : 0.82, 0.44);
+      switchGrab3dClip(rb, clipName, lie > 0.28 ? 0.14 + stimAmp * 0.16 : 0.82, 0.44);
 
       const settleDip = lieSmooth > 0.84 ? -Math.sin(((lieSmooth - 0.84) / 0.16) * Math.PI) * 0.006 : 0;
       const swayX = Math.sin(t * 22) * st.spike * 0.005 * lieSmooth;
@@ -1967,8 +1447,6 @@ function animateRocketboxHumanoid(
   } else if (sit > 0.35) {
     const useWork =
       !activeBike && (seatedActivity === 'typing' || seatedActivity === 'writing');
-    // Prefer full 57-channel native Rocketbox mocap clips (sit_chair_idle / work_table / talk)
-    // so hands, wrists & fingers stay naturally relaxed and never freeze from 23-channel clips.
     let sitClip = 'sit_chair_idle';
     if (useWork && rb.actions.has('work_table')) {
       sitClip = 'work_table';
@@ -1979,30 +1457,35 @@ function animateRocketboxHumanoid(
     } else if (!rb.actions.has('sit_chair_idle')) {
       sitClip = 'idle_breathe';
     }
-    switchRocketboxClip(rb, sitClip, activeBike ? 1.05 : isBedEdgeSit ? 0.85 : 0.88, 0.38);
+    switchGrab3dClip(rb, sitClip, activeBike ? 1.05 : isBedEdgeSit ? 0.85 : 0.88, 0.38);
     const bikeLean = activeBike ? 0.14 : isBedEdgeSit ? 0.035 : 0;
     rig.bodyPivot.rotation.set(bikeLean, 0, 0);
     rig.bodyPivot.position.set(0, chairSitY, 0);
   } else {
     const movingNow = wb > 0.12 || activeGait || activeParallelBars;
     if (movingNow) {
-      // Calibrate clip playback speed directly to actual ground velocity (wb) & clip cycle length
-      // so feet track cleanly across tiles with no ice-skating or running in place!
       const effGait =
         activeParallelBars
           ? 'normal'
           : gaitProfile === 'normal' && age >= 60
             ? 'elderly'
             : gaitProfile;
-      const useStroll =
-        rb.actions.has('stroll') &&
-        (effGait !== 'normal' || wb < 0.62 || vehDuck > 0.15);
-      const clipName = useStroll ? 'stroll' : 'walk';
-      let speedMul = useStroll
-        ? THREE.MathUtils.clamp(wb * 1.02, 0.62, 1.06)
-        : THREE.MathUtils.clamp(wb * 0.90, 0.56, 1.12);
+      let clipName = rb.actions.has('native_walk') ? 'native_walk' : 'walk';
+      if (effGait === 'limp' && rb.actions.has('walk_limp')) {
+        clipName = 'walk_limp';
+      } else if ((effGait === 'elderly' || effGait === 'parkinson' || effGait === 'stroke') && rb.actions.has('stroll')) {
+        clipName = 'stroll';
+      } else if ((wb < 0.56 || vehDuck > 0.15) && rb.actions.has('stroll')) {
+        clipName = 'stroll';
+      }
+      let speedMul =
+        clipName === 'native_walk'
+          ? THREE.MathUtils.clamp(wb * 0.92, 0.55, 1.15)
+          : clipName === 'stroll'
+            ? THREE.MathUtils.clamp(wb * 0.98, 0.60, 1.05)
+            : THREE.MathUtils.clamp(wb * 0.90, 0.55, 1.10);
       if (activeGait) {
-        speedMul = 0.82;
+        speedMul = 0.84;
       } else if (effGait === 'stroke') {
         speedMul = THREE.MathUtils.clamp(wb * 0.72, 0.52, 0.72);
       } else if (effGait === 'parkinson') {
@@ -2012,21 +1495,20 @@ function animateRocketboxHumanoid(
       } else if (effGait === 'elderly') {
         speedMul = THREE.MathUtils.clamp(wb * 0.82, 0.58, 0.86);
       }
-      switchRocketboxClip(rb, clipName, speedMul, 0.30);
+      switchGrab3dClip(rb, clipName, speedMul, 0.22);
     } else if (activeWallBars && rb.actions.has('physio_stretch_full')) {
-      switchRocketboxClip(rb, 'physio_stretch_full', 0.86, 0.40);
+      switchGrab3dClip(rb, 'physio_stretch_full', 0.86, 0.40);
     } else if ((activePulley || activeBalance) && rb.actions.has('physio_rom_test')) {
-      switchRocketboxClip(rb, 'physio_rom_test', 0.88, 0.40);
+      switchGrab3dClip(rb, 'physio_rom_test', 0.88, 0.40);
     } else if (isDrinking && rb.actions.has('drink')) {
-      switchRocketboxClip(rb, 'drink', 0.96, 0.30);
+      switchGrab3dClip(rb, 'drink', 0.96, 0.30);
     } else if (handshakeBlend > 0.18 && rb.actions.has('wave')) {
-      switchRocketboxClip(rb, 'wave', 0.94, 0.26);
+      switchGrab3dClip(rb, 'wave', 0.94, 0.26);
     } else if (isSpeaking && isFppSession && rb.actions.has('talk')) {
-      switchRocketboxClip(rb, 'talk', 0.95, 0.30);
+      switchGrab3dClip(rb, 'talk', 0.95, 0.30);
     } else if (vasPain >= 7 && !hasRelief && !isFppSession && rb.actions.has('idle_hurt')) {
-      switchRocketboxClip(rb, 'idle_hurt', 0.85, 0.42);
+      switchGrab3dClip(rb, 'idle_hurt', 0.85, 0.42);
     } else {
-      // Calm, unhurried idle cycling — prevents jerky clip switching across waiting patients
       rb.idleModeTimer -= dt;
       if (rb.idleModeTimer <= 0) {
         const roll = seedHash(actorSeed + Math.floor(t * 0.3));
@@ -2042,7 +1524,7 @@ function animateRocketboxHumanoid(
         }
       }
       const idleClip = rb.actions.has(rb.idleModeName) ? rb.idleModeName : 'idle_breathe';
-      switchRocketboxClip(rb, idleClip, 0.88, 0.45);
+      switchGrab3dClip(rb, idleClip, 0.88, 0.45);
     }
     const stairAmt = Math.min(1, Math.abs(opts.stairClimb ?? 0));
     const stairDir = opts.stairClimb ?? 0;
@@ -2087,15 +1569,22 @@ function animateRocketboxHumanoid(
     );
     rig.bodyPivot.position.set(
       idleWeightShift,
-      stairBob + duckDrop + gaitDipY + rb.footLiftSmooth,
+      stairBob + duckDrop + gaitDipY,
       0
     );
   }
 
-  // Save procedural base Y so the anti-sink sole guard adds a clean delta instead of erasing duckDrop/gaitDipY!
+  // Save clean procedural base Y so anti-sink sole guard adds footLiftSmooth exactly ONCE (no double-add!)
   const baseBodyPivotY = rig.bodyPivot.position.y;
-  if (lie <= 0.04 && vehDuck < 0.08 && !isBedEdgeSit) {
+  const allowSoleGuard = lie <= 0.04 && sit < 0.25 && wb < 0.08 && vehDuck < 0.08 && !isBedEdgeSit;
+  if (allowSoleGuard) {
     rig.bodyPivot.position.y = baseBodyPivotY + rb.footLiftSmooth;
+  } else {
+    // Smoothly return footLiftSmooth to 0 during walking/seated/lying so it never fights natural stride bounce
+    rb.footLiftSmooth = THREE.MathUtils.damp(rb.footLiftSmooth, 0, 14.0, dt);
+    if (lie <= 0.04 && vehDuck < 0.08 && !isBedEdgeSit && Math.abs(rb.footLiftSmooth) > 1e-4) {
+      rig.bodyPivot.position.y = baseBodyPivotY + rb.footLiftSmooth;
+    }
   }
 
   // Throttle idle/seated background character skeletal updates smoothly (full rate for walking/FPP/rolling/selected)
@@ -2105,26 +1594,30 @@ function animateRocketboxHumanoid(
     isFppSession ||
     isSelected ||
     isActivelyPosturing ||
-    wb > 0.12 ||
+    wb > 0.08 ||
     activeGait ||
     activeParallelBars ||
     activeBike ||
     handshakeBlend > 0.05 ||
     stimAmp > 0.08 ||
-    vehDuck > 0.05;
+    vehDuck > 0.05 ||
+    isDrinking ||
+    holdingFile ||
+    pickingFile ||
+    placingFile;
   rb.mixerAccumDt += dt;
-  const minMixerInterval = isHighPriorityActor ? 0 : humanoidMobileMode ? 0.07 : 0.033;
+  const minMixerInterval = isHighPriorityActor ? 0 : humanoidMobileMode ? 0.05 : 0.033;
   let didMixerUpdate = false;
   if (rb.mixerAccumDt >= minMixerInterval) {
-    rb.mixer.update(Math.min(0.12, rb.mixerAccumDt));
+    rb.mixer.update(Math.min(0.10, rb.mixerAccumDt));
     rb.mixerAccumDt = 0;
     didMixerUpdate = true;
 
     // Single world-matrix refresh per actor per mixer tick (eliminates ~15 redundant cascades!)
     rig.root.updateMatrixWorld(true);
 
-    // Real-time anti-sink sole guard (adds clean delta without wiping stairBob/gaitDipY/duckDrop!)
-    if (lie <= 0.04 && vehDuck < 0.08 && !isBedEdgeSit) {
+    // Real-time anti-sink sole guard (only when calmly standing idle — never fights walk cycle vertical bounce!)
+    if (allowSoleGuard) {
       const fLBone = rig.bones?.FootL?.bone;
       const fRBone = rig.bones?.FootR?.bone;
       if (fLBone && fRBone) {
@@ -2135,20 +1628,18 @@ function animateRocketboxHumanoid(
         const rawSoleUnshifted = soleClearance - rb.footLiftSmooth;
         let targetLift = 0;
         if (rawSoleUnshifted < 0.008) {
-          targetLift = Math.min(0.20, 0.008 - rawSoleUnshifted);
-        } else if (sit < 0.25 && wb < 0.12 && rawSoleUnshifted > 0.032) {
+          targetLift = Math.min(0.18, 0.008 - rawSoleUnshifted);
+        } else if (rawSoleUnshifted > 0.032) {
           targetLift = -Math.min(0.05, rawSoleUnshifted - 0.012);
         }
         rb.footLiftSmooth = THREE.MathUtils.damp(
           rb.footLiftSmooth,
           targetLift,
-          targetLift > rb.footLiftSmooth ? 20.0 : 12.0,
+          targetLift > rb.footLiftSmooth ? 18.0 : 12.0,
           dt
         );
         rig.bodyPivot.position.y = baseBodyPivotY + rb.footLiftSmooth;
       }
-    } else if (vehDuck >= 0.08 || lie > 0.04 || isBedEdgeSit) {
-      rb.footLiftSmooth = THREE.MathUtils.damp(rb.footLiftSmooth, 0, 12.0, dt);
     }
   }
 
@@ -2209,11 +1700,31 @@ function animateRocketboxHumanoid(
   const lArmL = lForearm;
   const lArmR = rForearm;
 
+  const activeDrinkRb = isDrinking && sit < 0.25 && lie < 0.05 && drinkStage !== 'none';
+  const showPickFile = pickingFile && pickElapsedMs >= 500;
+  const showPlaceFile = placingFile && placeElapsedMs < 520 && holdingFile;
+  const activeFileRb =
+    !activeDrinkRb &&
+    sit < 0.25 &&
+    lie < 0.05 &&
+    (showPickFile || showPlaceFile || (holdingFile && !pickingFile && !placingFile));
+
+  if (rig.handCup) {
+    const inHandNow =
+      activeDrinkRb && (drinkStage !== 'filling' || drinkElapsedMs >= 1200);
+    rig.handCup.visible = inHandNow;
+  }
+  if (rig.handFile) {
+    rig.handFile.visible = activeFileRb;
+  }
+
+  const headRef = rig.bones?.Head?.bone;
+
+  // CRITICAL: Gate ALL additive procedural bone rotations strictly inside if (didMixerUpdate)
+  // so rotations are applied freshly once per mixer frame and NEVER accumulate/spin between throttled ticks!
+  if (didMixerUpdate) {
   // === HUMAN BIOMECHANICAL POSTURE SOLVER (fallback when real mocap lying clip isn't active + subtle modest knees while seated) ===
-  if ((!usingRealMocapLying && lie > 0.02) || (sit > 0.35 && !activeBike && rb.isFemale && didMixerUpdate)) {
-    if (!didMixerUpdate) {
-      rig.root.updateMatrixWorld(true);
-    }
+  if ((!usingRealMocapLying && lie > 0.02) || (sit > 0.35 && !activeBike && rb.isFemale)) {
     rig.bodyPivot.getWorldQuaternion(_pivotWorldQ);
     _pivotRight.set(1, 0, 0).applyQuaternion(_pivotWorldQ).normalize();
     _pivotUp.set(0, 1, 0).applyQuaternion(_pivotWorldQ).normalize();
@@ -2329,24 +1840,22 @@ function animateRocketboxHumanoid(
         rotateBonePivotAxis(reachArmL, _pivotRight, -0.68 * rollAct);
       }
     } else if (sit > 0.35 && !activeBike && rb.isFemale) {
-      // Gentle modest knee alignment ONLY — preserve Rocketbox's natural mocap seated arms, hands & torso!
+      // Gentle modest knee alignment while preserving Grab3D's natural seated torso & arms
       rotateBonePivotAxis(uLegL, _pivotFwd, -0.045);
       rotateBonePivotAxis(uLegR, _pivotFwd, 0.045);
     }
   }
 
-  // Subtle calm clinical gait & gentle lying breathing overlays on top of native Rocketbox clips
+  // Subtle natural calm breathing & gentle clinical gait overlays layered cleanly once per mixer tick
   if (usingRealMocapLying && lie > 0.28) {
-    if (!didMixerUpdate) rig.root.updateMatrixWorld(true);
     rig.bodyPivot.getWorldQuaternion(_pivotWorldQ);
     _pivotRight.set(1, 0, 0).applyQuaternion(_pivotWorldQ).normalize();
     const calmBreath = Math.sin(t * 1.45 + phaseOff);
-    rotateBonePivotAxis(chestBone, _pivotRight, -0.015 * calmBreath * lieSmooth);
-  } else if (lie <= 0.02 && sit <= 0.35 && (wb > 0.12 || activeGait) && !activeParallelBars) {
+    rotateBonePivotAxis(chestBone, _pivotRight, -0.020 * calmBreath * lieSmooth);
+  } else if (lie <= 0.02 && sit <= 0.35 && (wb > 0.08 || activeGait) && !activeParallelBars) {
     const effGaitLimb =
       gaitProfile === 'normal' && age >= 60 ? 'elderly' : gaitProfile;
     if (effGaitLimb !== 'normal') {
-      if (!didMixerUpdate) rig.root.updateMatrixWorld(true);
       rig.bodyPivot.getWorldQuaternion(_pivotWorldQ);
       _pivotRight.set(1, 0, 0).applyQuaternion(_pivotWorldQ).normalize();
       _pivotFwd.set(0, 0, 1).applyQuaternion(_pivotWorldQ).normalize();
@@ -2370,28 +1879,15 @@ function animateRocketboxHumanoid(
         rotateBonePivotAxis(spineBone, _pivotFwd, 0.035 * painSwing * wb);
       }
     }
+  } else if (lie <= 0.02 && wb <= 0.08 && !activeGait && !activeWallBars && !activePulley && !activeBalance) {
+    // Gentle subtle breathing lift on calm standing & seated idle characters
+    rig.bodyPivot.getWorldQuaternion(_pivotWorldQ);
+    _pivotRight.set(1, 0, 0).applyQuaternion(_pivotWorldQ).normalize();
+    const idleBreath = Math.sin(t * 1.65 + phaseOff);
+    rotateBonePivotAxis(chestBone, _pivotRight, -0.016 * idleBreath);
   }
 
-  // Realistic world-axis hand props & articulated drinking / typing / file-carrying on Rocketbox rigs
-  const activeDrinkRb = isDrinking && sit < 0.25 && lie < 0.05 && drinkStage !== 'none';
-  const showPickFile = pickingFile && pickElapsedMs >= 500;
-  const showPlaceFile = placingFile && placeElapsedMs < 520 && holdingFile;
-  const activeFileRb =
-    !activeDrinkRb &&
-    sit < 0.25 &&
-    lie < 0.05 &&
-    (showPickFile || showPlaceFile || (holdingFile && !pickingFile && !placingFile));
-
-  if (rig.handCup) {
-    // During 'filling' (0..1240ms) the cup sits on the drip tray under the spout; once full (~1240ms)
-    // the drinker grasps the cup in hand, lifts it to mouth to sip, drains water, then returns it!
-    const inHandNow =
-      activeDrinkRb && (drinkStage !== 'filling' || drinkElapsedMs >= 1200);
-    rig.handCup.visible = inHandNow;
-  }
-  if (rig.handFile) {
-    rig.handFile.visible = activeFileRb;
-  }
+  // Realistic world-axis hand props & articulated drinking / typing / file-carrying on Grab3D rigs
 
   let drinkHeadBackPitch = 0;
   if (activeDrinkRb && rUpperArm && rForearm && rHand) {
@@ -2449,7 +1945,7 @@ function animateRocketboxHumanoid(
       const cupOffsetZ = 0.04;
       _tmpVec.set(cupOffsetX, cupOffsetY, cupOffsetZ);
       rig.handCup.position.set(0, 0, 0);
-      rig.handCup.position.add(_tmpVec.multiplyScalar(0.35));
+      rig.handCup.position.add(_tmpVec.multiplyScalar(0.35 * rb.handScaleComp));
       // Negative X tilts top of cup back toward face (+Z is forward, -Z is mouth)
       rb.handCupPivot.rotation.set(-cupTilt, 0, 0);
       if (rb.handCupWater) {
@@ -2472,7 +1968,7 @@ function animateRocketboxHumanoid(
       rHand.getWorldQuaternion(_parentWorldQ);
       rig.handFile.quaternion.copy(_parentWorldQ.invert()).multiply(rig.root.quaternion);
       rig.handFile.rotation.x += 0.22;
-      rig.handFile.position.set(0.01, -0.02, 0.04);
+      rig.handFile.position.set(0.01 * rb.handScaleComp, -0.02 * rb.handScaleComp, 0.04 * rb.handScaleComp);
     }
   } else if (sit > 0.4 && lie <= 0.02 && !activeBike && seatedActivity === 'typing' && rForearm && lForearm) {
     // Synchronized subtle alternating keyboard typing motion on top of work_table clip
@@ -2491,46 +1987,7 @@ function animateRocketboxHumanoid(
     rotateBoneWorldAxis(rForearm, 0, 1, 0, writeY);
   }
 
-  // Layer ARKit facial blendshapes (skip heavy per-vertex morph math for distant/background actors on mobile)
-  const updateMorphs =
-    rb.morphMeshes.length > 0 &&
-    (!humanoidMobileMode || isFppSession || isSelected || isSpeaking || handshakeBlend > 0.05 || stimAmp > 0.1);
-  if (updateMorphs) {
-    rb.morphSkipTick = (rb.morphSkipTick + 1) & 3;
-    const doMorphNow = isFppSession || isSpeaking || !humanoidMobileMode || rb.morphSkipTick === 0;
-    if (doMorphNow) {
-      const blinkCycle = (t * 0.38 + phaseOff * 1.9) % 1;
-      const blinkVal =
-        blinkCycle > 0.94 && blinkCycle < 0.985
-          ? Math.sin(((blinkCycle - 0.94) / 0.045) * Math.PI)
-          : 0;
-      const discomfort =
-        Math.min(1, vasPain / 10) * (hasRelief ? 0.22 : 0.68) + stimAmp * 0.42;
-      const smileVal = THREE.MathUtils.clamp(
-        handshakeSmile * 0.9 + (hasRelief ? 0.26 : 0) - discomfort * 0.28,
-        0,
-        0.95
-      );
-      const frownVal = THREE.MathUtils.clamp(discomfort * 0.62 - handshakeSmile * 0.45, 0, 0.78);
-      const talkOpen = isSpeaking
-        ? Math.max(0, Math.sin(t * 13.5 + phaseOff)) * 0.42
-        : 0;
-
-      setMorph(rb.morphMeshes, 'AK_09_EyeBlinkLeft', blinkVal);
-      setMorph(rb.morphMeshes, 'AK_10_EyeBlinkRight', blinkVal);
-      setMorph(rb.morphMeshes, 'AK_44_MouthSmileLeft', smileVal);
-      setMorph(rb.morphMeshes, 'AK_45_MouthSmileRight', smileVal);
-      setMorph(rb.morphMeshes, 'AK_01_BrowDownLeft', frownVal * 0.78);
-      setMorph(rb.morphMeshes, 'AK_02_BrowDownRight', frownVal * 0.78);
-      setMorph(rb.morphMeshes, 'AK_30_MouthFrownLeft', frownVal * 0.65);
-      setMorph(rb.morphMeshes, 'AK_31_MouthFrownRight', frownVal * 0.65);
-      setMorph(rb.morphMeshes, 'AK_25_JawOpen', talkOpen);
-      setMorph(rb.morphMeshes, 'AA_VI_10_aa', talkOpen * 0.7);
-    }
-  }
-
-  // Natural axis-agnostic head posture & eye-contact layered cleanly on top of Bip01 bones
-  const headRef = rig.bones?.Head?.bone;
+  // Grab3D High Detail characters have no facial morph targets; head posture & eye-contact are layered on the Head bone.
   const gTarget = attentionActive && attentionTargetWorld ? attentionTargetWorld : lookTargetWorld;
   if (headRef && headRef.parent) {
     let applyYaw = 0;
@@ -2562,7 +2019,7 @@ function animateRocketboxHumanoid(
       headRef.quaternion.copy(_parentWorldQ.invert()).multiply(_headWorldQ);
     } else if (gTarget && lie < 0.35 && (isFppSession || handshakeBlend > 0.1 || attentionActive || Boolean(lookTargetWorld))) {
       rig.root.getWorldPosition(_tmpVec);
-      const eyeY = _tmpVec.y + (rb.isChild ? 0.96 : sit > 0.35 ? 1.12 : 1.38);
+      const eyeY = _tmpVec.y + (rb.isToddler ? 0.62 : rb.isChild ? 0.96 : sit > 0.35 ? 1.12 : 1.38);
       _lookTarget.set(gTarget.x - _tmpVec.x, gTarget.y - eyeY, gTarget.z - _tmpVec.z);
       if (_lookTarget.lengthSq() > 0.04) {
         const targetYaw = Math.atan2(_lookTarget.x, _lookTarget.z);
@@ -2597,6 +2054,7 @@ function animateRocketboxHumanoid(
       headRef.quaternion.copy(_parentWorldQ.invert()).multiply(_headWorldQ);
     }
   }
+  } // end if (didMixerUpdate) bone overlay guard
 
   // Two-way real-time GRAVITY + Mattress/Backrest/Pillow Contact Solver (runs AFTER clips, rolls & head turns!):
   // Exact single-source-of-truth physics: lifts UP if sinking AND pulls DOWN by gravity if floating/flying!
@@ -2627,14 +2085,15 @@ function animateRocketboxHumanoid(
         return mattressTopY;
       };
 
+      const bodyRadScale = rb.isToddler ? 0.72 : rb.isChild ? 0.86 : 1.0;
       const contactBones: Array<{ bone: THREE.Object3D | undefined; r: number }> = [
-        { bone: headRef, r: (proneBlend > 0.4 ? 0.088 : 0.095) * rb.scaleY },
-        { bone: rig.bones?.Chest?.bone, r: 0.088 * rb.scaleXZ },
-        { bone: rig.bones?.Hips?.bone, r: 0.088 * rb.scaleXZ },
-        { bone: rig.bones?.UpperArmL?.bone, r: 0.065 * rb.scaleXZ },
-        { bone: rig.bones?.UpperArmR?.bone, r: 0.065 * rb.scaleXZ },
-        { bone: rig.bones?.FootL?.bone, r: 0.045 * rb.scaleY },
-        { bone: rig.bones?.FootR?.bone, r: 0.045 * rb.scaleY },
+        { bone: headRef, r: (proneBlend > 0.4 ? 0.088 : 0.095) * rb.scaleY * (rb.isToddler ? 0.92 : 1.0) },
+        { bone: rig.bones?.Chest?.bone, r: 0.088 * rb.scaleXZ * bodyRadScale },
+        { bone: rig.bones?.Hips?.bone, r: 0.088 * rb.scaleXZ * bodyRadScale },
+        { bone: rig.bones?.UpperArmL?.bone, r: 0.065 * rb.scaleXZ * bodyRadScale },
+        { bone: rig.bones?.UpperArmR?.bone, r: 0.065 * rb.scaleXZ * bodyRadScale },
+        { bone: rig.bones?.FootL?.bone, r: 0.045 * rb.scaleY * bodyRadScale },
+        { bone: rig.bones?.FootR?.bone, r: 0.045 * rb.scaleY * bodyRadScale },
       ];
 
       let minGap = Infinity;
@@ -2667,10 +2126,10 @@ function seedHash(n: number): number {
 }
 
 export function createHumanoid3D(appearance: HumanoidAppearance): HumanoidRig {
-  // Prefer rigged Microsoft Rocketbox GLB avatars when loaded!
-  const rbRig = createRocketboxHumanoidRig(appearance);
-  if (rbRig) {
-    return rbRig;
+  // Prefer rigged Grab3D High Detail GLB avatars when loaded
+  const g3dRig = createGrab3dHumanoidRig(appearance);
+  if (g3dRig) {
+    return g3dRig;
   }
 
   const g = getGeoms();
@@ -3433,8 +2892,8 @@ export function animateHumanoid3D(
     stimSpike = 0,
   } = opts;
 
-  if (rig.isSkinnedGlb && rig.rbState) {
-    animateRocketboxHumanoid(rig, opts);
+  if (rig.isSkinnedGlb && rig.g3dState) {
+    animateGrab3dHumanoid(rig, opts);
     return;
   }
 
@@ -3708,9 +3167,9 @@ export function animateHumanoid3D(
 }
 
 export function disposeHumanoid3D(rig: HumanoidRig) {
-  if (rig.rbState) {
-    rig.rbState.mixer.stopAllAction();
-    rig.rbState.mixer.uncacheRoot(rig.rbState.mixer.getRoot());
+  if (rig.g3dState) {
+    rig.g3dState.mixer.stopAllAction();
+    rig.g3dState.mixer.uncacheRoot(rig.g3dState.mixer.getRoot());
   }
   const mats = rig.root.userData.ownedMats as THREE.Material[] | undefined;
   if (mats) {

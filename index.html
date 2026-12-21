@@ -59,7 +59,7 @@
     </div>
     <script>
       (function () {
-        var BUILD_V = '2026-12-19-v8';
+        var BUILD_V = '2026-12-21-v10';
         try {
           var host = location.hostname || '';
           var isDev = host === 'localhost' || host === '127.0.0.1' || host.indexOf('ais-dev-') === 0;
@@ -71,8 +71,8 @@
                 for (var i = 0; i < keys.length; i++) {
                   var k = keys[i];
                   if (
-                    (k.indexOf('therason-clinic-shell-') === 0 && k !== 'therason-clinic-shell-v8') ||
-                    (k.indexOf('therason-clinic-assets-') === 0 && k !== 'therason-clinic-assets-v8') ||
+                    (k.indexOf('therason-clinic-shell-') === 0 && k !== 'therason-clinic-shell-v10') ||
+                    (k.indexOf('therason-clinic-assets-') === 0 && k !== 'therason-clinic-assets-v12') ||
                     k === 'therason-clinic-fonts-v1'
                   ) {
                     caches.delete(k);

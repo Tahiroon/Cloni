@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>تقرير Grab3D وإصلاح الحركات — THERASON CLINIC</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --bg: #f1f5f9;
+        --paper: #ffffff;
+        --ink: #0f172a;
+        --muted: #475569;
+        --accent: #0369a1;
+        --accent-soft: #e0f2fe;
+        --ok: #047857;
+        --ok-soft: #d1fae5;
+        --border: #cbd5e1;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+        line-height: 1.7;
+        font-size: 14px;
+      }
+      .wrap {
+        max-width: 920px;
+        margin: 24px auto;
+        padding: 0 16px 40px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+        justify-content: flex-end;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 16px;
+        border-radius: 10px;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: var(--paper);
+        color: var(--ink);
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      .paper {
+        background: var(--paper);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 28px 32px;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+      }
+      header {
+        border-bottom: 2px solid var(--accent-soft);
+        padding-bottom: 16px;
+        margin-bottom: 22px;
+      }
+      .eyebrow {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--accent);
+        margin-bottom: 4px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 24px;
+        line-height: 1.35;
+      }
+      .meta {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      h2 {
+        margin: 26px 0 10px;
+        font-size: 17px;
+        color: var(--accent);
+        border-right: 4px solid var(--accent);
+        padding-right: 10px;
+      }
+      h3 {
+        margin: 16px 0 6px;
+        font-size: 14.5px;
+        color: var(--ink);
+      }
+      p { margin: 6px 0 10px; color: var(--muted); }
+      ul { margin: 6px 0 12px; padding-right: 20px; color: var(--muted); }
+      li { margin-bottom: 4px; }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 10px;
+        margin: 14px 0 18px;
+      }
+      .kpi {
+        background: #f8fafc;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px 14px;
+      }
+      .kpi .label { font-size: 11.5px; color: var(--muted); }
+      .kpi .value { font-size: 20px; font-weight: 800; color: var(--ink); margin-top: 2px; }
+      .kpi.ok .value { color: var(--ok); }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 10px 0 16px;
+        font-size: 12.5px;
+      }
+      th, td {
+        border: 1px solid var(--border);
+        padding: 7px 9px;
+        text-align: right;
+      }
+      th {
+        background: var(--accent-soft);
+        color: var(--ink);
+        font-weight: 700;
+      }
+      tr:nth-child(even) td { background: #f8fafc; }
+      code {
+        background: #f1f5f9;
+        color: #0f172a;
+        padding: 1px 5px;
+        border-radius: 5px;
+        font-size: 12px;
+        direction: ltr;
+        unicode-bidi: isolate;
+        display: inline-block;
+      }
+      .badge-ok {
+        display: inline-block;
+        background: var(--ok-soft);
+        color: var(--ok);
+        font-weight: 700;
+        font-size: 11.5px;
+        padding: 1px 8px;
+        border-radius: 999px;
+      }
+      .bug {
+        background: #f8fafc;
+        border: 1px solid var(--border);
+        border-right: 4px solid #0284c7;
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin: 10px 0;
+      }
+      @media print {
+        body { background: #fff; }
+        .actions { display: none; }
+        .paper { box-shadow: none; border: none; padding: 0; }
+        .wrap { margin: 0; max-width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="actions">
+        <a class="btn" href="/reports/therason_grab3d_report.md" download="therason_grab3d_report.md">تحميل ملف Markdown</a>
+        <button class="btn btn-primary" onclick="window.print()">طباعة / حفظ كـ PDF</button>
+      </div>
+      <div class="paper">
+        <header>
+          <div class="eyebrow">THERASON CLINIC — تقرير فني مختصر</div>
+          <h1>الانتقال إلى شخصيات Grab3D وإصلاح أخطاء المشي والحركات</h1>
+          <div class="meta">التاريخ: 21 ديسمبر 2026 &nbsp;|&nbsp; إصدار الكاش: <code>v12</code> للأصول / <code>2026-12-21-v10</code> للتطبيق</div>
+        </header>
+
+        <div class="kpis">
+          <div class="kpi ok"><div class="label">بقايا Rocketbox القديمة</div><div class="value">0 ملفات</div></div>
+          <div class="kpi"><div class="label">الشخصيات الـ13 (Primary)</div><div class="value">3.28 MB</div></div>
+          <div class="kpi"><div class="label">نسخة الهواتف (LOD)</div><div class="value">1.80 MB</div></div>
+          <div class="kpi ok"><div class="label">حزم الحركات الـ4</div><div class="value">1.58 MB</div></div>
+          <div class="kpi ok"><div class="label">فجوة الحلقة / الانقلابات</div><div class="value">0.00° / 0</div></div>
+        </div>
+
+        <h2>1. حذف النسخة القديمة</h2>
+        <ul>
+          <li>حذف مجلد <code>public/models/rocketbox/</code> بالكامل (16 شخصية و4 حزم حركات وملفات الترخيص — بإجمالي <strong>8.8 MB</strong>).</li>
+          <li>إلغاء عائلة Cozy Villagers وتنظيف كل مراجع <code>rocketbox</code> و<code>rb_</code> و<code>Bip01</code> من الكود وملفات الـService Worker.</li>
+        </ul>
+
+        <h2>2. ضغط شخصيات Grab3D الـ13</h2>
+        <p>تم تقليل المثلثات مع حماية المفاصل وخرائط الـUV، وضغط الخامات إلى WebP، وضغط الهندسة بـMeshopt مع توفير نسخة LOD للهواتف محدودة الذاكرة، وإزالة حقائب الظهر من <code>child</code> و<code>teen_girl</code>، مع الاكتفاء بظل تلامس خفيف بدلاً من الظلال الثقيلة.</p>
+        <table>
+          <thead>
+            <tr><th>الشخصية</th><th>الأصلي</th><th>الأساسي (مثلثات / حجم)</th><th>LOD (مثلثات / حجم)</th><th>ملاحظات</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>doctor</code></td><td>12.43 MB</td><td>10,996 / 277.1 KB</td><td>4,800 / 151.4 KB</td><td>مرجع الهيكل الذكوري</td></tr>
+            <tr><td><code>nurse</code></td><td>11.80 MB</td><td>10,497 / 285.5 KB</td><td>4,598 / 154.8 KB</td><td>مرجع الهيكل الأنثوي</td></tr>
+            <tr><td><code>scientist</code></td><td>14.50 MB</td><td>10,500 / 245.9 KB</td><td>4,598 / 138.2 KB</td><td>—</td></tr>
+            <tr><td><code>teacher</code></td><td>13.63 MB</td><td>10,498 / 206.4 KB</td><td>4,598 / 114.3 KB</td><td>—</td></tr>
+            <tr><td><code>casual_man</code></td><td>12.45 MB</td><td>10,999 / 275.2 KB</td><td>4,797 / 161.0 KB</td><td>54 عظمة</td></tr>
+            <tr><td><code>casual_woman</code></td><td>12.41 MB</td><td>11,000 / 300.8 KB</td><td>4,800 / 175.7 KB</td><td>54 عظمة</td></tr>
+            <tr><td><code>elderly_man</code></td><td>13.40 MB</td><td>10,500 / 289.1 KB</td><td>4,600 / 145.9 KB</td><td>—</td></tr>
+            <tr><td><code>elderly_woman</code></td><td>13.68 MB</td><td>10,492 / 238.1 KB</td><td>4,578 / 130.0 KB</td><td>—</td></tr>
+            <tr><td><code>child</code></td><td>13.35 MB</td><td>9,985 / 363.2 KB</td><td>4,396 / 179.7 KB</td><td>إزالة حقيبة الظهر</td></tr>
+            <tr><td><code>baby_toddler</code></td><td>14.03 MB</td><td>8,934 / 238.8 KB</td><td>3,978 / 122.5 KB</td><td>مقياس أرض/سرير مضبوط</td></tr>
+            <tr><td><code>teenager</code></td><td>13.40 MB</td><td>9,998 / 227.6 KB</td><td>4,494 / 126.3 KB</td><td>—</td></tr>
+            <tr><td><code>teen_girl</code></td><td>13.80 MB</td><td>9,996 / 211.4 KB</td><td>4,500 / 126.6 KB</td><td>إزالة حقيبة الظهر</td></tr>
+            <tr><td><code>female_athlete</code></td><td>12.80 MB</td><td>10,500 / 195.8 KB</td><td>4,600 / 116.5 KB</td><td>—</td></tr>
+            <tr><td><strong>الإجمالي</strong></td><td><strong>171.7 MB</strong></td><td><strong>3,354.9 KB (3.28 MB)</strong></td><td><strong>1,842.8 KB (1.80 MB)</strong></td><td><span class="badge-ok">انخفاض ~98%</span></td></tr>
+          </tbody>
+        </table>
+
+        <h2>3. أخطاء المشي والحركات التي تم تشخيصها وإصلاحها</h2>
+        <div class="bug">
+          <h3>#1 اختلاف اتجاهات العظام المحلية (50°–180°) في 11 من أصل 13 شخصية</h3>
+          <p><strong>الحل:</strong> بناء محرك <code>retargetClipToCharacter</code> لإعادة استهداف الحركة عالمياً حسب وضعية الراحة الفعلية لكل شخصية (World-Space Rest-Pose Retargeting) مع كشف الهيكل المرجعي عبر <code>glbRegistry.getAnimScene</code>، ويُخزَّن الناتج مرة واحدة لكل شخصية ويُشارك بين كل النسخ.</p>
+        </div>
+        <div class="bug">
+          <h3>#2 قفزات حادة وفجوات إغلاق حلقات في حزم الحركات</h3>
+          <p><strong>الحل:</strong> إعادة بناء الحركات الأصلية (30fps)، وتطبيق دمج كوزاين ناعم على ذيل الحلقات لمنع القفزة في آخر إطار (<code>sit_chair_idle</code> هبطت من 33.8° إلى <strong>9.2°</strong>، و<code>walk_limp</code> من فجوة 83.2° إلى <strong>0.00°</strong> وأقصى خطوة <strong>18.1°</strong>)، مع ضغط <code>Int16</code> normalized وإزالة الانقلابات تماماً (<code>neg = 0</code>).</p>
+        </div>
+        <div class="bug">
+          <h3>#3 تراكم دورانات العظام الإجرائية بين الإطارات</h3>
+          <p><strong>الحل:</strong> حصر كل التعديلات الإجرائية (الميلان، التنفس، الشرب، حمل الملف، الكتابة، التفات الرأس) بالكامل داخل <code>if (didMixerUpdate)</code> لمنع أي تراكم أو دوران عشوائي للرأس أو الأذرع.</p>
+        </div>
+        <div class="bug">
+          <h3>#4 مضاعفة <code>footLiftSmooth</code> ومقاومته لدورة المشي</h3>
+          <p><strong>الحل:</strong> حذف الإضافة المزدوجة وحصر مانع غرق القدمين على وضع الوقوف الساكن فقط وإعادته تدريجياً للصفر أثناء المشي.</p>
+        </div>
+        <div class="bug">
+          <h3>#5 تداخل الحركات عند الانتقال</h3>
+          <p><strong>الحل:</strong> إيقاف وتلاشي جميع المقاطع النشطة الأخرى في <code>switchGrab3dClip</code> مع ضبط التكرار اللانهائي السليم وسرعات مشي متزنة.</p>
+        </div>
+
+        <h2>4. نتائج حزم الحركات النهائية</h2>
+        <table>
+          <thead>
+            <tr><th>الحزمة</th><th>الحجم</th><th>الحركة</th><th>إطارات / مدة</th><th>أقصى خطوة</th><th>فجوة الحلقة</th><th>الانقلابات</th></tr>
+          </thead>
+          <tbody>
+            <tr><td rowspan="3"><code>base_male.glb</code></td><td rowspan="3">317.6 KB</td><td><code>native_walk</code></td><td>31 / 1.00s</td><td>17.1°</td><td>0.00°</td><td>0</td></tr>
+            <tr><td><code>walk</code> / <code>stroll</code></td><td>25–32 / 1.20–1.57s</td><td>14.0°–15.0°</td><td>0.00°</td><td>0</td></tr>
+            <tr><td><code>sit_chair_idle</code></td><td>145 / 12.00s</td><td>6.4°</td><td>0.00°</td><td>0</td></tr>
+            <tr><td rowspan="3"><code>base_female.glb</code></td><td rowspan="3">325.0 KB</td><td><code>native_walk</code></td><td>31 / 1.00s</td><td>17.3°</td><td>0.00°</td><td>0</td></tr>
+            <tr><td><code>walk</code> / <code>stroll</code></td><td>25–29 / 1.20–1.40s</td><td>13.1°–14.1°</td><td>0.00°</td><td>0</td></tr>
+            <tr><td><code>sit_chair_idle</code></td><td>145 / 12.00s</td><td>9.2°</td><td>0.00°</td><td>0</td></tr>
+            <tr><td rowspan="2"><code>clinical_male.glb</code></td><td rowspan="2">488.5 KB</td><td><code>lie_sleep</code> / <code>bed_supine_idle</code></td><td>21–44 / 1.65–3.55s</td><td>0.0°–17.4°</td><td>0.00°</td><td>0</td></tr>
+            <tr><td><code>walk_limp</code></td><td>167 / 8.30s</td><td>18.1°</td><td>0.00°</td><td>0</td></tr>
+            <tr><td><code>clinical_female.glb</code></td><td>489.8 KB</td><td><code>lie_sleep</code> / <code>walk_limp</code></td><td>21–167</td><td>0.0°–18.1°</td><td>0.00°</td><td>0</td></tr>
+          </tbody>
+        </table>
+
+        <h2>5. ملاحظات ختامية</h2>
+        <ul>
+          <li>التحميل الكلي لكل جهاز: <strong>~4.86 MB</strong> للكمبيوتر والهواتف الحديثة، أو <strong>~3.38 MB</strong> للهواتف ضعيفة الذاكرة (LOD).</li>
+          <li>شخصيات Grab3D لا تضم Morph Targets لتعبيرات الوجه أو الأصابع المنفردة؛ يتم تمثيل التفاعل عبر حركة الرأس والنظر والتنفس.</li>
+          <li>تم تحديث الكاش في المتصفح وService Worker تلقائياً إلى <code>v12</code> / <code>2026-12-21-v10</code> لضمان جلب الحزم الجديدة فوراً.</li>
+        </ul>
+      </div>
+    </div>
+  </body>
+</html>

@@ -42,7 +42,7 @@ import {
   disposeHumanoid3D,
   hashActorId,
   HumanoidRig,
-  isRocketboxReadyForAppearance,
+  isGrab3dReadyForAppearance,
   setHumanoidMobileMode,
 } from '../engine3d/humanoid3d';
 import {
@@ -2817,12 +2817,14 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
     // Pre-allocated PointLight Pool (wall-wash & lamp halos illuminate secondary fixtures at 0 shader cost)
     const SMART_LIGHT_POOL_SIZE = isSoftwareGl ? 2 : isMobileGpu ? 2 : 4;
-    const baseShadowIntervalMs = isLowMemMobile ? 220 : isMobileGpu ? 160 : 60;
+    // Grab3D characters use lightweight contact shadows, so static building/furniture shadow maps don't need 16Hz updates
+    const baseShadowIntervalMs = isLowMemMobile ? 320 : isMobileGpu ? 240 : 120;
     let shadowIntervalMs = baseShadowIntervalMs;
     const smartLightPool: THREE.PointLight[] = [];
     for (let i = 0; i < SMART_LIGHT_POOL_SIZE; i++) {
       const pl = new THREE.PointLight(0xffdfb0, 0, 14, 1.0);
       pl.castShadow = false;
+      pl.visible = false;
       pl.position.set(14, 2.2, 14);
       lightsLayer.add(pl);
       smartLightPool.push(pl);
@@ -3444,8 +3446,13 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           pl.intensity = THREE.MathUtils.damp(pl.intensity, t.intensity, 7.5, dt);
           pl.distance = t.distance;
           pl.decay = t.decay;
+          pl.visible = pl.intensity > 0.004;
         } else {
           pl.intensity = THREE.MathUtils.damp(pl.intensity, 0, 8.5, dt);
+          if (pl.intensity <= 0.004) {
+            pl.intensity = 0;
+            pl.visible = false;
+          }
         }
       }
     };
@@ -5544,7 +5551,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
           isStaff: false,
           ...pbrCharMaps,
         };
-        if (entry && !entry.rig.isSkinnedGlb && isRocketboxReadyForAppearance(pAppearance)) {
+        if (entry && !entry.rig.isSkinnedGlb && isGrab3dReadyForAppearance(pAppearance)) {
           const upgraded = createHumanoid3D(pAppearance);
           if (upgraded.isSkinnedGlb) {
             upgraded.root.position.copy(entry.rig.root.position);
@@ -6759,7 +6766,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
         let entry = staffRigs.get(s.id);
         const needsRbUpgrade = Boolean(
-          entry && !entry.rig.isSkinnedGlb && isRocketboxReadyForAppearance(staffAppearance)
+          entry && !entry.rig.isSkinnedGlb && isGrab3dReadyForAppearance(staffAppearance)
         );
         if (entry && (entry.appearanceKey !== appearanceKey || needsRbUpgrade)) {
           actorsLayer.remove(entry.rig.root);
@@ -7029,15 +7036,16 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
                 !curPatients.some((pt) => pt.state === 'arriving') &&
                 deskItem
               ) {
-                const busyCoolers = new Set(
-                  curPatients
-                    .filter(
-                      (pt) =>
-                        (pt.state === 'walking_to_water' || pt.state === 'drinking_water') &&
-                        pt.waterCoolerId
-                    )
-                    .map((pt) => pt.waterCoolerId!)
-                );
+                const busyCoolers = new Set<string>();
+                for (let pi = 0; pi < curPatients.length; pi++) {
+                  const pt = curPatients[pi];
+                  if (
+                    (pt.state === 'walking_to_water' || pt.state === 'drinking_water') &&
+                    pt.waterCoolerId
+                  ) {
+                    busyCoolers.add(pt.waterCoolerId);
+                  }
+                }
 
                 let chosenCooler: {
                   id: string;
@@ -8714,6 +8722,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
 
     let perfAvgDt = 0.016;
     let perfWindowStartMs = 0;
+    let hiddenTimerId: ReturnType<typeof setTimeout> | null = null;
     let overviewWindFlip = false;
 
     const tick = () => {
@@ -8721,7 +8730,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       if (document.hidden) {
         wasDocHidden = true;
         if (isSoftwareGl) {
-          setTimeout(tick, 250);
+          hiddenTimerId = setTimeout(tick, 250);
         } else {
           rafId = requestAnimationFrame(tick);
         }
@@ -8730,7 +8739,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       if (isContextLost || gl.isContextLost()) {
         isContextLost = true;
         if (isSoftwareGl) {
-          setTimeout(tick, 250);
+          hiddenTimerId = setTimeout(tick, 250);
         } else {
           rafId = requestAnimationFrame(tick);
         }
@@ -8745,9 +8754,32 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       const dt = Math.min(0.08, Math.max(0.001, rawDt));
       lastMs = nowMs;
 
-      // Keep full native visual sharpness at all times (performance wins come strictly from lossless CPU/GPU optimizations)
+      // Calm hysteresis-guarded adaptive DPR (never thrashes; respects user's 'high' quality preference)
       if (!isSoftwareGl && rawDt > 0.004 && rawDt < 0.15) {
         perfAvgDt = perfAvgDt * 0.92 + rawDt * 0.08;
+        if (perfWindowStartMs === 0) perfWindowStartMs = nowMs;
+        if (nowMs - perfWindowStartMs >= 2000) {
+          perfWindowStartMs = nowMs;
+          const qNow = latestRef.current.graphicsQuality || 'balanced';
+          if (qNow !== 'high') {
+            let nextScale = adaptiveDprScale;
+            if (perfAvgDt > 0.038 && adaptiveDprScale > 0.72) {
+              nextScale = Math.max(0.72, adaptiveDprScale - 0.10);
+            } else if (perfAvgDt < 0.018 && adaptiveDprScale < 1.0) {
+              nextScale = Math.min(1.0, adaptiveDprScale + 0.08);
+            }
+            if (Math.abs(nextScale - adaptiveDprScale) >= 0.01) {
+              adaptiveDprScale = nextScale;
+              const nextDpr = getTargetDpr(containerW, containerH);
+              renderer.setPixelRatio(nextDpr);
+              renderer.setSize(containerW, containerH);
+            }
+          } else if (adaptiveDprScale !== 1.0) {
+            adaptiveDprScale = 1.0;
+            renderer.setPixelRatio(getTargetDpr(containerW, containerH));
+            renderer.setSize(containerW, containerH);
+          }
+        }
       }
 
       const cs = camStateRef.current;
@@ -10165,7 +10197,14 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         }
 
         totalStim = THREE.MathUtils.clamp(totalStim, 0, 1.25);
-        const fppPatient = latestRef.current.patients.find((pt) => pt.id === curFppId);
+        let fppPatient: PatientEntity | undefined;
+        const _curPts = latestRef.current.patients;
+        for (let pi = 0; pi < _curPts.length; pi++) {
+          if (_curPts[pi].id === curFppId) {
+            fppPatient = _curPts[pi];
+            break;
+          }
+        }
         const isFemalePatient = fppPatient?.clinicalCase.gender === 'female';
         if (totalStim < 0.24) {
           fppStimState.lastVoiceLevel = 0;
@@ -11295,6 +11334,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
             deployedClinicEquipLayer.remove(dEntry.handle.group);
             dEntry.handle.dispose();
             deployedClinicEquipMap.delete(depKey);
+            clinicProbeTargetsPool.delete(depKey);
           }
         }
         deployedClinicEquipLayer.visible = deployedClinicEquipMap.size > 0;
@@ -11323,7 +11363,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
         }
 
         if (renderer.shadowMap.enabled) {
-          const isoShadowCadence = effectiveLodZoom < 0.82 ? Math.max(shadowIntervalMs, 75) : shadowIntervalMs;
+          const isoShadowCadence = effectiveLodZoom < 0.82 ? Math.max(shadowIntervalMs, 180) : shadowIntervalMs;
           if (shadowsDirty || (actorsOrEquipMoving && nowMs - lastShadowUpdateMs >= isoShadowCadence)) {
             renderer.shadowMap.needsUpdate = true;
             lastShadowUpdateMs = nowMs;
@@ -11360,6 +11400,7 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       unsubGlb();
       unsubAssetLoaded();
       if (initStepRafId) cancelAnimationFrame(initStepRafId);
+      if (hiddenTimerId) clearTimeout(hiddenTimerId);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       sceneHooksRef.current = null;
@@ -11379,6 +11420,10 @@ export const ClinicCanvas: React.FC<ClinicCanvasProps> = React.memo(({
       fppEquipBayMap.clear();
       for (const dEntry of deployedClinicEquipMap.values()) dEntry.handle.dispose();
       deployedClinicEquipMap.clear();
+      clinicProbeTargetsPool.clear();
+      deployedInstanceIdsScratch.clear();
+      activeDeployedKeysScratch.clear();
+      doorActorsScratch.length = 0;
       fppDropRingGeom.dispose();
       fppDropRingMat.dispose();
       fppDropDiscGeom.dispose();
